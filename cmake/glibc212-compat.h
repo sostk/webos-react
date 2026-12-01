@@ -17,3 +17,22 @@
 #define MADV_DODUMP 17
 #endif
 #endif
+
+#ifdef __cplusplus
+/* Upstream RN is built with clang/libc++, whose headers pull in <cstdint> transitively; libstdc++
+ * doesn't, so a handful of RN files use uint8_t etc. without including it. */
+#include <cstdint>
+#endif
+
+/* sendmmsg() entered glibc in 2.14 (the syscall in Linux 3.0). runtime/src/compat/glibc_compat.c
+ * provides it, so the binary needs no GLIBC_2.14 symbol. */
+#if defined(__linux__) && !defined(RNW_NO_SENDMMSG_DECL)
+#ifdef __cplusplus
+extern "C" {
+#endif
+struct mmsghdr;
+int sendmmsg(int fd, struct mmsghdr* vec, unsigned int vlen, int flags);
+#ifdef __cplusplus
+}
+#endif
+#endif

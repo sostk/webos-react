@@ -48,7 +48,12 @@ for p in "dc:double-conversion" "ff:fast_float" "fmt:fmt"; do
   k=${p%%:*} n=${p#*:}
   if [ ! -f "$OUT/$n/.done" ]; then
     x "$n"; tar -xzf "$DL/$k.tgz" -C "$OUT/$n" --strip-components=1
-    cp "$JNI3P/$n/CMakeLists.txt" "$OUT/$n/"; touch "$OUT/$n/.done"
+    cp "$JNI3P/$n/CMakeLists.txt" "$OUT/$n/"
+    # PrepareDoubleConversion: src/** is flattened into double-conversion/
+    if [ "$n" = double-conversion ]; then
+      rm -rf "$OUT/$n/double-conversion"; mv "$OUT/$n/src" "$OUT/$n/double-conversion"
+    fi
+    touch "$OUT/$n/.done"
   fi
 done
 # folly (Fantom's desktop CMakeLists, which builds folly_runtime)
@@ -69,7 +74,9 @@ if [ ! -f "$OUT/glog/.done" ]; then
         -e 's/@ac_cv___attribute___printf_4_5@/__attribute__((__format__ (__printf__, 4, 5)))/g' "$f" > "$(dirname "$f")/$(basename "$f" .in)"
   done
   # PrepareGlogTask flattens the generated headers next to CMakeLists
-  for h in $(find "$OUT/glog/glog-$GLOG/src" -name '*.h'); do cp --update=none "$h" "$OUT/glog/" ; done
+  for h in $(find "$OUT/glog/glog-$GLOG/src" -path '*/windows' -prune -o -name '*.h' -print); do cp --update=none "$h" "$OUT/glog/" ; done
+  rm -f "$OUT/glog/glog-$GLOG/src/config.h"   # RN's config.h (next to CMakeLists) must win
+  cp "$JNI3P/glog/config.h" "$OUT/glog/config.h"
   mkdir -p "$OUT/glog/exported/glog"
   for h in stl_logging.h logging.h raw_logging.h vlog_is_on.h; do cp "$OUT/glog/$h" "$OUT/glog/exported/glog/"; done
   cp "$OUT/glog/glog-$GLOG/src/glog/log_severity.h" "$OUT/glog/exported/glog/"

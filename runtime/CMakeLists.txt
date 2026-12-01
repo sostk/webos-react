@@ -1,0 +1,18 @@
+cmake_minimum_required(VERSION 3.20)
+project(react_native_webos C CXX)
+set(CMAKE_CXX_STANDARD 20)
+if(NOT RNW_TARGET)
+  set(RNW_TARGET webos)
+endif()
+include(cmake/ReactNative.cmake)
+
+file(GLOB RNW_SOURCES CONFIGURE_DEPENDS src/*.cpp src/compat/*.c)
+add_executable(rnwebos ${RNW_SOURCES})
+target_include_directories(rnwebos PRIVATE src)
+target_compile_options(rnwebos PRIVATE -fexceptions -frtti -std=c++20 -DFOLLY_NO_CONFIG=1 -DHERMES_V1_ENABLED=1)
+target_link_libraries(rnwebos PRIVATE ${RN_LINK_LIBS} -l:libatomic.a)
+# Upstream's portable WebSocket client (Boost.Beast); used for Metro / inspector connections.
+target_sources(rnwebos PRIVATE ${REACT_CXX_PLATFORM_DIR}/react/http/platform/cxx/WebSocketClient.cpp)
+set_source_files_properties(src/compat/glibc_compat.c PROPERTIES COMPILE_DEFINITIONS _GNU_SOURCE)
+# folly::Uri is used by the WebSocket client but not part of the folly_runtime source list.
+target_sources(rnwebos PRIVATE ${REACT_THIRD_PARTY_NDK_DIR}/folly/folly/Uri.cpp)

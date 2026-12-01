@@ -1,0 +1,8 @@
+{
+  "name": "rnw-codegen",
+  "private": true,
+  "dependencies": {
+    "@react-native/codegen": "0.88.1",
+    "react-native": "0.88.1"
+  }
+}

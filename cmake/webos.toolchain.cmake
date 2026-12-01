@@ -21,3 +21,7 @@ set(CMAKE_CXX_FLAGS_INIT "${WEBOS_ARCH_FLAGS}")
 set(CMAKE_EXE_LINKER_FLAGS_INIT    "-static-libstdc++ -static-libgcc -Wl,--as-needed -Wl,-z,origin")
 set(CMAKE_SHARED_LINKER_FLAGS_INIT "-static-libstdc++ -static-libgcc -Wl,--as-needed")
 set(WEBOS TRUE)
+# pkg-config must describe the TARGET (sysroot), never the build machine.
+set(ENV{PKG_CONFIG_DIR} "")
+set(ENV{PKG_CONFIG_LIBDIR} "${CMAKE_SYSROOT}/usr/lib/pkgconfig:${CMAKE_SYSROOT}/usr/share/pkgconfig")
+set(ENV{PKG_CONFIG_SYSROOT_DIR} "${CMAKE_SYSROOT}")

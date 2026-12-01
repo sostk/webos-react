@@ -1,0 +1,17 @@
+{
+  "name": "hello-webos",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "bundle": "metro build index.js --platform android --minify false --out build/index.bundle.js && ../../build/hermes-host/bin/hermesc -emit-binary -O -out build/index.hbc build/index.bundle.js"
+  },
+  "dependencies": {
+    "react": "^19.3.0",
+    "react-native": "0.88.1"
+  },
+  "devDependencies": {
+    "@react-native/babel-preset": "0.88.1",
+    "@react-native/metro-config": "0.88.1",
+    "metro": "*"
+  }
+}
