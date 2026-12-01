@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Stage + package an example/app: runtime binary + Hermes bundle + webos/ assets -> out/*.ipk
-#   package-app.sh examples/hello
+#   package-app.sh apps/hello
 set -euo pipefail
 WEBOS_SDK_BIN=${WEBOS_SDK:-$HOME/webos-ndk/arm-webos-linux-gnueabi_sdk-buildroot}/bin
 ROOT=$(cd "$(dirname "$0")/.." && pwd)

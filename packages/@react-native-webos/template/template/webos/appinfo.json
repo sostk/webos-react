@@ -1,0 +1,14 @@
+{
+  "id": "com.example.helloworld",
+  "version": "0.1.0",
+  "vendor": "example",
+  "type": "native",
+  "main": "rnwebos",
+  "title": "HelloWorld",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "iconColor": "#0b1016",
+  "nativeLifeCycleInterfaceVersion": 2,
+  "handlesRelaunch": false,
+  "requiredMemory": 120
+}

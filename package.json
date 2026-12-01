@@ -1,0 +1,14 @@
+{
+  "name": "react-native-webos-monorepo",
+  "private": true,
+  "description": "React Native for LG webOS: platform packages, native runtime and sample apps",
+  "workspaces": [
+    "packages/react-native-webos",
+    "packages/@react-native-webos/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build:runtime": "scripts/build-runtime.sh",
+    "hello": "npm run webos --workspace apps/hello"
+  }
+}

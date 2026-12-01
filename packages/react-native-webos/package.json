@@ -1,23 +1,26 @@
 {
   "name": "react-native-webos",
   "version": "0.1.0",
-  "description": "React Native for LG webOS TVs: JS APIs for the native webOS runtime",
-  "main": "src/index.js",
-  "types": "src/index.d.ts",
+  "description": "React Native for LG webOS TVs: the webos platform (JS variants, Metro support, native runtime)",
+  "main": "index.js",
+  "types": "index.d.ts",
   "license": "MIT",
   "peerDependencies": {
     "react": "*",
     "react-native": "0.88.x"
   },
-  "bin": {
-    "react-native-webos": "cli/index.js"
-  },
   "files": [
-    "src",
-    "overrides",
+    "index.js",
+    "index.d.ts",
     "metro.js",
-    "cli",
+    "react-native.config.js",
+    "Libraries",
+    "src",
+    "ReactWebOS",
     "runtime",
     "README.md"
-  ]
+  ],
+  "dependencies": {
+    "@react-native-webos/cli": "0.1.0"
+  }
 }

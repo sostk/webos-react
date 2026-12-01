@@ -64,7 +64,7 @@ runtime/          the native host (C++): platform, renderer, text, focus, module
 packages/react-native-webos/  JS side of the platform: Metro resolver, overrides, Luna API
 patches/react-native/         tracked changes to upstream RN (applied by fetch-deps)
 scripts/          fetch-deps, build-hermes, codegen, package-app, mkipk, tv.sh
-examples/hello/   TV catalogue sample app
+apps/hello/   TV catalogue sample app
 third_party/      fetched sources (react-native, hermes, deps) + vendored headers (SDL 2.0.4, stb)
 ```
 
@@ -91,10 +91,10 @@ The TV needs root SSH access (webosbrew). An app keeps its webOS metadata in `we
 uses `withWebOS()` in `metro.config.js`.
 
 ```sh
-cd examples/hello && npm install
+cd apps/hello && npm install
 echo <TV-IP> > .webos-device            # or --device IP / $RNW_DEVICE; key via $RNW_SSH_KEY
-npx react-native-webos run              # bundle (platform webos) -> Hermes bytecode -> .ipk -> install -> launch
-npx react-native-webos log              # runtime + console.* output
+npx react-native run-webos              # bundle (platform webos) -> Hermes bytecode -> .ipk -> install -> launch
+npx react-native log-webos              # runtime + console.* output
 ```
 
 Other commands: `bundle`, `package` (writes `build/webos/<id>_<version>_arm.ipk`), `install`,
@@ -104,7 +104,7 @@ Other commands: `bundle`, `package` (writes `build/webos/<id>_<version>_arm.ipk`
 
 ```sh
 npx react-native start --host 0.0.0.0   # Metro on this PC
-npx react-native-webos dev              # the TV app now loads JS from Metro
+npx react-native dev-webos              # the TV app now loads JS from Metro
 ```
 
 Edits appear on the TV immediately. `react-native-webos run` goes back to the embedded bundle.
