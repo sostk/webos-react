@@ -2,9 +2,11 @@
 /**
  * react-native-webos CLI — build, package and run React Native apps on LG webOS TVs.
  *
- *   react-native-webos run      [--device IP] [--dev]   bundle + package + install + launch
+ *   react-native-webos run      [--device IP] [--release]  bundle + package + install + launch
  *   react-native-webos bundle   [--dev]                 JS (platform webos) -> Hermes bytecode + assets
- *   react-native-webos package                          -> build/webos/<id>_<version>_arm.ipk
+ *   react-native-webos package  [--release]             -> build/webos/<id>_<version>_arm.ipk
+ *
+ * --release: production JS (no dev) and the release runtime (no developer test hooks).
  *   react-native-webos install  [--device IP]           install the ipk on the TV
  *   react-native-webos launch | close [--device IP]
  *   react-native-webos dev      [--device IP] [--port 8081]   point the TV app at Metro on this PC
@@ -57,10 +59,12 @@ function packageDir(name) {
 
 // --- the native runtime: shipped prebuilt in this package, or the monorepo's own build
 function runtimeBinary() {
+  const release = flag('release');
+  const name = release ? 'rnwebos-release' : 'rnwebos';
   const candidates = [
-    process.env.RNW_RUNTIME,
-    path.join(__dirname, '..', 'runtime', 'rnwebos'),
-    path.join(__dirname, '..', '..', '..', 'build', 'runtime-webos', 'rnwebos'),
+    release ? process.env.RNW_RUNTIME_RELEASE : process.env.RNW_RUNTIME,
+    path.join(__dirname, '..', 'runtime', name),
+    path.join(__dirname, '..', '..', '..', 'build', release ? 'runtime-webos-release' : 'runtime-webos', 'rnwebos'),
   ];
   const found = candidates.find(c => c && fs.existsSync(c));
   if (!found) die('webOS runtime binary not found (set RNW_RUNTIME or build runtime/)');
@@ -76,7 +80,7 @@ function hermesc() {
 }
 
 function bundle() {
-  const dev = flag('dev');
+  const dev = !flag('release');
   fs.mkdirSync(out, {recursive: true});
   const js = path.join(out, 'index.bundle.js');
   const rnDir = packageDir('react-native');
@@ -194,7 +198,7 @@ switch (cmd) {
     bundle();
     const ipk = packageApp();
     install(ipk);
-    if (!flag('dev')) tvShell(`rm -f ${appDir()}/devserver`, {allowFail: true});
+    tvShell(`rm -f ${appDir()}/devserver`, {allowFail: true}); // embedded bundle; `dev` re-enables Metro
     close();
     launch();
     break;
