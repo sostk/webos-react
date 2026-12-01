@@ -1,0 +1,12 @@
+{
+  "name": "react-native-webos",
+  "version": "0.1.0",
+  "description": "React Native for LG webOS TVs: JS APIs for the native webOS runtime",
+  "main": "src/index.js",
+  "types": "src/index.d.ts",
+  "license": "MIT",
+  "peerDependencies": {
+    "react": "*",
+    "react-native": "0.88.x"
+  }
+}
