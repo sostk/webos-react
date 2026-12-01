@@ -1,6 +1,7 @@
 // Mounting manager that renders with GLES2. Fabric calls executeMount() on the JS thread; we queue
 // the transaction and apply it on the UI (main/GL) thread in drainAndRender(), like Android/iOS do.
 #pragma once
+#include "DialogOverlay.h"
 #include "FocusEngine.h"
 #include "GLPainter.h"
 #include "ImageCache.h"
@@ -43,6 +44,7 @@ class GLMountingManager : public facebook::react::IMountingManager {
   void render(int fbWidth, int fbHeight, float scale);
   FocusEngine& focus() { return focus_; }
   ImageCache& images() { return images_; }
+  DialogOverlay& dialog() { return dialog_; }
   // Advances scroll animations; returns true while something still moves (keep rendering).
   bool tick(double nowSeconds);
   // Magic Remote wheel: scrolls the innermost ScrollView under the point (points) by dy.
@@ -118,6 +120,7 @@ class GLMountingManager : public facebook::react::IMountingManager {
   GLPainter painter_;
   FocusEngine focus_;
   ImageCache images_;
+  DialogOverlay dialog_;
   std::unordered_map<facebook::react::Tag, std::string> imageEventsSent_; // tag -> uri reported
 };
 

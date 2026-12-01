@@ -116,7 +116,8 @@ bool GLMountingManager::drainPending() {
     tree->apply(p.mutations);
     if (onMounted_) onMounted_(p.surfaceId);
   }
-  bool imagesChanged = images_.uploadReady();
+  bool dialogOpened = dialog_.adoptPending();
+  bool imagesChanged = images_.uploadReady() || dialogOpened;
   images_.trim(96u << 20); // texture budget: TVs have 1-3 GB shared with the GPU
   if (imagesChanged && batch.empty()) return true;
   if (!batch.empty()) {
@@ -135,6 +136,8 @@ void GLMountingManager::render(int fbWidth, int fbHeight, float scale) {
       paint(*tree, *root, mat4Identity(), 1.0f, scale);
     }
   }
+  painter_.setScissor(0, 0, -1, -1);
+  dialog_.paint(painter_, fbWidth, fbHeight, scale); // modal, above every surface
   painter_.setScissor(0, 0, -1, -1);
 }
 

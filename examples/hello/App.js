@@ -1,5 +1,5 @@
 import React, {useEffect, useState, memo} from 'react';
-import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, Platform, Animated, Easing, TextInput, StyleSheet} from 'react-native';
+import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, Platform, Animated, Easing, TextInput, Alert, StyleSheet} from 'react-native';
 import {Luna} from 'react-native-webos';
 
 const PALETTE = ['#e63946', '#f4a261', '#2a9d8f', '#457b9d', '#8338ec', '#d4a20b', '#06d6a0', '#ef476f'];
@@ -49,6 +49,11 @@ function LiveBadge() {
 export default function App() {
   const [selected, setSelected] = useState(null);
   const [query, setQuery] = useState('');
+  const confirmPlay = label =>
+    Alert.alert(`Play “${label}”?`, 'This opens the player. Use the remote to choose.', [
+      {text: 'Cancel', style: 'cancel', onPress: () => console.log('alert: cancel')},
+      {text: 'Play', onPress: () => { console.log('alert: play', label); setSelected(label); }},
+    ]);
   const [searchFocused, setSearchFocused] = useState(false);
   const [model, setModel] = useState('');
   useEffect(() => {
@@ -87,7 +92,7 @@ export default function App() {
       </View>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
         {ROWS.filter(row => row.title.toLowerCase().includes(query.trim().toLowerCase())).map((row, i) =>
-          <Row key={row.title} row={row} rowIndex={i} onSelect={setSelected} />)}
+          <Row key={row.title} row={row} rowIndex={i} onSelect={confirmPlay} />)}
       </ScrollView>
     </View>
   );

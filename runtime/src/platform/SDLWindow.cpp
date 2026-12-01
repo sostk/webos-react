@@ -1,5 +1,6 @@
 #include "SDLWindow.h"
 #include <GLES2/gl2.h>
+#include <dlfcn.h>
 #include <cstdio>
 #include <cstring>
 
@@ -37,7 +38,10 @@ bool SDLWindow::create(const char* title) {
     return false;
   }
   SDL_GL_SetSwapInterval(1);
-  SDL_GL_GetDrawableSize(window_, &width_, &height_);
+  // SDL_GL_GetDrawableSize appeared in SDL 2.0.1; webOS 1 ships LG's SDL 2.0.0. Resolve it at
+  // runtime (a direct call is a lazily-bound symbol that kills the process there).
+  using DrawableSizeFn = void (*)(SDL_Window*, int*, int*);
+  if (auto fn = reinterpret_cast<DrawableSizeFn>(dlsym(RTLD_DEFAULT, "SDL_GL_GetDrawableSize"))) fn(window_, &width_, &height_);
   if (width_ <= 0 || height_ <= 0) SDL_GetWindowSize(window_, &width_, &height_);
   std::printf("[gl] %s / %s, drawable %dx%d\n", (const char*)glGetString(GL_RENDERER),
               (const char*)glGetString(GL_VERSION), width_, height_);

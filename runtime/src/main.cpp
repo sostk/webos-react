@@ -7,6 +7,7 @@
 #include "LoggingMountingManager.h"
 #include "platform/DevKeyFifo.h"
 #include "platform/SDLWindow.h"
+#include "modules/AlertModule.h"
 #include "modules/LunaServiceModule.h"
 #include "modules/WebOSModules.h"
 #include "render/GLMountingManager.h"
@@ -74,6 +75,7 @@ Options parse(int argc, char** argv) {
 }
 
 std::unique_ptr<ReactHost>* g_host = nullptr;
+rnwebos::DialogOverlay* g_dialog = nullptr; // owned by the GL mounting manager
 
 std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, std::shared_ptr<RunLoopObserverManager> runLoop,
                                     std::function<void()> onDefaultBack,
@@ -108,6 +110,8 @@ std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, 
           return std::make_shared<rnwebos::PlatformConstantsModule>(jsInvoker);
         if (name == rnwebos::WebOSAppModule::kModuleName)
           return std::make_shared<rnwebos::WebOSAppModule>(jsInvoker, onDefaultBack);
+        if (name == rnwebos::AlertModule::kModuleName && g_dialog)
+          return std::make_shared<rnwebos::AlertModule>(jsInvoker, *g_dialog);
         if (name == rnwebos::LunaServiceModule::kModuleName)
           return std::make_shared<rnwebos::LunaServiceModule>(jsInvoker, [](std::string event, std::string json) {
             if (g_host && *g_host) (*g_host)->emitDeviceEvent(folly::dynamic::array(event, folly::parseJson(json)));
@@ -151,6 +155,7 @@ int main(int argc, char** argv) {
     gl = std::make_shared<rnwebos::GLMountingManager>(reportMount);
     if (!gl->initGL()) return 1;
     gl->images().setAppDir(exeDir());
+    g_dialog = &gl->dialog();
     mounting = gl;
   }
 
@@ -194,6 +199,13 @@ int main(int argc, char** argv) {
       std::printf("[key] code=%u sym=%d %s%s\n", k.webosCode, k.sym, k.pressed ? "down" : "up",
                   k.repeat ? " repeat" : "");
       if (!k.pressed) return;
+      if (gl->dialog().isOpen()) { // a modal Alert owns the remote
+        uint32_t code = k.webosCode ? k.webosCode
+            : k.sym == SDLK_LEFT ? 37 : k.sym == SDLK_RIGHT ? 39 : k.sym == SDLK_RETURN ? 13
+            : (k.sym == SDLK_ESCAPE || k.sym == SDLK_AC_BACK) ? 461 : 0;
+        if (gl->dialog().onKey(code)) dirty = true;
+        return;
+      }
       using D = rnwebos::FocusDirection;
       auto& focus = gl->focus();
       // While a TextInput is being edited the keyboard panel owns the remote: backspace edits,
@@ -227,6 +239,7 @@ int main(int argc, char** argv) {
     // Magic Remote: hovering focuses (LG convention), click = OK on what is under the pointer,
     // wheel scrolls the ScrollView under the pointer. Window pixels -> RN points via scale.
     auto onPointer = [&](const rnwebos::PointerEvent& p) {
+      if (gl->dialog().isOpen()) return; // modal
       Point pt{p.x / scale, p.y / scale};
       switch (p.kind) {
         case rnwebos::PointerEvent::Kind::Move: gl->focus().focusAt(pt); break;
