@@ -1,5 +1,5 @@
 import React, {useEffect, useState, memo} from 'react';
-import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, Platform, StyleSheet} from 'react-native';
+import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, Platform, Animated, Easing, StyleSheet} from 'react-native';
 
 const PALETTE = ['#e63946', '#f4a261', '#2a9d8f', '#457b9d', '#8338ec', '#d4a20b', '#06d6a0', '#ef476f'];
 const ROWS = ['Continue watching', 'Trending now', 'New releases', 'Documentaries', 'Kids & family', 'Live sports', 'Music', 'Award winners']
@@ -28,6 +28,23 @@ function Row({row, rowIndex, onSelect}) {
   );
 }
 
+function LiveBadge() {
+  const pulse = React.useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.loop(Animated.sequence([
+      Animated.timing(pulse, {toValue: 1, duration: 700, easing: Easing.inOut(Easing.quad), useNativeDriver: true}),
+      Animated.timing(pulse, {toValue: 0, duration: 700, easing: Easing.inOut(Easing.quad), useNativeDriver: true}),
+    ])).start();
+  }, [pulse]);
+  const scale = pulse.interpolate({inputRange: [0, 1], outputRange: [1, 1.15]});
+  const opacity = pulse.interpolate({inputRange: [0, 1], outputRange: [0.6, 1]});
+  return (
+    <Animated.View style={[styles.live, {opacity, transform: [{scale}]}]}>
+      <Text style={styles.liveText}>● LIVE</Text>
+    </Animated.View>
+  );
+}
+
 export default function App() {
   const [selected, setSelected] = useState(null);
   useEffect(() => {
@@ -40,6 +57,7 @@ export default function App() {
   return (
     <View style={styles.root}>
       <View style={styles.header}>
+        <LiveBadge />
         <Text style={styles.brand}>React Native <Text style={styles.brandAccent}>webOS · live edit</Text></Text>
         <Text style={styles.status}>
           {selected ? `Selected: ${selected}` : `isTV=${Platform.isTV} · webOS ${Platform.constants.Release} · RN ${Platform.constants.reactNativeVersion.minor}`}
@@ -58,6 +76,8 @@ const styles = StyleSheet.create({
   brand: {color: '#fff', fontSize: 48, fontWeight: 'bold'},
   brandAccent: {color: '#61dafb'},
   status: {color: '#9fb3c8', fontSize: 28},
+  live: {position: 'absolute', left: 96, top: 12, backgroundColor: '#e63946', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 2},
+  liveText: {color: '#fff', fontSize: 20, fontWeight: 'bold'},
   scroll: {flex: 1},
   scrollContent: {paddingBottom: 120},
   row: {marginBottom: 36},

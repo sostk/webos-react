@@ -20,6 +20,7 @@
 #include <react/http/IWebSocketClient.h>
 #include <react/logging/DefaultOnJsErrorHandler.h>
 #include <react/renderer/core/LayoutConstraints.h>
+#include <react/renderer/animated/NativeAnimatedNodesManagerProvider.h>
 #include <react/runtime/ReactHost.h>
 #include <react/utils/ContextContainer.h>
 #include <react/utils/RunLoopObserverManager.h>
@@ -29,6 +30,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <mutex>
 #include <thread>
 
 using namespace facebook::react;
@@ -71,7 +73,8 @@ Options parse(int argc, char** argv) {
 }
 
 std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, std::shared_ptr<RunLoopObserverManager> runLoop,
-                                    std::function<void()> onDefaultBack) {
+                                    std::function<void()> onDefaultBack,
+                                    std::shared_ptr<NativeAnimatedNodesManagerProvider> animated) {
   auto context = std::make_shared<ContextContainer>();
   context->insert(HttpClientFactoryKey, getHttpClientFactory());
   context->insert(WebSocketClientFactoryKey, getWebSocketClientFactory());
@@ -105,7 +108,8 @@ std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, 
         return nullptr;
       }};
   return std::make_unique<ReactHost>(config, std::move(mounting), std::move(runLoop),
-                                     context, getDefaultOnJsErrorFunc(), consoleLog, nullptr, modules);
+                                     context, getDefaultOnJsErrorFunc(), consoleLog, nullptr, modules, nullptr,
+                                     std::move(animated));
 }
 
 } // namespace
@@ -146,11 +150,18 @@ int main(int argc, char** argv) {
   // BACK not handled by JS (BackHandler): leave the app, as webOS apps do at their root.
   // Fabric's event beat: queued UI events (focus, click, layout...) reach JS when the run loop ticks.
   auto runLoop = std::make_shared<RunLoopObserverManager>();
+  // Native-driver Animated (RN's C++ implementation): while animations run, the UI loop calls the
+  // animation frame callback; values reach views through synchronouslyUpdateViewOnUIThread.
+  std::mutex animMutex;
+  std::function<void()> animFrame;
+  auto animated = std::make_shared<NativeAnimatedNodesManagerProvider>(
+      [&](std::function<void()>&& onRender, bool) { std::lock_guard l(animMutex); animFrame = std::move(onRender); },
+      [&](bool) { std::lock_guard l(animMutex); animFrame = nullptr; });
   host = makeHost(mounting, runLoop, [] {
     SDL_Event quit{};
     quit.type = SDL_QUIT;
     SDL_PushEvent(&quit);
-  });
+  }, animated);
   // sourcePath "index" = the Metro entry (index.bundle) in dev mode; ignored for embedded bundles.
   if (!host->loadScript(opt.bundle, "index")) {
     std::fprintf(stderr, "[host] failed to load %s\n", opt.bundle.c_str());
@@ -207,6 +218,15 @@ int main(int argc, char** argv) {
       runLoop->onRender();
       dirty |= gl->drainPending();
       bool animating = gl->tick(SDL_GetTicks() / 1000.0);
+      std::function<void()> frame;
+      {
+        std::lock_guard l(animMutex);
+        frame = animFrame;
+      }
+      if (frame) {
+        frame();
+        animating = true;
+      }
       dirty |= animating;
       if (dirty) {
         gl->render(window.width(), window.height(), scale);

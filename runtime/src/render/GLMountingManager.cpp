@@ -7,6 +7,10 @@
 #include <react/renderer/components/scrollview/ScrollViewEventEmitter.h>
 #include <react/renderer/components/text/ParagraphShadowNode.h>
 #include <react/renderer/components/view/ViewProps.h>
+#include <react/renderer/components/view/conversions.h>
+#include <react/renderer/core/PropsParserContext.h>
+#include <react/renderer/graphics/conversions.h>
+#include <react/utils/ContextContainer.h>
 #include <react/renderer/core/ConcreteState.h>
 #include <react/renderer/graphics/Color.h>
 #include <algorithm>
@@ -34,6 +38,39 @@ void GLMountingManager::dispatchCommand(const ShadowView& view, const std::strin
   // Commands arrive on the JS thread; run them with the other UI work.
   std::lock_guard lock(mutex_);
   pendingCommands_.push_back({view.tag, name, args});
+}
+
+void GLMountingManager::synchronouslyUpdateViewOnUIThread(Tag tag, const folly::dynamic& props) {
+  std::lock_guard lock(directMutex_);
+  auto& cur = directRaw_[tag];
+  if (!cur.isObject()) cur = folly::dynamic::object();
+  for (const auto& [k, v] : props.items()) cur[k] = v;
+}
+
+void GLMountingManager::parseDirectProps() {
+  std::unordered_map<Tag, folly::dynamic> raw;
+  {
+    std::lock_guard lock(directMutex_);
+    raw = directRaw_;
+  }
+  static const ContextContainer context;
+  PropsParserContext parser{-1, context};
+  direct_.clear();
+  for (const auto& [tag, props] : raw) {
+    DirectProps d;
+    if (auto* o = props.get_ptr("opacity"); o && o->isNumber()) d.opacity = float(o->asDouble());
+    if (auto* t = props.get_ptr("transform"); t && t->isArray()) {
+      Transform tr;
+      fromRawValue(parser, RawValue(*t), tr);
+      d.transform = tr;
+    }
+    if (auto* c = props.get_ptr("backgroundColor"); c && c->isNumber()) {
+      SharedColor color;
+      fromRawValue(parser, RawValue(*c), color);
+      d.backgroundColor = color;
+    }
+    direct_[tag] = d;
+  }
 }
 
 ComponentRegistryFactory GLMountingManager::getComponentRegistryFactory() {
@@ -79,6 +116,7 @@ bool GLMountingManager::drainPending() {
 }
 
 void GLMountingManager::render(int fbWidth, int fbHeight, float scale) {
+  parseDirectProps();
   painter_.beginFrame(fbWidth, fbHeight, {0, 0, 0, 1});
   for (auto& [sid, tree] : trees_) {
     if (const HostView* root = tree->find(tree->rootTag())) {
@@ -97,10 +135,13 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
   bool clips = false;
   if (sv.props) {
     const auto& props = static_cast<const ViewProps&>(*sv.props);
-    opacity *= props.opacity;
+    const DirectProps* dp = nullptr;
+    if (auto it = direct_.find(sv.tag); it != direct_.end()) dp = &it->second;
+    opacity *= (dp && dp->opacity) ? *dp->opacity : props.opacity;
     if (opacity <= 0.001f) return;
-    if (props.transform != Transform::Identity()) {
-      Transform t = props.resolveTransform(sv.layoutMetrics);
+    const Transform& transform = (dp && dp->transform) ? *dp->transform : props.transform;
+    if (transform != Transform::Identity()) {
+      Transform t = BaseViewProps::resolveTransform(sv.layoutMetrics.frame.size, transform, props.transformOrigin);
       Mat4 m;
       for (int i = 0; i < 16; ++i) m[i] = static_cast<float>(t.matrix[i]);
       m[12] *= scale;
@@ -111,7 +152,7 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
     BoxStyle box;
     box.width = frame.size.width * scale;
     box.height = frame.size.height * scale;
-    box.fill = toRGBA(props.backgroundColor);
+    box.fill = toRGBA((dp && dp->backgroundColor) ? *dp->backgroundColor : props.backgroundColor);
     box.border = toRGBA(bm.borderColors.top ? bm.borderColors.top : bm.borderColors.left);
     const auto& r = bm.borderRadii;
     box.radii[0] = r.topLeft.horizontal * scale;

@@ -10,6 +10,9 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <react/renderer/graphics/Transform.h>
+#include <react/renderer/graphics/Color.h>
 #include <unordered_map>
 #include <vector>
 
@@ -30,6 +33,8 @@ class GLMountingManager : public facebook::react::IMountingManager {
   void dispatchCommand(const facebook::react::ShadowView& view, const std::string& name,
                        const folly::dynamic& args) override;
   facebook::react::ComponentRegistryFactory getComponentRegistryFactory() override;
+  // Native-driver Animated (and setNativeProps-style updates) write props straight to the view.
+  void synchronouslyUpdateViewOnUIThread(facebook::react::Tag tag, const folly::dynamic& props) override;
 
   // UI thread
   bool initGL();
@@ -65,6 +70,15 @@ class GLMountingManager : public facebook::react::IMountingManager {
   void popClip();
 
   std::unordered_map<facebook::react::Tag, Scroller> scrollers_;
+  struct DirectProps {
+    std::optional<float> opacity;
+    std::optional<facebook::react::Transform> transform;
+    std::optional<facebook::react::SharedColor> backgroundColor;
+  };
+  std::mutex directMutex_;
+  std::unordered_map<facebook::react::Tag, folly::dynamic> directRaw_;   // merged, any thread
+  std::unordered_map<facebook::react::Tag, DirectProps> direct_;          // parsed, UI thread
+  void parseDirectProps();
   struct ClipRect { float x, y, w, h; };
   std::vector<ClipRect> clipStack_;
   double lastTick_{0};
