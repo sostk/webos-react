@@ -2,6 +2,8 @@
 #include "../ComponentRegistry.h"
 
 #include "../text/TextLayout.h"
+#include <react/renderer/components/image/ImageEventEmitter.h>
+#include <react/renderer/components/image/ImageProps.h>
 #include <react/renderer/components/scrollview/ScrollViewEventEmitter.h>
 #include <react/renderer/components/text/ParagraphShadowNode.h>
 #include <react/renderer/components/view/ViewProps.h>
@@ -66,6 +68,9 @@ bool GLMountingManager::drainPending() {
     tree->apply(p.mutations);
     if (onMounted_) onMounted_(p.surfaceId);
   }
+  bool imagesChanged = images_.uploadReady();
+  images_.trim(96u << 20); // texture budget: TVs have 1-3 GB shared with the GPU
+  if (imagesChanged && batch.empty()) return true;
   if (!batch.empty()) {
     refreshScrollers();
     focus_.update(trees_, targetOffsets());
@@ -122,6 +127,7 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
     painter_.drawBox(model, box);
     clips = props.getClipsContentToBounds();
     if (sv.state && std::strcmp(sv.componentName, "Paragraph") == 0) paintParagraph(sv, model, opacity, scale);
+    else if (std::strcmp(sv.componentName, "Image") == 0) paintImage(sv, model, box.radii, opacity, scale);
   }
 
   Mat4 childModel = model;
@@ -288,6 +294,61 @@ void GLMountingManager::paintParagraph(const ShadowView& sv, const Mat4& model, 
     }
   }
   painter_.drawGlyphs(model, quads, opacity);
+}
+
+} // namespace rnwebos
+
+namespace rnwebos {
+
+void GLMountingManager::paintImage(const ShadowView& sv, const Mat4& model, const float radii[4], float opacity,
+                                   float scale) {
+  const auto& props = static_cast<const ImageProps&>(*sv.props);
+  if (props.sources.empty() || props.sources.front().uri.empty()) return;
+  const std::string& uri = props.sources.front().uri;
+  const ImageTexture& tex = images_.get(uri);
+
+  // onLoad / onError, once per (view, uri)
+  if (tex.state != ImageTexture::State::Loading && sv.eventEmitter) {
+    auto& sent = imageEventsSent_[sv.tag];
+    if (sent != uri) {
+      sent = uri;
+      auto emitter = std::static_pointer_cast<const ImageEventEmitter>(sv.eventEmitter);
+      if (tex.state == ImageTexture::State::Ready) {
+        ImageSource src = props.sources.front();
+        src.size = {Float(tex.width), Float(tex.height)};
+        emitter->onLoad(src);
+      } else {
+        emitter->onError(ImageErrorInfo{.error = tex.error});
+      }
+      emitter->onLoadEnd();
+    }
+  }
+  if (tex.state != ImageTexture::State::Ready) return;
+
+  const float bw = sv.layoutMetrics.frame.size.width * scale, bh = sv.layoutMetrics.frame.size.height * scale;
+  const float iw = float(tex.width), ih = float(tex.height);
+  float dest[4] = {0, 0, bw, bh};
+  switch (props.resizeMode) {
+    case ImageResizeMode::Cover:
+    case ImageResizeMode::Contain: {
+      float s = props.resizeMode == ImageResizeMode::Cover ? std::max(bw / iw, bh / ih) : std::min(bw / iw, bh / ih);
+      dest[2] = iw * s; dest[3] = ih * s;
+      dest[0] = (bw - dest[2]) / 2; dest[1] = (bh - dest[3]) / 2;
+      break;
+    }
+    case ImageResizeMode::Center: {
+      float s = std::min(1.0f, std::min(bw / iw, bh / ih)); // like iOS/Android: never upscale
+      dest[2] = iw * s; dest[3] = ih * s;
+      dest[0] = (bw - dest[2]) / 2; dest[1] = (bh - dest[3]) / 2;
+      break;
+    }
+    case ImageResizeMode::None:
+      dest[2] = iw; dest[3] = ih;
+      break;
+    default: // Stretch, Repeat (repeat drawn stretched for now)
+      break;
+  }
+  painter_.drawImage(model, bw, bh, radii, tex.texture, dest, opacity);
 }
 
 } // namespace rnwebos

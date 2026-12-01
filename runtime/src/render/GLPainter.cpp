@@ -69,6 +69,27 @@ uniform sampler2D uAtlas;
 void main() { gl_FragColor = vColor * texture2D(uAtlas, vUV).a; }
 )";
 
+static const char* kImageFS = R"(
+precision mediump float;
+varying vec2 vLocal;
+uniform vec2 uSize;
+uniform vec4 uRadii;     // tl, tr, br, bl
+uniform vec4 uDest;      // x, y, w, h (box-local)
+uniform float uOpacity;
+uniform sampler2D uTex;
+float sdRound(vec2 p, vec2 b, vec4 r) {
+  float rad = p.x < 0.0 ? (p.y < 0.0 ? r.x : r.w) : (p.y < 0.0 ? r.y : r.z);
+  vec2 q = abs(p) - b + vec2(rad);
+  return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - rad;
+}
+void main() {
+  vec2 hs = uSize * 0.5;
+  float mask = clamp(0.5 - sdRound(vLocal - hs, hs, uRadii), 0.0, 1.0);
+  vec2 t = (vLocal - uDest.xy) / uDest.zw;
+  float inside = step(0.0, t.x) * step(0.0, t.y) * step(t.x, 1.0) * step(t.y, 1.0);
+  gl_FragColor = texture2D(uTex, t) * (mask * inside * uOpacity);
+})";
+
 static GLuint compile(GLenum type, const char* src) {
   GLuint s = glCreateShader(type);
   glShaderSource(s, 1, &src, nullptr);
@@ -122,6 +143,21 @@ bool GLPainter::init() {
   tProj_ = glGetUniformLocation(textProgram_, "uProj");
   tModel_ = glGetUniformLocation(textProgram_, "uModel");
   tAtlas_ = glGetUniformLocation(textProgram_, "uAtlas");
+
+  imageProgram_ = glCreateProgram();
+  glAttachShader(imageProgram_, compile(GL_VERTEX_SHADER, kVS));
+  glAttachShader(imageProgram_, compile(GL_FRAGMENT_SHADER, kImageFS));
+  glBindAttribLocation(imageProgram_, 0, "aPos");
+  glLinkProgram(imageProgram_);
+  glGetProgramiv(imageProgram_, GL_LINK_STATUS, &ok);
+  if (!ok) { std::fprintf(stderr, "[gl] image program link failed\n"); return false; }
+  iProj_ = glGetUniformLocation(imageProgram_, "uProj");
+  iModel_ = glGetUniformLocation(imageProgram_, "uModel");
+  iSize_ = glGetUniformLocation(imageProgram_, "uSize");
+  iRadii_ = glGetUniformLocation(imageProgram_, "uRadii");
+  iDest_ = glGetUniformLocation(imageProgram_, "uDest");
+  iOpacity_ = glGetUniformLocation(imageProgram_, "uOpacity");
+  iTex_ = glGetUniformLocation(imageProgram_, "uTex");
 
   glGenTextures(1, &atlas_);
   glBindTexture(GL_TEXTURE_2D, atlas_);
@@ -236,6 +272,28 @@ void GLPainter::drawBox(const Mat4& model, const BoxStyle& s) {
   glUniform4f(uBorder_, b.r, b.g, b.b, b.a);
   glUniform4f(uRadii_, s.radii[0], s.radii[1], s.radii[2], s.radii[3]);
   glUniform4f(uWidths_, s.borderWidths[0], s.borderWidths[1], s.borderWidths[2], s.borderWidths[3]);
+  glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+
+void GLPainter::drawImage(const Mat4& model, float w, float h, const float radii[4], GLuint texture,
+                          const float dest[4], float opacity) {
+  if (!texture || opacity <= 0.001f || dest[2] <= 0 || dest[3] <= 0) return;
+  boxActive_ = false;
+  glUseProgram(imageProgram_);
+  glUniformMatrix4fv(iProj_, 1, GL_FALSE, proj_.data());
+  glUniformMatrix4fv(iModel_, 1, GL_FALSE, model.data());
+  glUniform2f(iSize_, w, h);
+  glUniform4f(iRadii_, radii[0], radii[1], radii[2], radii[3]);
+  glUniform4f(iDest_, dest[0], dest[1], dest[2], dest[3]);
+  glUniform1f(iOpacity_, opacity);
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, texture);
+  glUniform1i(iTex_, 0);
+  glBindBuffer(GL_ARRAY_BUFFER, vbo_);
+  glDisableVertexAttribArray(1);
+  glDisableVertexAttribArray(2);
+  glEnableVertexAttribArray(0);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
   glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 

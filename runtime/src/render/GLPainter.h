@@ -34,6 +34,11 @@ class GLPainter {
   struct GlyphQuad { int face; uint32_t glyph; float pixelSize; float x, y; RGBA color; }; // x = pen, y = baseline (px)
   void drawGlyphs(const Mat4& model, const std::vector<GlyphQuad>& glyphs, float opacity);
 
+  // Image: a box of `width x height` (with corner radii) showing `texture` placed at `dest`
+  // (box-local rect: x, y, w, h; may exceed the box for cover/center, which crops).
+  void drawImage(const Mat4& model, float width, float height, const float radii[4], GLuint texture,
+                 const float dest[4], float opacity);
+
  private:
   GLuint program_{0}, vbo_{0};
   GLint uProj_{-1}, uModel_{-1}, uSize_{-1}, uFill_{-1}, uBorder_{-1}, uRadii_{-1}, uWidths_{-1};
@@ -50,6 +55,8 @@ class GLPainter {
   std::unordered_map<uint64_t, AtlasEntry> atlasMap_;
   std::vector<float> textVerts_;
   bool boxActive_{false};
+  GLuint imageProgram_{0};
+  GLint iProj_{-1}, iModel_{-1}, iSize_{-1}, iRadii_{-1}, iDest_{-1}, iOpacity_{-1}, iTex_{-1};
   int fbHeight_{0};
 };
 

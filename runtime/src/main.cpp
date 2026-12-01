@@ -9,6 +9,7 @@
 #include "platform/SDLWindow.h"
 #include "modules/DeviceEventManagerModule.h"
 #include "render/GLMountingManager.h"
+#include "text/FontManager.h"
 
 #include <folly/dynamic.h>
 #include <glog/logging.h>
@@ -97,6 +98,7 @@ int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IOLBF, 0);
   }
   google::InitGoogleLogging(argv[0]);
+  rnwebos::FontManager::shared().setAppDir(exeDir());
   FLAGS_logtostderr = true;
   folly::dynamic flags = folly::dynamic::object("enableBridgelessArchitecture", true)("cxxNativeAnimatedEnabled", true);
   ReactNativeFeatureFlags::override(std::make_unique<ReactNativeFeatureFlagsDynamicProvider>(flags));
@@ -115,6 +117,7 @@ int main(int argc, char** argv) {
     if (!window.create("React Native")) return 1;
     gl = std::make_shared<rnwebos::GLMountingManager>(reportMount);
     if (!gl->initGL()) return 1;
+    gl->images().setAppDir(exeDir());
     mounting = gl;
   }
 

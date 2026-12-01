@@ -1,5 +1,5 @@
 import React, {useEffect, useState, memo} from 'react';
-import {View, Text, Pressable, ScrollView, FlatList, BackHandler, StyleSheet} from 'react-native';
+import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, StyleSheet} from 'react-native';
 
 const PALETTE = ['#e63946', '#f4a261', '#2a9d8f', '#457b9d', '#8338ec', '#d4a20b', '#06d6a0', '#ef476f'];
 const ROWS = ['Continue watching', 'Trending now', 'New releases', 'Documentaries', 'Kids & family', 'Live sports', 'Music', 'Award winners']
@@ -10,6 +10,8 @@ const Card = memo(function Card({item, preferred, onSelect}) {
   return (
     <Pressable hasTVPreferredFocus={preferred} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
       onPress={() => onSelect(item.label)} style={[styles.card, {backgroundColor: item.color}, focused && styles.cardFocused]}>
+      <Image source={{uri: `https://picsum.photos/seed/${item.id}/480/270`}} style={styles.poster} resizeMode="cover" />
+      <View style={styles.scrim} />
       <Text style={styles.cardTitle} numberOfLines={1}>{item.label}</Text>
     </Pressable>
   );
@@ -63,4 +65,7 @@ const styles = StyleSheet.create({
          borderWidth: 4, borderColor: 'transparent', opacity: 0.75},
   cardFocused: {borderColor: '#ffffff', opacity: 1, transform: [{scale: 1.1}]},
   cardTitle: {color: '#fff', fontSize: 30, fontWeight: 'bold'},
+  poster: {position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, borderRadius: 14},
+  scrim: {position: 'absolute', left: 0, right: 0, bottom: 0, height: 80, borderBottomLeftRadius: 14,
+          borderBottomRightRadius: 14, backgroundColor: 'rgba(0,0,0,0.45)'},
 });

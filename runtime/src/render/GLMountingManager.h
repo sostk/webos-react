@@ -3,6 +3,7 @@
 #pragma once
 #include "FocusEngine.h"
 #include "GLPainter.h"
+#include "ImageCache.h"
 #include "ViewTree.h"
 #include <react/renderer/uimanager/IMountingManager.h>
 #include <functional>
@@ -36,6 +37,7 @@ class GLMountingManager : public facebook::react::IMountingManager {
   bool drainPending();
   void render(int fbWidth, int fbHeight, float scale);
   FocusEngine& focus() { return focus_; }
+  ImageCache& images() { return images_; }
   // Advances scroll animations; returns true while something still moves (keep rendering).
   bool tick(double nowSeconds);
 
@@ -44,6 +46,7 @@ class GLMountingManager : public facebook::react::IMountingManager {
     facebook::react::SurfaceId surfaceId;
     facebook::react::ShadowViewMutationList mutations;
   };
+  void paintImage(const facebook::react::ShadowView& sv, const Mat4& model, const float radii[4], float opacity, float scale);
   void paintParagraph(const facebook::react::ShadowView& sv, const Mat4& model, float opacity, float scale);
   void paint(const ViewTree& tree, const HostView& node, const Mat4& parent, float opacity, float scale);
 
@@ -73,6 +76,8 @@ class GLMountingManager : public facebook::react::IMountingManager {
   std::map<facebook::react::SurfaceId, std::unique_ptr<ViewTree>> trees_; // UI thread only
   GLPainter painter_;
   FocusEngine focus_;
+  ImageCache images_;
+  std::unordered_map<facebook::react::Tag, std::string> imageEventsSent_; // tag -> uri reported
 };
 
 } // namespace rnwebos

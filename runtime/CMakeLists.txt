@@ -12,7 +12,7 @@ target_include_directories(rnwebos PRIVATE src)
 # TV-ABI headers (SDL 2.0.4, GLES2) ahead of the sysroot's newer copies; link the TV's own libraries,
 # whose SONAMEs (libSDL2-2.0.so.0, libGLESv2.so.2) are the same on every webOS release.
 target_include_directories(rnwebos BEFORE PRIVATE ${CMAKE_SOURCE_DIR}/../third_party/webos-headers)
-target_include_directories(rnwebos PRIVATE ${CMAKE_SYSROOT}/usr/include/freetype2)
+target_include_directories(rnwebos PRIVATE ${CMAKE_SYSROOT}/usr/include/freetype2 ${CMAKE_SOURCE_DIR}/../third_party/stb)
 target_compile_options(rnwebos PRIVATE -fexceptions -frtti -std=c++20 -DFOLLY_NO_CONFIG=1 -DHERMES_V1_ENABLED=1)
 target_link_libraries(rnwebos PRIVATE ${RN_LINK_LIBS} SDL2 GLESv2 dl -l:libatomic.a)
 # Upstream's portable WebSocket client (Boost.Beast); used for Metro / inspector connections.
