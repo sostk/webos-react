@@ -1,6 +1,7 @@
 #include "GLMountingManager.h"
 #include "../ComponentRegistry.h"
 
+#include "../components/textinput/WebOSTextInput.h"
 #include "../text/TextLayout.h"
 #include <react/renderer/components/image/ImageEventEmitter.h>
 #include <react/renderer/components/image/ImageProps.h>
@@ -89,6 +90,15 @@ bool GLMountingManager::drainPending() {
     commands.swap(pendingCommands_);
   }
   for (auto& c : commands) {
+    if (auto ed = editors_.find(c.tag); ed != editors_.end()) {
+      if (c.name == "focus") beginEditing(c.tag);
+      else if (c.name == "blur") { if (editing_ == c.tag) endEditing(false); }
+      else if (c.name == "setTextAndSelection" && c.args.isArray() && c.args.size() >= 2) {
+        int count = c.args[0].isNumber() ? int(c.args[0].asDouble()) : 0;
+        if (count >= ed->second.eventCount && c.args[1].isString()) ed->second.text = c.args[1].asString();
+      }
+      continue;
+    }
     auto it = scrollers_.find(c.tag);
     if (it == scrollers_.end()) {
       std::printf("[command] tag=%d %s (unsupported)\n", c.tag, c.name.c_str());
@@ -110,6 +120,7 @@ bool GLMountingManager::drainPending() {
   images_.trim(96u << 20); // texture budget: TVs have 1-3 GB shared with the GPU
   if (imagesChanged && batch.empty()) return true;
   if (!batch.empty()) {
+    syncEditors();
     refreshScrollers();
     focus_.update(trees_, targetOffsets());
   }
@@ -170,6 +181,7 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
     clips = props.getClipsContentToBounds();
     if (sv.state && std::strcmp(sv.componentName, "Paragraph") == 0) paintParagraph(sv, model, opacity, scale);
     else if (std::strcmp(sv.componentName, "Image") == 0) paintImage(sv, model, box.radii, opacity, scale);
+    else if (std::strcmp(sv.componentName, "WebOSTextInput") == 0) paintTextInput(sv, model, opacity, scale);
   }
 
   Mat4 childModel = model;
@@ -294,6 +306,11 @@ bool GLMountingManager::tick(double now) {
   double dt = lastTick_ > 0 ? std::min(0.1, now - lastTick_) : 1.0 / 60;
   lastTick_ = now;
   bool moving = false;
+  if (editorDirty_) { editorDirty_ = false; moving = true; }
+  if (editing_ >= 0) { // caret blink: repaint only when the phase flips
+    bool on = std::fmod(now - caretEpoch_, 1.06) < 0.53;
+    if (on != caretOn_) { caretOn_ = on; moving = true; }
+  }
   for (auto& [tag, sc] : scrollers_) {
     Float dx = sc.target.x - sc.offset.x, dy = sc.target.y - sc.offset.y;
     if (dx == 0 && dy == 0) continue;
@@ -425,6 +442,171 @@ void GLMountingManager::scrollAt(Point p, float dy) {
   if (vertical) t.y += dy; else t.x += dy;
   setScrollTarget(*best, t, true);
   focus_.update(trees_, targetOffsets());
+}
+
+} // namespace rnwebos
+
+namespace rnwebos {
+
+const HostView* GLMountingManager::findView(Tag tag) const {
+  for (const auto& [sid, tree] : trees_)
+    if (const HostView* v = tree->find(tag)) return v;
+  return nullptr;
+}
+
+// Controlled input: JS's `text` wins when it answers our latest change (mostRecentEventCount).
+void GLMountingManager::syncEditors() {
+  std::unordered_map<Tag, bool> seen;
+  for (auto& [tag, ed] : editors_) seen[tag] = false;
+  std::function<void(const ViewTree&, const HostView&)> walk = [&](const ViewTree& tree, const HostView& n) {
+    if (n.view.componentName && std::strcmp(n.view.componentName, "WebOSTextInput") == 0 && n.view.props) {
+      const auto& p = static_cast<const WebOSTextInputProps&>(*n.view.props);
+      auto& ed = editors_[n.view.tag];
+      if (!ed.initialized || (p.mostRecentEventCount >= ed.eventCount && p.text != ed.text)) {
+        ed.text = p.text;
+        ed.initialized = true;
+      }
+      seen[n.view.tag] = true;
+    }
+    for (Tag c : n.children)
+      if (const HostView* ch = tree.find(c)) walk(tree, *ch);
+  };
+  for (auto& [sid, tree] : trees_)
+    if (const HostView* root = tree->find(tree->rootTag())) walk(*tree, *root);
+  for (auto& [tag, alive] : seen)
+    if (!alive) {
+      if (editing_ == tag) endEditing(false);
+      editors_.erase(tag);
+    }
+}
+
+bool GLMountingManager::beginEditingFocused() {
+  Tag t = focus_.focused();
+  if (t < 0 || !editors_.count(t)) return false;
+  beginEditing(t);
+  return true;
+}
+
+void GLMountingManager::beginEditing(Tag tag) {
+  const HostView* v = findView(tag);
+  if (!v || !v->view.props) return;
+  if (!static_cast<const WebOSTextInputProps&>(*v->view.props).editable) return;
+  if (editing_ == tag) return;
+  if (editing_ >= 0) endEditing(false);
+  editing_ = tag;
+  caretEpoch_ = lastTick_;
+  caretOn_ = true;
+  editorDirty_ = true;
+  if (keyboard_) keyboard_(true);
+}
+
+void GLMountingManager::emitChange(Tag tag) {
+  editorDirty_ = true;
+  const HostView* v = findView(tag);
+  auto& ed = editors_[tag];
+  ed.eventCount++;
+  if (v && v->view.eventEmitter)
+    std::static_pointer_cast<const WebOSTextInputEventEmitter>(v->view.eventEmitter)->onChange(ed.text, ed.eventCount);
+}
+
+void GLMountingManager::insertText(const std::string& utf8) {
+  if (editing_ < 0 || utf8.empty()) return;
+  const HostView* v = findView(editing_);
+  auto& ed = editors_[editing_];
+  int maxLength = v && v->view.props ? static_cast<const WebOSTextInputProps&>(*v->view.props).maxLength : 0;
+  std::string add;
+  size_t count = 0;
+  for (unsigned char ch : ed.text) count += (ch & 0xC0) != 0x80;
+  for (size_t i = 0; i < utf8.size();) { // append whole code points up to maxLength
+    size_t len = 1;
+    unsigned char c = utf8[i];
+    if (c >= 0xF0) len = 4; else if (c >= 0xE0) len = 3; else if (c >= 0xC0) len = 2;
+    if (maxLength > 0 && int(count) >= maxLength) break;
+    add.append(utf8, i, len);
+    i += len;
+    count++;
+  }
+  if (add.empty()) return;
+  ed.text += add;
+  caretEpoch_ = lastTick_;
+  emitChange(editing_);
+}
+
+void GLMountingManager::backspace() {
+  if (editing_ < 0) return;
+  auto& ed = editors_[editing_];
+  if (ed.text.empty()) return;
+  size_t i = ed.text.size() - 1;
+  while (i > 0 && (static_cast<unsigned char>(ed.text[i]) & 0xC0) == 0x80) --i; // whole code point
+  ed.text.erase(i);
+  caretEpoch_ = lastTick_;
+  emitChange(editing_);
+}
+
+void GLMountingManager::endEditing(bool submit) {
+  if (editing_ < 0) return;
+  Tag tag = editing_;
+  editing_ = -1;
+  editorDirty_ = true;
+  if (keyboard_) keyboard_(false);
+  const HostView* v = findView(tag);
+  if (v && v->view.eventEmitter) {
+    auto em = std::static_pointer_cast<const WebOSTextInputEventEmitter>(v->view.eventEmitter);
+    const auto& ed = editors_[tag];
+    if (submit) em->onSubmitEditing(ed.text, ed.eventCount);
+    em->onEndEditing(ed.text, ed.eventCount);
+  }
+}
+
+void GLMountingManager::paintTextInput(const ShadowView& sv, const Mat4& model, float opacity, float scale) {
+  const auto& props = static_cast<const WebOSTextInputProps&>(*sv.props);
+  auto it = editors_.find(sv.tag);
+  const std::string& text = it != editors_.end() ? it->second.text : props.text;
+  const auto& lm = sv.layoutMetrics;
+  const auto& in = lm.contentInsets;
+  float cw = lm.frame.size.width - in.left - in.right, ch = lm.frame.size.height - in.top - in.bottom;
+  ParagraphAttributes para;
+  para.maximumNumberOfLines = 1;
+  AttributedString shown = webosTextInputDisplayString(props, text, false);
+  auto layout = layoutParagraph(shown, para, std::numeric_limits<float>::infinity(), scale);
+  bool editing = editing_ == sv.tag;
+  // keep the caret (end of text) visible: scroll the line left when it is wider than the field
+  float textW = text.empty() ? 0 : layout.width;
+  float dx = (editing && textW > cw - 2) ? cw - 2 - textW : 0;
+  const auto& frags = shown.getFragments();
+  TextAlignment align = props.textAttributes.alignment.value_or(TextAlignment::Natural);
+  if (dx == 0 && align == TextAlignment::Center) dx = (cw - layout.width) / 2;
+  else if (dx == 0 && (align == TextAlignment::Right || align == TextAlignment::End)) dx = cw - layout.width;
+  float dy = (ch - layout.height) / 2; // vertically centred, like single-line inputs everywhere
+
+  pushClip(model[12] + in.left * scale, model[13] + in.top * scale, cw * scale, ch * scale);
+  std::vector<GLPainter::GlyphQuad> quads;
+  float baseline = 0, lineH = 0;
+  for (const auto& line : layout.lines) {
+    baseline = line.baseline;
+    lineH = line.height;
+    for (const auto& g : line.glyphs) {
+      const auto& a = frags[g.fragment].textAttributes;
+      RGBA c = a.foregroundColor ? toRGBA(a.foregroundColor) : RGBA{0, 0, 0, 1};
+      quads.push_back({g.face, g.glyph, g.pixelSize, (in.left + dx + g.x) * scale, (in.top + dy + line.baseline) * scale, c});
+    }
+  }
+  painter_.drawGlyphs(model, quads, opacity);
+  if (editing && caretOn_) {
+    auto attrs = TextAttributes::defaultTextAttributes();
+    attrs.apply(props.textAttributes);
+    float size = std::isnan(attrs.fontSize) ? 14 : attrs.fontSize;
+    float h = lineH > 0 ? lineH : size * 1.2f;
+    BoxStyle caret;
+    caret.width = std::max(2.0f, scale * 2);
+    caret.height = h * 0.8f * scale;
+    caret.fill = toRGBA(props.selectionColor ? props.selectionColor
+                        : (attrs.foregroundColor ? attrs.foregroundColor : colorFromRGBA(0, 0, 0, 255)));
+    caret.opacity = opacity;
+    float cx = in.left + dx + textW + 1, cy = in.top + dy + (baseline > 0 ? baseline - h * 0.8f * 0.85f : h * 0.1f);
+    painter_.drawBox(mat4Mul(model, mat4Translate(cx * scale, cy * scale)), caret);
+  }
+  popClip();
 }
 
 } // namespace rnwebos

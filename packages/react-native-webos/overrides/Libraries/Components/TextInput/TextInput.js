@@ -1,0 +1,130 @@
+// <TextInput> for webOS.
+//
+// A single-line input rendered natively. On a TV it is a focusable item like any other: the D-pad
+// focuses it (onFocus/onBlur), OK opens the TV's on-screen keyboard, Enter submits
+// (onSubmitEditing), BACK closes the keyboard (onEndEditing).
+//
+// `value` makes it controlled, with React Native's usual protocol: native reports each change with
+// an event count, and the `text` it receives back with mostRecentEventCount >= that count wins.
+import * as React from 'react';
+import {useCallback, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import StyleSheet from '../../StyleSheet/StyleSheet';
+import TextInputState from './TextInputState';
+import WebOSTextInputNativeComponent, {Commands} from './WebOSTextInputNativeComponent';
+
+function TextInputImpl(props, forwardedRef) {
+  const {
+    value,
+    defaultValue,
+    onChange,
+    onChangeText,
+    onSubmitEditing,
+    onEndEditing,
+    onFocus,
+    onBlur,
+    editable = true,
+    readOnly,
+    style,
+    placeholderTextColor,
+    selectionColor,
+    secureTextEntry = false,
+    maxLength,
+    autoFocus = false,
+    focusable = true,
+    multiline,
+    ...rest
+  } = props;
+
+  const hostRef = useRef(null);
+  const eventCountRef = useRef(0);
+  const [mostRecentEventCount, setMostRecentEventCount] = useState(0);
+  const [nativeText, setNativeText] = useState(value ?? defaultValue ?? '');
+  const text = typeof value === 'string' ? value : nativeText;
+
+  useLayoutEffect(() => {
+    const instance = hostRef.current;
+    if (instance == null) return undefined;
+    TextInputState.registerInput(instance);
+    if (autoFocus) TextInputState.focusTextInput(instance);
+    return () => {
+      TextInputState.unregisterInput(instance);
+      if (TextInputState.currentlyFocusedInput() === instance) TextInputState.blurInput(instance);
+    };
+  }, [autoFocus]);
+
+  const setRef = useCallback(
+    instance => {
+      hostRef.current = instance;
+      if (instance != null) {
+        // TextInput's imperative API, on the host instance like the other platforms
+        instance.clear = () => Commands.setTextAndSelection(instance, eventCountRef.current, '', 0, 0);
+        instance.isFocused = () => TextInputState.currentlyFocusedInput() === instance;
+        instance.getNativeRef = () => instance;
+        instance.setSelection = () => {};
+      }
+      if (typeof forwardedRef === 'function') forwardedRef(instance);
+      else if (forwardedRef != null) forwardedRef.current = instance;
+    },
+    [forwardedRef],
+  );
+
+  const handleChange = useCallback(
+    event => {
+      const {text: newText, eventCount} = event.nativeEvent;
+      eventCountRef.current = eventCount;
+      onChange?.(event);
+      onChangeText?.(newText);
+      setNativeText(newText);
+      setMostRecentEventCount(eventCount);
+    },
+    [onChange, onChangeText],
+  );
+
+  const handleFocus = useCallback(
+    event => {
+      TextInputState.focusInput(hostRef.current);
+      onFocus?.(event);
+    },
+    [onFocus],
+  );
+  const handleBlur = useCallback(
+    event => {
+      TextInputState.blurInput(hostRef.current);
+      onBlur?.(event);
+    },
+    [onBlur],
+  );
+
+  const flatStyle = useMemo(() => StyleSheet.flatten([styles.default, style]), [style]);
+
+  return (
+    <WebOSTextInputNativeComponent
+      {...rest}
+      ref={setRef}
+      style={flatStyle}
+      text={text}
+      mostRecentEventCount={mostRecentEventCount}
+      editable={readOnly != null ? !readOnly : editable}
+      focusable={focusable}
+      placeholderTextColor={placeholderTextColor}
+      selectionColor={selectionColor}
+      secureTextEntry={secureTextEntry}
+      maxLength={maxLength}
+      onChange={handleChange}
+      onSubmitEditing={onSubmitEditing}
+      onEndEditing={onEndEditing}
+      onFocus={handleFocus}
+      onBlur={handleBlur}
+    />
+  );
+}
+
+const styles = StyleSheet.create({
+  default: {paddingHorizontal: 8, paddingVertical: 6},
+});
+
+const TextInput = React.forwardRef(TextInputImpl);
+TextInput.displayName = 'TextInput';
+TextInput.State = TextInputState;
+
+export default TextInput;

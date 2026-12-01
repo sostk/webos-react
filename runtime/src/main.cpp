@@ -196,13 +196,21 @@ int main(int argc, char** argv) {
       if (!k.pressed) return;
       using D = rnwebos::FocusDirection;
       auto& focus = gl->focus();
+      // While a TextInput is being edited the keyboard panel owns the remote: backspace edits,
+      // Enter/OK submits, BACK ends editing.
+      if (gl->isEditing()) {
+        if (k.webosCode == 8 || k.sym == SDLK_BACKSPACE) gl->backspace();
+        else if (!k.repeat && (k.webosCode == 13 || k.sym == SDLK_RETURN)) gl->endEditing(true);
+        else if (!k.repeat && (k.webosCode == 461 || k.sym == SDLK_ESCAPE || k.sym == SDLK_AC_BACK)) gl->endEditing(false);
+        return;
+      }
       // webOS key codes first; SDL keysyms as a fallback (keyboards, emulators)
       switch (k.webosCode ? int(k.webosCode) : -1) {
         case 37: focus.move(D::Left); return;
         case 38: focus.move(D::Up); return;
         case 39: focus.move(D::Right); return;
         case 40: focus.move(D::Down); return;
-        case 13: if (!k.repeat) focus.activate(); return;
+        case 13: if (!k.repeat && !gl->beginEditingFocused()) focus.activate(); return;
         case 461: if (!k.repeat) host->emitDeviceEvent(folly::dynamic::array("hardwareBackPress")); return;
         default: break;
       }
@@ -211,7 +219,7 @@ int main(int argc, char** argv) {
         case SDLK_UP: focus.move(D::Up); break;
         case SDLK_RIGHT: focus.move(D::Right); break;
         case SDLK_DOWN: focus.move(D::Down); break;
-        case SDLK_RETURN: if (!k.repeat) focus.activate(); break;
+        case SDLK_RETURN: if (!k.repeat && !gl->beginEditingFocused()) focus.activate(); break;
         case SDLK_ESCAPE: case SDLK_AC_BACK: if (!k.repeat) host->emitDeviceEvent(folly::dynamic::array("hardwareBackPress")); break;
         default: break;
       }
@@ -227,16 +235,19 @@ int main(int argc, char** argv) {
         case rnwebos::PointerEvent::Kind::Wheel: gl->scrollAt(pt, p.wheel * 120); break;
       }
     };
+    gl->setKeyboardHandler([&window](bool show) { window.showKeyboard(show); });
+    auto onText = [&](const std::string& t) { gl->insertText(t); };
     rnwebos::DevKeyFifo devKeys;
     devKeys.open("/tmp/" + std::string(std::strrchr(argv[0], '/') ? std::strrchr(argv[0], '/') + 1 : argv[0]) + "-keys");
-    while (window.pump(dirty ? 0 : 8, onKey, onPointer)) {
-      for (uint32_t code : devKeys.poll()) {
-        onKey({code, 0, true, false});
-        onKey({code, 0, false, false});
-      }
-      for (const auto& p : devKeys.takePointer()) {
+    while (window.pump(dirty ? 0 : 8, onKey, onPointer, onText)) {
+      for (const auto& ev : devKeys.pollEvents()) { // injected input, in order (dev builds)
         using K = rnwebos::PointerEvent::Kind;
-        onPointer({p.kind == 'm' ? K::Move : p.kind == 'd' ? K::Down : p.kind == 'u' ? K::Up : K::Wheel, p.x, p.y, p.wheel});
+        switch (ev.kind) {
+          case 'k': onKey({ev.code, 0, true, false}); onKey({ev.code, 0, false, false}); break;
+          case 't': onText(ev.text); break;
+          default:
+            onPointer({ev.kind == 'm' ? K::Move : ev.kind == 'd' ? K::Down : ev.kind == 'u' ? K::Up : K::Wheel, ev.x, ev.y, ev.wheel});
+        }
       }
       runLoop->onRender();
       dirty |= gl->drainPending();

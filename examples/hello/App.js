@@ -1,5 +1,5 @@
 import React, {useEffect, useState, memo} from 'react';
-import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, Platform, Animated, Easing, StyleSheet} from 'react-native';
+import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, Platform, Animated, Easing, TextInput, StyleSheet} from 'react-native';
 import {Luna} from 'react-native-webos';
 
 const PALETTE = ['#e63946', '#f4a261', '#2a9d8f', '#457b9d', '#8338ec', '#d4a20b', '#06d6a0', '#ef476f'];
@@ -48,6 +48,8 @@ function LiveBadge() {
 
 export default function App() {
   const [selected, setSelected] = useState(null);
+  const [query, setQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
   const [model, setModel] = useState('');
   useEffect(() => {
     Luna.call('luna://com.webos.service.tv.systemproperty/getSystemInfo', {keys: ['modelName', 'firmwareVersion']})
@@ -70,8 +72,22 @@ export default function App() {
           {selected ? `Selected: ${selected}` : `${model} · Platform.OS=${Platform.OS} ${Platform.Version} · isTV=${Platform.isTV}`}
         </Text>
       </View>
+      <View style={styles.searchRow}>
+        <TextInput
+          style={[styles.search, searchFocused && styles.searchFocused]}
+          placeholder="Search rows…"
+          placeholderTextColor="#6b7c8f"
+          value={query}
+          onChangeText={setQuery}
+          onFocus={() => setSearchFocused(true)}
+          onBlur={() => setSearchFocused(false)}
+          onSubmitEditing={e => console.log('search submitted:', e.nativeEvent.text)}
+          maxLength={40}
+        />
+      </View>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
-        {ROWS.map((row, i) => <Row key={row.title} row={row} rowIndex={i} onSelect={setSelected} />)}
+        {ROWS.filter(row => row.title.toLowerCase().includes(query.trim().toLowerCase())).map((row, i) =>
+          <Row key={row.title} row={row} rowIndex={i} onSelect={setSelected} />)}
       </ScrollView>
     </View>
   );
@@ -86,6 +102,10 @@ const styles = StyleSheet.create({
   live: {position: 'absolute', left: 96, top: 12, backgroundColor: '#e63946', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 2},
   liveText: {color: '#fff', fontSize: 20, fontWeight: 'bold'},
   scroll: {flex: 1},
+  searchRow: {paddingHorizontal: 96, marginBottom: 20},
+  search: {width: 640, fontSize: 30, color: '#ffffff', backgroundColor: '#18222e', borderRadius: 12,
+           paddingHorizontal: 20, paddingVertical: 12, borderWidth: 3, borderColor: 'transparent'},
+  searchFocused: {borderColor: '#61dafb'},
   scrollContent: {paddingBottom: 120},
   row: {marginBottom: 36},
   rowTitle: {color: '#e8eef5', fontSize: 34, fontWeight: '600', marginLeft: 96, marginBottom: 16},

@@ -53,7 +53,14 @@ function withWebOS(config) {
   return {
     ...config,
     watchFolders: [...(config.watchFolders ?? []), fs.realpathSync(__dirname)],
-    resolver: {...config.resolver, platforms: [...platforms], resolveRequest},
+    resolver: {
+      ...config.resolver,
+      platforms: [...platforms],
+      resolveRequest,
+      // this package may be linked from outside the app: resolve its imports (and the helpers
+      // Babel injects into them) from the app's node_modules
+      nodeModulesPaths: [...(config.resolver?.nodeModulesPaths ?? []), path.join(projectRoot, 'node_modules')],
+    },
   };
 }
 

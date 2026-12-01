@@ -18,6 +18,33 @@ void DevKeyFifo::open(const std::string& path) {
 #endif
 }
 
+std::vector<DevKeyFifo::Event> DevKeyFifo::pollEvents() {
+  std::vector<Event> out;
+  if (fd_ < 0) return out;
+  char tmp[256];
+  ssize_t n;
+  while ((n = read(fd_, tmp, sizeof tmp)) > 0) buf_.append(tmp, size_t(n));
+  size_t nl;
+  while ((nl = buf_.find('\n')) != std::string::npos) {
+    std::string w = buf_.substr(0, nl);
+    buf_.erase(0, nl + 1);
+    float a = 0, b = 0;
+    if (w.rfind("text ", 0) == 0) out.push_back({'t', 0, w.substr(5), 0, 0, 0});
+    else if (std::sscanf(w.c_str(), "pointer %f %f", &a, &b) == 2) { px_ = a; py_ = b; out.push_back({'m', 0, {}, a, b, 0}); }
+    else if (w == "click") { out.push_back({'d', 0, {}, px_, py_, 0}); out.push_back({'u', 0, {}, px_, py_, 0}); }
+    else if (std::sscanf(w.c_str(), "wheel %f", &a) == 1) out.push_back({'w', 0, {}, px_, py_, a});
+    else {
+      static const std::pair<const char*, uint32_t> names[] = {{"left", 37}, {"up", 38}, {"right", 39}, {"down", 40},
+                                                               {"ok", 13}, {"back", 461}, {"backspace", 8}};
+      uint32_t code = 0;
+      for (auto& [name, c] : names) if (w == name) code = c;
+      if (!code && !w.empty()) code = uint32_t(std::strtoul(w.c_str(), nullptr, 10));
+      if (code) out.push_back({'k', code, {}, 0, 0, 0});
+    }
+  }
+  return out;
+}
+
 std::vector<uint32_t> DevKeyFifo::poll() {
   std::vector<uint32_t> keys;
   if (fd_ < 0) return keys;
@@ -32,6 +59,8 @@ std::vector<uint32_t> DevKeyFifo::poll() {
     if (std::sscanf(w.c_str(), "pointer %f %f", &a, &b) == 2) { px_ = a; py_ = b; pointer_.push_back({'m', a, b, 0}); continue; }
     if (w == "click") { pointer_.push_back({'d', px_, py_, 0}); pointer_.push_back({'u', px_, py_, 0}); continue; }
     if (std::sscanf(w.c_str(), "wheel %f", &a) == 1) { pointer_.push_back({'w', px_, py_, a}); continue; }
+    if (w.rfind("text ", 0) == 0) { text_.push_back(w.substr(5)); continue; }
+    if (w == "backspace") { keys.push_back(8); continue; }
     if (w == "left") keys.push_back(37);
     else if (w == "up") keys.push_back(38);
     else if (w == "right") keys.push_back(39);

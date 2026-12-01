@@ -3,6 +3,7 @@
 #pragma once
 #include <SDL2/SDL.h>
 #include <functional>
+#include <string>
 
 namespace rnwebos {
 
@@ -25,7 +26,10 @@ class SDLWindow {
   void destroy();
   // Pumps events; waits up to timeoutMs when idle. Returns false when the app should quit.
   bool pump(int timeoutMs, const std::function<void(const RemoteKey&)>& onKey,
-            const std::function<void(const PointerEvent&)>& onPointer = nullptr);
+            const std::function<void(const PointerEvent&)>& onPointer = nullptr,
+            const std::function<void(const std::string&)>& onText = nullptr);
+  // The TV's on-screen keyboard (LG's SDL fork drives it through its Wayland text_model client).
+  void showKeyboard(bool show);
   void swap();
   int width() const { return width_; }
   int height() const { return height_; }

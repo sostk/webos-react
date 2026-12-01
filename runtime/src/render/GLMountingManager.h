@@ -49,12 +49,25 @@ class GLMountingManager : public facebook::react::IMountingManager {
   void scrollAt(facebook::react::Point p, float dy);
   void refocusAfterScroll() { focus_.update(trees_, targetOffsets()); }
 
+  // TextInput editing (UI thread). The keyboard callback raises/dismisses the TV keyboard.
+  void setKeyboardHandler(std::function<void(bool show)> h) { keyboard_ = std::move(h); }
+  bool beginEditingFocused();             // OK on a focused TextInput; false if it isn't one
+  bool isEditing() const { return editing_ >= 0; }
+  void insertText(const std::string& utf8);
+  void backspace();
+  void endEditing(bool submit);
+
  private:
   struct Pending {
     facebook::react::SurfaceId surfaceId;
     facebook::react::ShadowViewMutationList mutations;
   };
   void paintImage(const facebook::react::ShadowView& sv, const Mat4& model, const float radii[4], float opacity, float scale);
+  void paintTextInput(const facebook::react::ShadowView& sv, const Mat4& model, float opacity, float scale);
+  const HostView* findView(facebook::react::Tag tag) const;
+  void syncEditors();
+  void beginEditing(facebook::react::Tag tag);
+  void emitChange(facebook::react::Tag tag);
   void paintParagraph(const facebook::react::ShadowView& sv, const Mat4& model, float opacity, float scale);
   void paint(const ViewTree& tree, const HostView& node, const Mat4& parent, float opacity, float scale);
 
@@ -85,6 +98,17 @@ class GLMountingManager : public facebook::react::IMountingManager {
   struct ClipRect { float x, y, w, h; };
   std::vector<ClipRect> clipStack_;
   double lastTick_{0};
+  struct Editor {
+    std::string text;
+    int eventCount = 0;
+    bool initialized = false;
+  };
+  std::unordered_map<facebook::react::Tag, Editor> editors_;
+  facebook::react::Tag editing_{-1};
+  double caretEpoch_{0};
+  bool caretOn_{true};
+  bool editorDirty_{false}; // text/caret changed outside a mount: repaint
+  std::function<void(bool)> keyboard_;
   OnMounted onMounted_;
   std::mutex mutex_;
   std::vector<Pending> pending_;

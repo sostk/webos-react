@@ -50,8 +50,23 @@ void SDLWindow::destroy() {
   SDL_Quit();
 }
 
+void SDLWindow::showKeyboard(bool show) {
+  if (show) {
+    // The panel only rises when the window holds keyboard focus (SDL_WINDOW_INPUT_FOCUS); if it
+    // doesn't, SDL enables text events and silently skips the panel. Log it, and ask for focus.
+    Uint32 flags = SDL_GetWindowFlags(window_);
+    std::printf("[keyboard] show: support=%d focus=%d\n", int(SDL_HasScreenKeyboardSupport()),
+                int((flags & SDL_WINDOW_INPUT_FOCUS) != 0));
+    if (!(flags & SDL_WINDOW_INPUT_FOCUS)) SDL_RaiseWindow(window_);
+    SDL_StartTextInput();
+  } else {
+    SDL_StopTextInput();
+  }
+}
+
 bool SDLWindow::pump(int timeoutMs, const std::function<void(const RemoteKey&)>& onKey,
-                     const std::function<void(const PointerEvent&)>& onPointer) {
+                     const std::function<void(const PointerEvent&)>& onPointer,
+                     const std::function<void(const std::string&)>& onText) {
   SDL_Event e;
   bool have = timeoutMs > 0 ? SDL_WaitEventTimeout(&e, timeoutMs) : SDL_PollEvent(&e);
   while (have) {
@@ -70,6 +85,15 @@ bool SDLWindow::pump(int timeoutMs, const std::function<void(const RemoteKey&)>&
         RemoteKey k{code, int32_t(sym), (state & 0xff) == 1, (state & 0x100) != 0};
         if (e.type == SDL_KEYUP) k.pressed = false;
         if (onKey) onKey(k);
+        break;
+      }
+      case SDL_TEXTINPUT: {
+        // LG's fork inserts `Uint32 inputSource` before text[] (text at +16, not stock +12).
+        // inputSource is a small integer, so a printable byte at +12 means a stock layout.
+        const auto* raw = reinterpret_cast<const char*>(&e);
+        const char* text = static_cast<unsigned char>(raw[12]) >= 0x20 ? raw + 12 : raw + 16;
+        std::string s(text, strnlen(text, 32));
+        if (!s.empty() && onText) onText(s);
         break;
       }
       case SDL_MOUSEMOTION:

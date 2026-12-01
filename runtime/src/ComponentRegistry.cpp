@@ -1,4 +1,5 @@
 #include "ComponentRegistry.h"
+#include "components/textinput/WebOSTextInput.h"
 #include <react/renderer/components/image/ImageComponentDescriptor.h>
 #include <react/renderer/components/modal/ModalHostViewComponentDescriptor.h>
 #include <react/renderer/components/scrollview/ScrollViewComponentDescriptor.h>
@@ -22,6 +23,7 @@ ComponentRegistryFactory defaultComponentRegistryFactory() {
       r->add(concreteComponentDescriptorProvider<ImageComponentDescriptor>());
       r->add(concreteComponentDescriptorProvider<ScrollViewComponentDescriptor>());
       r->add(concreteComponentDescriptorProvider<ModalHostViewComponentDescriptor>());
+      r->add(concreteComponentDescriptorProvider<WebOSTextInputComponentDescriptor>());
       return r;
     }();
     return providers->createComponentDescriptorRegistry({eventDispatcher, contextContainer, nullptr});
