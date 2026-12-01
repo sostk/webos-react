@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Builds Hermes twice: host tools (hermesc, to compile JS bundles to bytecode) and the target VM
+# (libhermesvm, armv7 webOS). Output: build/hermes-host, build/hermes-webos.
+set -euo pipefail
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+H=$ROOT/third_party/hermes
+JSI=$ROOT/third_party/react-native/packages/react-native/ReactCommon/jsi
+TYPE=${BUILD_TYPE:-Release}
+COMMON=(-G Ninja -DHERMES_ENABLE_TEST_SUITE=OFF -DHERMES_BUILD_SHARED_JSI=OFF -DJSI_DIR="$JSI"
+        -DHERMES_ENABLE_DEBUGGER=ON -DHERMES_UNICODE_LITE=ON -DHERMES_ENABLE_INTL=OFF)
+# 1) host compilers
+cmake -S "$H" -B "$ROOT/build/hermes-host" "${COMMON[@]}" -DCMAKE_BUILD_TYPE=Release -DHERMES_ENABLE_TOOLS=ON >/dev/null
+cmake --build "$ROOT/build/hermes-host" --target hermesc shermes
+# 2) target VM
+cmake -S "$H" -B "$ROOT/build/hermes-webos" "${COMMON[@]}" -DCMAKE_BUILD_TYPE=$TYPE \
+  -DCMAKE_TOOLCHAIN_FILE="$ROOT/cmake/webos.toolchain.cmake" \
+  -DIMPORT_HOST_COMPILERS="$ROOT/build/hermes-host/ImportHostCompilers.cmake" \
+  -DHERMESVM_HEAP_HV_MODE=HEAP_HV_PREFER32 -DHERMES_ENABLE_TOOLS=ON \
+  -DHERMES_IS_MOBILE_BUILD=ON -DHERMESVM_ALLOW_JIT=0 -DLIBREADLINE_FOUND=OFF -DLIBTINFO_FOUND=OFF >/dev/null
+cmake --build "$ROOT/build/hermes-webos" --target hermesvm hermes -- -k 0
