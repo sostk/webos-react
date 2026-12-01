@@ -79,6 +79,22 @@ target_link_libraries(jsi folly_runtime glog)
 target_compile_reactnative_options(jsi PRIVATE)
 list(REMOVE_ITEM RN_COMMON_MODULES jsi)
 
+# Text layout: upstream's shared sources + our FreeType TextLayoutManager instead of the cxx stub
+# (which measures every string as 0x0). The header lives in runtime/src/text/platform.
+set(RNW_TEXT_DIR ${CMAKE_SOURCE_DIR}/src/text)
+file(GLOB tlm_SRC CONFIGURE_DEPENDS ${REACT_COMMON_DIR}/react/renderer/textlayoutmanager/*.cpp)
+add_library(react_renderer_textlayoutmanager OBJECT ${tlm_SRC}
+  ${RNW_TEXT_DIR}/TextLayoutManager.cpp ${RNW_TEXT_DIR}/TextLayout.cpp ${RNW_TEXT_DIR}/FontManager.cpp)
+target_include_directories(react_renderer_textlayoutmanager PUBLIC
+  ${REACT_COMMON_DIR}/react/renderer/textlayoutmanager ${REACT_COMMON_DIR} ${RNW_TEXT_DIR}/platform)
+target_include_directories(react_renderer_textlayoutmanager PRIVATE ${CMAKE_SYSROOT}/usr/include/freetype2)
+target_link_libraries(react_renderer_textlayoutmanager glog folly_runtime react_debug
+  react_renderer_attributedstring react_renderer_componentregistry react_renderer_core react_renderer_debug
+  react_renderer_graphics react_renderer_mapbuffer react_renderer_mounting react_renderer_telemetry
+  react_utils yoga freetype)
+target_compile_reactnative_options(react_renderer_textlayoutmanager PRIVATE)
+list(REMOVE_ITEM RN_COMMON_MODULES react/renderer/textlayoutmanager)
+
 foreach(m ${RN_COMMON_MODULES})
   rn_common(${m})
 endforeach()

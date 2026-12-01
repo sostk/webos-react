@@ -1,4 +1,7 @@
 #include "GLPainter.h"
+#include "../text/FontManager.h"
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 namespace rnwebos {
@@ -45,6 +48,27 @@ void main() {
   gl_FragColor = c * aOut;
 })";
 
+static const char* kTextVS = R"(
+attribute vec2 aPos;
+attribute vec2 aUV;
+attribute vec4 aColor;
+uniform mat4 uProj, uModel;
+varying mediump vec2 vUV;
+varying lowp vec4 vColor;
+void main() {
+  vUV = aUV;
+  vColor = aColor;
+  gl_Position = uProj * uModel * vec4(aPos, 0.0, 1.0);
+})";
+
+static const char* kTextFS = R"(
+precision mediump float;
+varying mediump vec2 vUV;
+varying lowp vec4 vColor;
+uniform sampler2D uAtlas;
+void main() { gl_FragColor = vColor * texture2D(uAtlas, vUV).a; }
+)";
+
 static GLuint compile(GLenum type, const char* src) {
   GLuint s = glCreateShader(type);
   glShaderSource(s, 1, &src, nullptr);
@@ -85,7 +109,99 @@ bool GLPainter::init() {
   glGenBuffers(1, &vbo_);
   glBindBuffer(GL_ARRAY_BUFFER, vbo_);
   glBufferData(GL_ARRAY_BUFFER, sizeof quad, quad, GL_STATIC_DRAW);
+
+  textProgram_ = glCreateProgram();
+  glAttachShader(textProgram_, compile(GL_VERTEX_SHADER, kTextVS));
+  glAttachShader(textProgram_, compile(GL_FRAGMENT_SHADER, kTextFS));
+  glBindAttribLocation(textProgram_, 0, "aPos");
+  glBindAttribLocation(textProgram_, 1, "aUV");
+  glBindAttribLocation(textProgram_, 2, "aColor");
+  glLinkProgram(textProgram_);
+  glGetProgramiv(textProgram_, GL_LINK_STATUS, &ok);
+  if (!ok) { std::fprintf(stderr, "[gl] text program link failed\n"); return false; }
+  tProj_ = glGetUniformLocation(textProgram_, "uProj");
+  tModel_ = glGetUniformLocation(textProgram_, "uModel");
+  tAtlas_ = glGetUniformLocation(textProgram_, "uAtlas");
+
+  glGenTextures(1, &atlas_);
+  glBindTexture(GL_TEXTURE_2D, atlas_);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_ALPHA, kAtlasSize, kAtlasSize, 0, GL_ALPHA, GL_UNSIGNED_BYTE, nullptr);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
   return true;
+}
+
+void GLPainter::useBoxProgram() {
+  if (boxActive_) return;
+  glUseProgram(program_);
+  glUniformMatrix4fv(uProj_, 1, GL_FALSE, proj_.data());
+  glBindBuffer(GL_ARRAY_BUFFER, vbo_);
+  glDisableVertexAttribArray(1);
+  glDisableVertexAttribArray(2);
+  glEnableVertexAttribArray(aPos_);
+  glVertexAttribPointer(aPos_, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
+  boxActive_ = true;
+}
+
+const GLPainter::AtlasEntry* GLPainter::atlasLookup(int face, uint32_t glyph, float px) {
+  uint64_t key = (uint64_t(uint32_t(face)) << 48) ^ (uint64_t(glyph) << 16) ^ uint64_t(std::lround(px * 4));
+  if (auto it = atlasMap_.find(key); it != atlasMap_.end()) return &it->second;
+  GlyphBitmap bm;
+  if (!FontManager::shared().rasterize(face, glyph, px, bm)) return nullptr;
+  AtlasEntry e{0, 0, 0, 0, bm.width, bm.height, bm.left, bm.top};
+  if (bm.width > 0 && bm.height > 0) {
+    const int pad = 1;
+    if (atlasX_ + bm.width + pad > kAtlasSize) { atlasX_ = 0; atlasY_ += atlasRowH_ + pad; atlasRowH_ = 0; }
+    if (atlasY_ + bm.height + pad > kAtlasSize) {
+      // Full: start over. Glyphs of the current frame are re-rasterised as they are drawn.
+      atlasMap_.clear(); atlasX_ = atlasY_ = atlasRowH_ = 0;
+    }
+    glBindTexture(GL_TEXTURE_2D, atlas_);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, atlasX_, atlasY_, bm.width, bm.height, GL_ALPHA, GL_UNSIGNED_BYTE, bm.pixels.data());
+    e.u0 = float(atlasX_) / kAtlasSize;
+    e.v0 = float(atlasY_) / kAtlasSize;
+    e.u1 = float(atlasX_ + bm.width) / kAtlasSize;
+    e.v1 = float(atlasY_ + bm.height) / kAtlasSize;
+    atlasX_ += bm.width + pad;
+    atlasRowH_ = std::max(atlasRowH_, bm.height);
+  }
+  return &(atlasMap_[key] = e);
+}
+
+void GLPainter::drawGlyphs(const Mat4& model, const std::vector<GlyphQuad>& glyphs, float opacity) {
+  textVerts_.clear();
+  for (const auto& g : glyphs) {
+    const AtlasEntry* e = atlasLookup(g.face, g.glyph, g.pixelSize);
+    if (!e || e->w == 0) continue;
+    float a = g.color.a * opacity;
+    float r = g.color.r * a, gg = g.color.g * a, b = g.color.b * a;
+    float x0 = std::round(g.x) + e->left, y0 = std::round(g.y) - e->top;
+    float x1 = x0 + e->w, y1 = y0 + e->h;
+    const float v[6][8] = {{x0, y0, e->u0, e->v0, r, gg, b, a}, {x1, y0, e->u1, e->v0, r, gg, b, a},
+                           {x0, y1, e->u0, e->v1, r, gg, b, a}, {x1, y0, e->u1, e->v0, r, gg, b, a},
+                           {x1, y1, e->u1, e->v1, r, gg, b, a}, {x0, y1, e->u0, e->v1, r, gg, b, a}};
+    for (auto& row : v) textVerts_.insert(textVerts_.end(), row, row + 8);
+  }
+  if (textVerts_.empty()) return;
+  boxActive_ = false;
+  glUseProgram(textProgram_);
+  glUniformMatrix4fv(tProj_, 1, GL_FALSE, proj_.data());
+  glUniformMatrix4fv(tModel_, 1, GL_FALSE, model.data());
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, atlas_);
+  glUniform1i(tAtlas_, 0);
+  glBindBuffer(GL_ARRAY_BUFFER, 0); // client-side arrays
+  const GLsizei stride = 8 * sizeof(float);
+  glEnableVertexAttribArray(0);
+  glEnableVertexAttribArray(1);
+  glEnableVertexAttribArray(2);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, textVerts_.data());
+  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, textVerts_.data() + 2);
+  glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride, textVerts_.data() + 4);
+  glDrawArrays(GL_TRIANGLES, 0, GLsizei(textVerts_.size() / 8));
 }
 
 void GLPainter::beginFrame(int w, int h, RGBA clear) {
@@ -98,11 +214,8 @@ void GLPainter::beginFrame(int w, int h, RGBA clear) {
   glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); // premultiplied alpha
   // pixels (top-left origin) -> clip space
   proj_ = {2.0f / w, 0, 0, 0, 0, -2.0f / h, 0, 0, 0, 0, -1.0f / 4096.0f, 0, -1, 1, 0, 1};
-  glUseProgram(program_);
-  glUniformMatrix4fv(uProj_, 1, GL_FALSE, proj_.data());
-  glBindBuffer(GL_ARRAY_BUFFER, vbo_);
-  glEnableVertexAttribArray(aPos_);
-  glVertexAttribPointer(aPos_, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
+  boxActive_ = false;
+  useBoxProgram();
 }
 
 void GLPainter::setScissor(int x, int y, int w, int h) {
@@ -116,6 +229,7 @@ void GLPainter::drawBox(const Mat4& model, const BoxStyle& s) {
   auto pm = [o](const RGBA& c) { float a = c.a * o; return RGBA{c.r * a, c.g * a, c.b * a, a}; };
   RGBA f = pm(s.fill), b = pm(s.border);
   if (f.a <= 0.001f && b.a <= 0.001f) return;
+  useBoxProgram();
   glUniformMatrix4fv(uModel_, 1, GL_FALSE, model.data());
   glUniform2f(uSize_, s.width, s.height);
   glUniform4f(uFill_, f.r, f.g, f.b, f.a);

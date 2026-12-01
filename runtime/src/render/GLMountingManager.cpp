@@ -1,9 +1,14 @@
 #include "GLMountingManager.h"
 #include "../ComponentRegistry.h"
 
+#include "../text/TextLayout.h"
+#include <react/renderer/components/text/ParagraphShadowNode.h>
 #include <react/renderer/components/view/ViewProps.h>
+#include <react/renderer/core/ConcreteState.h>
 #include <react/renderer/graphics/Color.h>
 #include <cstdio>
+#include <cmath>
+#include <cstring>
 
 using namespace facebook::react;
 
@@ -94,6 +99,7 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
     box.opacity = opacity;
     painter_.drawBox(model, box);
     clips = props.getClipsContentToBounds();
+    if (sv.state && std::strcmp(sv.componentName, "Paragraph") == 0) paintParagraph(sv, model, opacity, scale);
   }
 
   if (clips) {
@@ -106,6 +112,38 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
     if (const HostView* c = tree.find(child)) paint(tree, *c, model, opacity, scale);
   }
   if (clips) painter_.setScissor(0, 0, -1, -1);
+}
+
+} // namespace rnwebos
+
+namespace rnwebos {
+
+void GLMountingManager::paintParagraph(const ShadowView& sv, const Mat4& model, float opacity, float scale) {
+  auto state = std::static_pointer_cast<const ConcreteState<ParagraphState>>(sv.state);
+  if (!state) return;
+  const ParagraphState& data = state->getData();
+  const auto& lm = sv.layoutMetrics;
+  const auto& insets = lm.contentInsets;
+  float contentWidth = lm.frame.size.width - insets.left - insets.right;
+  auto layout = layoutParagraph(data.attributedString, data.paragraphAttributes, contentWidth, scale);
+  const auto& frags = data.attributedString.getFragments();
+  TextAlignment align = TextAlignment::Natural;
+  if (!frags.empty() && frags.front().textAttributes.alignment) align = *frags.front().textAttributes.alignment;
+
+  std::vector<GLPainter::GlyphQuad> quads;
+  for (const auto& line : layout.lines) {
+    float dx = 0;
+    if (align == TextAlignment::Center) dx = (contentWidth - line.width) / 2;
+    else if (align == TextAlignment::Right || align == TextAlignment::End) dx = contentWidth - line.width;
+    for (const auto& g : line.glyphs) {
+      const auto& a = frags[g.fragment].textAttributes;
+      RGBA c = a.foregroundColor ? toRGBA(a.foregroundColor) : RGBA{0, 0, 0, 1};
+      if (!std::isnan(a.opacity)) c.a *= a.opacity;
+      quads.push_back({g.face, g.glyph, g.pixelSize, (insets.left + dx + g.x) * scale,
+                       (insets.top + line.baseline) * scale, c});
+    }
+  }
+  painter_.drawGlyphs(model, quads, opacity);
 }
 
 } // namespace rnwebos

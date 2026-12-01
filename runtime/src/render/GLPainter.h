@@ -4,6 +4,8 @@
 #pragma once
 #include <GLES2/gl2.h>
 #include <array>
+#include <unordered_map>
+#include <vector>
 
 namespace rnwebos {
 
@@ -28,11 +30,26 @@ class GLPainter {
   // Axis-aligned clip in framebuffer pixels (top-left origin); pass w<0 to disable.
   void setScissor(int x, int y, int w, int h);
 
+  // Text: glyphs are rasterised on demand into an alpha atlas; drawGlyphs batches one paragraph.
+  struct GlyphQuad { int face; uint32_t glyph; float pixelSize; float x, y; RGBA color; }; // x = pen, y = baseline (px)
+  void drawGlyphs(const Mat4& model, const std::vector<GlyphQuad>& glyphs, float opacity);
+
  private:
   GLuint program_{0}, vbo_{0};
   GLint uProj_{-1}, uModel_{-1}, uSize_{-1}, uFill_{-1}, uBorder_{-1}, uRadii_{-1}, uWidths_{-1};
   GLint aPos_{-1};
   Mat4 proj_{};
+  void useBoxProgram();
+
+  struct AtlasEntry { float u0, v0, u1, v1; int w, h, left, top; };
+  const AtlasEntry* atlasLookup(int face, uint32_t glyph, float px);
+  GLuint textProgram_{0}, atlas_{0};
+  GLint tProj_{-1}, tModel_{-1}, tAtlas_{-1};
+  int atlasX_{0}, atlasY_{0}, atlasRowH_{0};
+  static constexpr int kAtlasSize = 1024;
+  std::unordered_map<uint64_t, AtlasEntry> atlasMap_;
+  std::vector<float> textVerts_;
+  bool boxActive_{false};
   int fbHeight_{0};
 };
 

@@ -35,6 +35,7 @@ class GLMountingManager : public facebook::react::IMountingManager {
     facebook::react::SurfaceId surfaceId;
     facebook::react::ShadowViewMutationList mutations;
   };
+  void paintParagraph(const facebook::react::ShadowView& sv, const Mat4& model, float opacity, float scale);
   void paint(const ViewTree& tree, const HostView& node, const Mat4& parent, float opacity, float scale);
 
   OnMounted onMounted_;
