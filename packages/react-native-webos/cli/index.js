@@ -13,8 +13,13 @@
  *   react-native-webos log      [--device IP]           runtime log (console.* included)
  *
  * The app keeps its webOS files in ./webos (appinfo.json, icons), like ./android and ./ios.
- * TV access: root SSH (webosbrew-rooted TV). Device from --device, $RNW_DEVICE or ./.webos-device;
- * key from $RNW_SSH_KEY (else ssh's defaults).
+ *
+ * TV access, either:
+ *   Developer Mode (any TV): LG's ares tools. --ares NAME, $RNW_ARES_DEVICE, or `ares:NAME` in
+ *     ./.webos-device (NAME as set up with ares-setup-device).
+ *   Rooted TV (webosbrew): root SSH. --device IP, $RNW_DEVICE or the IP in ./.webos-device;
+ *     key from $RNW_SSH_KEY (else ssh's defaults).
+ * Launch parameters reach the app as initialProps.launchParams; `dev` passes {devServer}.
  */
 'use strict';
 const {spawnSync} = require('child_process');
@@ -115,11 +120,30 @@ function packageApp() {
 }
 
 // --- TV access over root SSH
+function deviceFile() {
+  const f = path.join(app, '.webos-device');
+  return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim() : '';
+}
+// Developer Mode device name (ares), or null for a rooted TV reached over SSH
+function aresDevice() {
+  const n = opt('ares') || process.env.RNW_ARES_DEVICE || (deviceFile().startsWith('ares:') ? deviceFile().slice(5) : '');
+  return n || null;
+}
 function device() {
-  const d = opt('device') || process.env.RNW_DEVICE ||
-    (fs.existsSync(path.join(app, '.webos-device')) ? fs.readFileSync(path.join(app, '.webos-device'), 'utf8').trim() : '');
-  if (!d) die('no TV: pass --device IP, set RNW_DEVICE or write the IP to .webos-device');
+  const d = opt('device') || process.env.RNW_DEVICE || (deviceFile().startsWith('ares:') ? '' : deviceFile());
+  if (!d) die('no TV: pass --device IP (rooted) or --ares NAME (Developer Mode), or write it to .webos-device');
   return d;
+}
+function ares(tool, toolArgs, options) {
+  return sh(tool, ['-d', aresDevice(), ...toolArgs], options);
+}
+// the TV's address for a Developer Mode device, from ares-setup-device's list
+function aresHost() {
+  const list = sh('ares-setup-device', ['-F'], {capture: true, allowFail: true});
+  const m = new RegExp(`"name":\\s*"${aresDevice()}"[\\s\\S]*?"host":\\s*"([^"]+)"`).exec(list) ||
+    new RegExp(`${aresDevice()}[^\\n]*?@([0-9.]+)`).exec(list);
+  if (!m) die(`could not find the address of ares device ${aresDevice()} (pass --host-ip)`);
+  return m[1];
 }
 function sshArgs() {
   const a = ['-o', 'LogLevel=ERROR', '-o', 'ConnectTimeout=8'];
@@ -140,6 +164,11 @@ function install(ipkPath) {
   const info = appInfo();
   const ipk = ipkPath || path.join(out, `${info.id}_${info.version}_arm.ipk`);
   if (!fs.existsSync(ipk)) die('no ipk: run `react-native-webos package` first');
+  if (aresDevice()) {
+    ares('ares-install', [ipk]);
+    console.log(`installed ${info.id} on ${aresDevice()}`);
+    return;
+  }
   const remote = `/tmp/${path.basename(ipk)}`;
   sh('scp', [...sshArgs(), '-q', ipk, `root@${device()}:${remote}`]);
   const reply = luna(90, `-i -a com.webos.appInstallService luna://com.webos.appInstallService/dev/install '{"id":"${info.id}","ipkUrl":"${remote}","subscribe":true}'`);
@@ -149,14 +178,16 @@ function install(ipkPath) {
   console.log(`installed ${info.id} on ${device()}`);
 }
 
-function launch() {
+function launch(params = {}) {
   const {id} = appInfo();
-  luna(20, `-n 1 luna://com.webos.applicationManager/launch '{"id":"${id}"}'`);
-  console.log(`launched ${id}`);
+  if (aresDevice()) ares('ares-launch', [id, '-p', JSON.stringify(params)]);
+  else luna(20, `-n 1 luna://com.webos.applicationManager/launch '${JSON.stringify({id, params})}'`);
+  console.log(`launched ${id}${Object.keys(params).length ? ' ' + JSON.stringify(params) : ''}`);
 }
 function close() {
   const {id} = appInfo();
-  luna(20, `-n 1 luna://com.webos.applicationManager/closeByAppId '{"id":"${id}"}'`);
+  if (aresDevice()) ares('ares-launch', ['--close', id], {allowFail: true});
+  else luna(20, `-n 1 luna://com.webos.applicationManager/closeByAppId '{"id":"${id}"}'`);
 }
 function appDir() {
   return `/media/developer/apps/usr/palm/applications/${appInfo().id}`;
@@ -174,16 +205,18 @@ function localAddressFor(target) {
 
 function dev() {
   const port = opt('port', '8081');
-  const host = localAddressFor(device());
-  tvShell(`echo ${host}:${port} > ${appDir()}/devserver`);
-  console.log(`TV app now loads JS from Metro at ${host}:${port} (start it with: npx react-native start --host 0.0.0.0)`);
+  const host = opt('host-ip') || localAddressFor(aresDevice() ? aresHost() : device());
   close();
-  launch();
+  launch({devServer: `${host}:${port}`}); // the runtime loads JS from Metro when launched with devServer
+  console.log(`TV app loads JS from Metro at ${host}:${port} (start it with: npx react-native start --host 0.0.0.0)`);
 }
 
 function log() {
   const main = appInfo().main || 'rnwebos';
-  process.stdout.write(tvShell(`cat /tmp/${main}.log`, {capture: true, allowFail: true}));
+  const text = aresDevice()
+    ? ares('ares-shell', ['-r', `cat /tmp/${main}.log`], {capture: true, allowFail: true})
+    : tvShell(`cat /tmp/${main}.log`, {capture: true, allowFail: true});
+  process.stdout.write(text);
 }
 
 switch (cmd) {
@@ -198,7 +231,6 @@ switch (cmd) {
     bundle();
     const ipk = packageApp();
     install(ipk);
-    tvShell(`rm -f ${appDir()}/devserver`, {allowFail: true}); // embedded bundle; `dev` re-enables Metro
     close();
     launch();
     break;

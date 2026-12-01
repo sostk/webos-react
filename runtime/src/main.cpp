@@ -55,6 +55,7 @@ std::string exeDir() {
 }
 
 struct Options {
+  folly::dynamic launchParams = folly::dynamic::object(); // from the app manager (argv[1] JSON)
   std::string bundle;
   std::string module = "App";
   bool headless = false;
@@ -69,6 +70,15 @@ Options parse(int argc, char** argv) {
     else if (!std::strcmp(argv[i], "--module")) o.module = next();
     else if (!std::strcmp(argv[i], "--seconds")) o.seconds = std::atoi(next());
     else if (!std::strcmp(argv[i], "--headless")) o.headless = true;
+    else if (argv[i][0] == '{') {
+      // The webOS app manager launches native apps with one JSON argument:
+      // {"event":"launch","appId":...,"parameters":{...},"interfaceVersion":2,...}
+      try {
+        auto launch = folly::parseJson(argv[i]);
+        if (auto* p = launch.get_ptr("parameters"); p && p->isObject()) o.launchParams = *p;
+      } catch (...) {
+      }
+    }
   }
   if (o.bundle.empty()) o.bundle = exeDir() + "/index.hbc";
   return o;
@@ -76,6 +86,8 @@ Options parse(int argc, char** argv) {
 
 std::unique_ptr<ReactHost>* g_host = nullptr;
 rnwebos::DialogOverlay* g_dialog = nullptr; // owned by the GL mounting manager
+
+folly::dynamic launchDevServer = folly::dynamic::object(); // launch params (devServer) for makeHost
 
 std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, std::shared_ptr<RunLoopObserverManager> runLoop,
                                     std::function<void()> onDefaultBack,
@@ -89,6 +101,7 @@ std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, 
   // Development: load JS from Metro on the developer's PC ("host:port" in <app>/devserver or
   // $RNW_DEV_SERVER). Falls back to the embedded index.hbc when Metro is unreachable.
   std::string dev = std::getenv("RNW_DEV_SERVER") ? std::getenv("RNW_DEV_SERVER") : "";
+  if (auto* d = launchDevServer.get_ptr("devServer"); dev.empty() && d && d->isString()) dev = d->asString();
   if (dev.empty()) {
     if (FILE* f = std::fopen((exeDir() + "/devserver").c_str(), "r")) {
       char line[256] = {0};
@@ -127,6 +140,7 @@ std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, 
 
 int main(int argc, char** argv) {
   Options opt = parse(argc, argv);
+  launchDevServer = opt.launchParams;
   if (!isatty(STDOUT_FILENO)) {
     std::string log = "/tmp/" + std::string(std::strrchr(argv[0], '/') ? std::strrchr(argv[0], '/') + 1 : argv[0]) + ".log";
     std::freopen(log.c_str(), "w", stdout);
@@ -188,7 +202,8 @@ int main(int argc, char** argv) {
   const float scale = opt.headless ? 1.0f : window.height() / 1080.0f;
   LayoutConstraints constraints{.minimumSize = {1920, 1080}, .maximumSize = {1920, 1080}};
   LayoutContext layoutContext{.pointScaleFactor = scale};
-  host->startSurface(1, opt.module, folly::dynamic::object(), constraints, layoutContext);
+  // launch parameters (deep links, devServer...) reach the app as initialProps.launchParams
+  host->startSurface(1, opt.module, folly::dynamic::object("launchParams", opt.launchParams), constraints, layoutContext);
 
   if (opt.headless) {
     std::this_thread::sleep_for(std::chrono::seconds(opt.seconds));
