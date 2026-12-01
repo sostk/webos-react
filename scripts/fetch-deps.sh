@@ -13,6 +13,12 @@ mkdir -p "$DL" "$OUT"
 
 [ -d "$RN/.git" ] || git clone --depth 1 --branch "$RN_TAG" https://github.com/facebook/react-native.git "$RN"
 PKG=$RN/packages/react-native
+# Our (small, tracked) changes to upstream React Native: patches/react-native/*.patch
+for p in "$ROOT"/patches/react-native/*.patch; do
+  [ -e "$p" ] || continue
+  if git -C "$RN" apply --reverse --check "$p" 2>/dev/null; then continue; fi   # already applied
+  git -C "$RN" apply "$p" && echo "applied $(basename "$p")"
+done
 JNI3P=$PKG/ReactAndroid/src/main/jni/third-party
 FANTOM3P=$RN/private/react-native-fantom/tester/third-party
 ver() { grep -E "^$1 *=" "$PKG/gradle/libs.versions.toml" | sed -E 's/.*"(.*)"/\1/'; }

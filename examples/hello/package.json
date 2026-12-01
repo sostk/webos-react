@@ -3,11 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "bundle": "metro build index.js --platform android --minify false --out build/index.bundle.js && ../../build/hermes-host/bin/hermesc -emit-binary -O -out build/index.hbc build/index.bundle.js"
+    "bundle": "metro build index.js --platform webos --minify false --out build/index.bundle.js && ../../build/hermes-host/bin/hermesc -emit-binary -O -out build/index.hbc build/index.bundle.js"
   },
   "dependencies": {
     "react": "^19.3.0",
-    "react-native": "0.88.1"
+    "react-native": "0.88.1",
+    "react-native-webos": "file:../../packages/react-native-webos"
   },
   "devDependencies": {
     "@react-native-community/cli": "^21.1.0",

@@ -7,9 +7,8 @@
 #include "LoggingMountingManager.h"
 #include "platform/DevKeyFifo.h"
 #include "platform/SDLWindow.h"
-#include "modules/DeviceEventManagerModule.h"
 #include "modules/LunaServiceModule.h"
-#include "modules/PlatformConstantsModule.h"
+#include "modules/WebOSModules.h"
 #include "render/GLMountingManager.h"
 #include "text/FontManager.h"
 
@@ -105,10 +104,10 @@ std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, 
   }
   TurboModuleProviders modules{
       [onDefaultBack](const std::string& name, const std::shared_ptr<CallInvoker>& jsInvoker) -> std::shared_ptr<TurboModule> {
-        if (name == rnwebos::DeviceEventManagerModule::kModuleName)
-          return std::make_shared<rnwebos::DeviceEventManagerModule>(jsInvoker, onDefaultBack);
-        if (name == rnwebos::WebOSPlatformConstantsModule::kModuleName)
-          return std::make_shared<rnwebos::WebOSPlatformConstantsModule>(jsInvoker);
+        if (name == rnwebos::PlatformConstantsModule::kModuleName)
+          return std::make_shared<rnwebos::PlatformConstantsModule>(jsInvoker);
+        if (name == rnwebos::WebOSAppModule::kModuleName)
+          return std::make_shared<rnwebos::WebOSAppModule>(jsInvoker, onDefaultBack);
         if (name == rnwebos::LunaServiceModule::kModuleName)
           return std::make_shared<rnwebos::LunaServiceModule>(jsInvoker, [](std::string event, std::string json) {
             if (g_host && *g_host) (*g_host)->emitDeviceEvent(folly::dynamic::array(event, folly::parseJson(json)));
@@ -156,7 +155,7 @@ int main(int argc, char** argv) {
   }
 
   auto t0 = std::chrono::steady_clock::now();
-  // BACK not handled by JS (BackHandler): leave the app, as webOS apps do at their root.
+  // BackHandler.exitApp() (BACK not consumed by JS): leave the app, as webOS apps do at their root.
   // Fabric's event beat: queued UI events (focus, click, layout...) reach JS when the run loop ticks.
   auto runLoop = std::make_shared<RunLoopObserverManager>();
   // Native-driver Animated (RN's C++ implementation): while animations run, the UI loop calls the

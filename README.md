@@ -4,8 +4,24 @@ React Native apps running **natively** on LG webOS TVs: a native IPK (`"type": "
 Hermes, React Native's own C++ core (Fabric renderer, Yoga, TurboModules) and a GLES2 renderer.
 No browser or WebView is involved.
 
-Same JS as any React Native 0.88 app: `View`, `Text`, `Image`, `ScrollView`, `FlatList`,
-`Pressable`, `BackHandler`, `fetch`, `Platform.isTV`, Fast Refresh from Metro.
+`webos` is a React Native platform of its own: bundles are built with `--platform webos`,
+`Platform.OS === 'webos'`, and `*.webos.js` files are picked up. The usual RN APIs work: `View`,
+`Text`, `Image`, `ScrollView`, `FlatList`, `Pressable`, `Animated` (native driver), `BackHandler`,
+`fetch`, `Platform.isTV`, and Fast Refresh from Metro.
+
+## The `webos` platform
+
+Like other out-of-tree platforms (react-native-windows, -macos), the platform is a package,
+[`packages/react-native-webos`](packages/react-native-webos), plus the native runtime:
+
+- **Metro**: `withWebOS(config)` registers the `webos` platform. React Native splits 14 modules per
+  platform (`Foo.android.js`/`Foo.ios.js` behind a type-only `Foo.js`), and for `webos` the resolver
+  serves `react-native-webos/overrides/<same path>` instead: `Platform` (`OS: 'webos'`),
+  `BackHandler`, view config, image, networking... No fork or copy of React Native.
+- **Native modules have webOS names and shapes**: `PlatformConstants` (osVersion, firmware, board),
+  `WebOSApp` (exitApp), `WebOSLuna` (service bus).
+- **Upstream patches** are minimal and tracked in `patches/react-native/` (today: the dev server
+  requests `platform=webos`).
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and the analysis of other native
 webOS projects (Native Jelly/PlxNative, Moonlight, Kodi, Flutter).
@@ -23,8 +39,12 @@ webOS projects (Native Jelly/PlxNative, Moonlight, Kodi, Flutter).
 | ScrollView / FlatList: native scrolling, reveal-on-focus, `onScroll` (virtualisation), `scrollTo` | ✅ |
 | Image: http(s)/file, resizeMode, rounded corners, onLoad/onError | ✅ |
 | `fetch` / XHR (TV's libcurl + CA store), WebSocket | ✅ |
-| Dev loop: Metro, Fast Refresh, `Platform.isTV` | ✅ |
-| Animated (native driver), TextInput (TV keyboard), video, Luna service bus module, Magic Remote pointer | ⏳ next |
+| `webos` platform: `Platform.OS === 'webos'`, `*.webos.js`, Metro resolver | ✅ |
+| Dev loop: Metro, Fast Refresh | ✅ |
+| Animated with `useNativeDriver` (RN's C++ animated) | ✅ |
+| Magic Remote: hover focus, click, wheel scroll | ✅ |
+| Luna service bus from JS (`react-native-webos` `Luna.call/subscribe`) | ✅ |
+| TextInput (TV keyboard), Alert, video, complex-script shaping (HarfBuzz), `run-webos` CLI | ⏳ next |
 
 Verified on a real LG TV (webOS 6.5.3, Mali-G51) and on Beanjar VMs (see `docs/MATRIX.md`).
 
@@ -37,7 +57,9 @@ runtime/          the native host (C++): platform, renderer, text, focus, module
   src/render/     mounting manager, view tree, GLES2 painter, focus engine, images
   src/text/       FontManager (FreeType), paragraph layout, TextLayoutManager
   src/view-platform/  webOS HostPlatformViewProps (TV focus props)
-  src/modules/    TurboModules: PlatformConstants, DeviceEventManager
+  src/modules/    TurboModules: PlatformConstants, WebOSApp, WebOSLuna
+packages/react-native-webos/  JS side of the platform: Metro resolver, overrides, Luna API
+patches/react-native/         tracked changes to upstream RN (applied by fetch-deps)
 scripts/          fetch-deps, build-hermes, codegen, package-app, mkipk, tv.sh
 examples/hello/   TV catalogue sample app
 third_party/      fetched sources (react-native, hermes, deps) + vendored headers (SDL 2.0.4, stb)

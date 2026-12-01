@@ -1,0 +1,14 @@
+diff --git a/packages/react-native/ReactCxxPlatform/react/devsupport/DevServerHelper.cpp b/packages/react-native/ReactCxxPlatform/react/devsupport/DevServerHelper.cpp
+index 139aee9..53cfe95 100644
+--- a/packages/react-native/ReactCxxPlatform/react/devsupport/DevServerHelper.cpp
++++ b/packages/react-native/ReactCxxPlatform/react/devsupport/DevServerHelper.cpp
+@@ -18,7 +18,8 @@
+ 
+ namespace {
+ 
+-constexpr std::string_view DEFAULT_PLATFORM = "android";
++// react-native-webos: bundles are requested from Metro for the `webos` platform.
++constexpr std::string_view DEFAULT_PLATFORM = "webos";
+ 
+ std::string SHA256(const std::string& input) {
+   std::array<unsigned char, SHA256_DIGEST_LENGTH> hash{};
