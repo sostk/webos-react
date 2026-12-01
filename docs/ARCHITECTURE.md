@@ -48,6 +48,12 @@ every webOS TV release that is practical. Test on Beanjar VMs (webOS 1–26) and
 ```
 
 Decisions:
+0. **`webos` is a React Native platform of its own** (`Platform.OS === 'webos'`), like the
+   out-of-tree Windows/macOS platforms: `react-native-webos` registers the Metro platform and
+   serves webOS versions of RN's per-platform modules; native modules have webOS names
+   (`PlatformConstants`, `WebOSApp`, `WebOSLuna`, `WebOSAlert`); host components that differ
+   per platform get webOS ones (`WebOSTextInput`). Upstream patches are tracked in
+   `patches/react-native/` and kept minimal.
 1. **Bridgeless New Architecture only** (Fabric + TurboModules); RN 0.88's default. The legacy bridge
    is not supported.
 2. **Windowing through the TV's own SDL2**, which LG builds against its own compositor, so we never
@@ -62,14 +68,16 @@ Decisions:
 
 ## 4. Roadmap
 
-| Milestone | Content | Exit test |
+| Milestone | Content | Status |
 |---|---|---|
-| M0 toolchain | deps fetch, CMake toolchain, Hermes cross-build | `hermes` CLI runs JS on the TV |
-| M1 window | SDL2 + GLES native IPK skeleton, remote keys, lifecycle | colored screen + key log on webOS 6 TV and Beanjar |
-| M2 core | ReactCommon + ReactCxxPlatform cross-built; JS runs under ReactHost | `AppRegistry` app mounts, mutations logged on the TV |
-| M3 paint | View rendering (bg, border, radius, opacity, clip, transform), Yoga layout | RN `<View>` tree visible on the TV |
-| M4 text | TextLayoutManager + glyph atlas, `<Text>` | text renders, layout measured correctly |
-| M5 TV input | focus engine, `TVEventHandler`, `Pressable` focus/press, BackHandler, pointer | navigable UI with remote |
-| M6 platform | Image, ScrollView (+ animated scrolling), Animated (native driver), networking, storage, Luna module | sample app: grid of posters from an HTTP API |
-| M7 tooling | `react-native-webos` npm package: template, `run-webos` CLI (build/package/install via ares or ssh), Metro dev mode | `npx react-native run-webos` |
-| M8 breadth | Beanjar matrix webOS 1→26, video (Starfish / NDL by version), TextInput (TV keyboard), perf | green matrix |
+| M0 toolchain | deps fetch, CMake toolchain, Hermes cross-build | ✅ |
+| M1–M3 window + core + paint | SDL2/GLES window, ReactCommon/ReactCxxPlatform, view rendering | ✅ |
+| M4 text | FreeType TextLayoutManager, glyph atlas, synthetic weights, HarfBuzz shaping | ✅ (bidi ⏳) |
+| M5 TV input | focus engine, Pressable, BackHandler, Magic Remote | ✅ |
+| M6 platform | Image, ScrollView/FlatList, fetch, Animated (native driver), Luna, TextInput, Alert | ✅ |
+| M7 tooling | `webos` Metro platform, CLI (bundle/package/install/run/dev/log, --release, ares), Fast Refresh | ✅ (ares path unverified) |
+| M8 breadth | Beanjar matrix webOS 1→26 (see docs/MATRIX.md), video, perf/memory | in progress |
+
+Next: video playback (per-release media APIs: exported video window on webOS 5+, older paths
+per Native Jelly/Moonlight), Unicode bidi, multiline TextInput, Alert.prompt, partial redraw
+and memory budget, an app template (`init`).
