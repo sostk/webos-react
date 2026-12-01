@@ -8,11 +8,13 @@
 #include "platform/DevKeyFifo.h"
 #include "platform/SDLWindow.h"
 #include "modules/DeviceEventManagerModule.h"
+#include "modules/LunaServiceModule.h"
 #include "modules/PlatformConstantsModule.h"
 #include "render/GLMountingManager.h"
 #include "text/FontManager.h"
 
 #include <folly/dynamic.h>
+#include <folly/json.h>
 #include <glog/logging.h>
 #include <react/featureflags/ReactNativeFeatureFlags.h>
 #include <react/featureflags/ReactNativeFeatureFlagsDynamicProvider.h>
@@ -72,6 +74,8 @@ Options parse(int argc, char** argv) {
   return o;
 }
 
+std::unique_ptr<ReactHost>* g_host = nullptr;
+
 std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, std::shared_ptr<RunLoopObserverManager> runLoop,
                                     std::function<void()> onDefaultBack,
                                     std::shared_ptr<NativeAnimatedNodesManagerProvider> animated) {
@@ -105,6 +109,10 @@ std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, 
           return std::make_shared<rnwebos::DeviceEventManagerModule>(jsInvoker, onDefaultBack);
         if (name == rnwebos::WebOSPlatformConstantsModule::kModuleName)
           return std::make_shared<rnwebos::WebOSPlatformConstantsModule>(jsInvoker);
+        if (name == rnwebos::LunaServiceModule::kModuleName)
+          return std::make_shared<rnwebos::LunaServiceModule>(jsInvoker, [](std::string event, std::string json) {
+            if (g_host && *g_host) (*g_host)->emitDeviceEvent(folly::dynamic::array(event, folly::parseJson(json)));
+          });
         return nullptr;
       }};
   return std::make_unique<ReactHost>(config, std::move(mounting), std::move(runLoop),
@@ -129,6 +137,7 @@ int main(int argc, char** argv) {
   ReactNativeFeatureFlags::override(std::make_unique<ReactNativeFeatureFlagsDynamicProvider>(flags));
 
   std::unique_ptr<ReactHost> host;
+  g_host = &host;
   auto reportMount = [&host](SurfaceId sid) {
     if (host) host->runOnScheduler([sid](Scheduler& s) { s.reportMount(sid); });
   };

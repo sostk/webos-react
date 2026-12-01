@@ -1,5 +1,7 @@
 import React, {useEffect, useState, memo} from 'react';
-import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, Platform, Animated, Easing, StyleSheet} from 'react-native';
+import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, Platform, Animated, Easing, TurboModuleRegistry, StyleSheet} from 'react-native';
+
+const Luna = TurboModuleRegistry.get('WebOSLuna');
 
 const PALETTE = ['#e63946', '#f4a261', '#2a9d8f', '#457b9d', '#8338ec', '#d4a20b', '#06d6a0', '#ef476f'];
 const ROWS = ['Continue watching', 'Trending now', 'New releases', 'Documentaries', 'Kids & family', 'Live sports', 'Music', 'Award winners']
@@ -47,6 +49,12 @@ function LiveBadge() {
 
 export default function App() {
   const [selected, setSelected] = useState(null);
+  const [model, setModel] = useState('');
+  useEffect(() => {
+    Luna?.call('luna://com.webos.service.tv.systemproperty/getSystemInfo', {keys: ['modelName', 'firmwareVersion']})
+      .then(r => { console.log('luna reply', JSON.stringify(r)); setModel(`${r.modelName} · fw ${r.firmwareVersion}`); })
+      .catch(e => { console.log('luna error', e.message); setModel('luna: ' + e.message.slice(0, 60)); });
+  }, []);
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (selected) { setSelected(null); return true; }
@@ -60,7 +68,7 @@ export default function App() {
         <LiveBadge />
         <Text style={styles.brand}>React Native <Text style={styles.brandAccent}>webOS · live edit</Text></Text>
         <Text style={styles.status}>
-          {selected ? `Selected: ${selected}` : `isTV=${Platform.isTV} · webOS ${Platform.constants.Release} · RN ${Platform.constants.reactNativeVersion.minor}`}
+          {selected ? `Selected: ${selected}` : `${model} · webOS ${Platform.constants.Release} · isTV=${Platform.isTV}`}
         </Text>
       </View>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
