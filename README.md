@@ -44,7 +44,10 @@ webOS projects (Native Jelly/PlxNative, Moonlight, Kodi, Flutter).
 | Animated with `useNativeDriver` (RN's C++ animated) | ✅ |
 | Magic Remote: hover focus, click, wheel scroll | ✅ |
 | Luna service bus from JS (`react-native-webos` `Luna.call/subscribe`) | ✅ |
-| TextInput (TV keyboard), Alert, video, complex-script shaping (HarfBuzz), `run-webos` CLI | ⏳ next |
+| TextInput: native component + the TV's on-screen keyboard | ✅ |
+| Alert: native modal dialog driven by the remote | ✅ |
+| `react-native-webos` CLI: bundle / package / install / run / dev / log | ✅ |
+| Video, complex-script shaping (HarfBuzz), Alert.prompt, multiline TextInput, Developer-Mode (ares) install | ⏳ next |
 
 Verified on a real LG TV (webOS 6.5.3, Mali-G51) and on Beanjar VMs (see `docs/MATRIX.md`).
 
@@ -83,27 +86,31 @@ Release packages: configure with `-DRNW_DEV_TOOLS=OFF` (removes the test key FIF
 
 ## Run an app on a TV
 
-The TV needs root SSH access (webosbrew) or Developer Mode. Put its IP in `.tv-host`.
+The TV needs root SSH access (webosbrew). An app keeps its webOS metadata in `webos/`
+(`appinfo.json` with `"type": "native"`, icons), next to `android/`/`ios/` in a normal RN app, and
+uses `withWebOS()` in `metro.config.js`.
 
 ```sh
-cd examples/hello && npm install && npm run bundle && cd ../..
-./scripts/package-app.sh examples/hello          # -> out/<id>_<version>_arm.ipk
-./scripts/tv.sh install out/org.reactnative.webos.hello_0.1.0_arm.ipk
-./scripts/tv.sh launch org.reactnative.webos.hello
-./scripts/tv.sh log rnwebos                      # runtime + console.log output
-./scripts/tv.sh shot screen.png
+cd examples/hello && npm install
+echo <TV-IP> > .webos-device            # or --device IP / $RNW_DEVICE; key via $RNW_SSH_KEY
+npx react-native-webos run              # bundle (platform webos) -> Hermes bytecode -> .ipk -> install -> launch
+npx react-native-webos log              # runtime + console.* output
 ```
+
+Other commands: `bundle`, `package` (writes `build/webos/<id>_<version>_arm.ipk`), `install`,
+`launch`, `close`, `dev`.
 
 ### Live development (Metro + Fast Refresh)
 
 ```sh
-cd examples/hello && npx react-native start --host 0.0.0.0
-./scripts/tv.sh sh 'echo <PC-IP>:8081 > /media/developer/apps/usr/palm/applications/<app id>/devserver'
-./scripts/tv.sh launch <app id>
+npx react-native start --host 0.0.0.0   # Metro on this PC
+npx react-native-webos dev              # the TV app now loads JS from Metro
 ```
 
-Edits to the JS now appear on the TV immediately. Delete the `devserver` file to go back to the
-embedded bundle.
+Edits appear on the TV immediately. `react-native-webos run` goes back to the embedded bundle.
+
+Repository scripts (`scripts/package-app.sh`, `scripts/tv.sh`) remain for working on the runtime
+itself: `tv.sh shot screen.png` takes a screenshot.
 
 ## How it works
 

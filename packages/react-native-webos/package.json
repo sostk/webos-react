@@ -8,5 +8,16 @@
   "peerDependencies": {
     "react": "*",
     "react-native": "0.88.x"
-  }
+  },
+  "bin": {
+    "react-native-webos": "cli/index.js"
+  },
+  "files": [
+    "src",
+    "overrides",
+    "metro.js",
+    "cli",
+    "runtime",
+    "README.md"
+  ]
 }

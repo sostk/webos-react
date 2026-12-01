@@ -3,7 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "bundle": "metro build index.js --platform webos --minify false --out build/index.bundle.js && ../../build/hermes-host/bin/hermesc -emit-binary -O -out build/index.hbc build/index.bundle.js"
+    "start": "react-native start --host 0.0.0.0",
+    "webos": "react-native-webos run",
+    "webos:dev": "react-native-webos dev",
+    "webos:log": "react-native-webos log"
   },
   "dependencies": {
     "react": "^19.3.0",

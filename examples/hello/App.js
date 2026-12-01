@@ -2,6 +2,7 @@ import React, {useEffect, useState, memo} from 'react';
 import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, Platform, Animated, Easing, TextInput, Alert, StyleSheet} from 'react-native';
 import {Luna} from 'react-native-webos';
 
+const DOT = require('./assets/dot.png');
 const PALETTE = ['#e63946', '#f4a261', '#2a9d8f', '#457b9d', '#8338ec', '#d4a20b', '#06d6a0', '#ef476f'];
 const ROWS = ['Continue watching', 'Trending now', 'New releases', 'Documentaries', 'Kids & family', 'Live sports', 'Music', 'Award winners']
   .map((title, r) => ({title, items: Array.from({length: 24}, (_, i) => ({id: `${r}-${i}`, label: `${title.split(' ')[0]} ${i + 1}`, color: PALETTE[(r + i) % PALETTE.length]}))}));
@@ -72,6 +73,7 @@ export default function App() {
     <View style={styles.root}>
       <View style={styles.header}>
         <LiveBadge />
+        <Image source={DOT} style={styles.dot} />
         <Text style={styles.brand}>React Native <Text style={styles.brandAccent}>webOS · Fast Refresh</Text></Text>
         <Text style={styles.status}>
           {selected ? `Selected: ${selected}` : `${model} · Platform.OS=${Platform.OS} ${Platform.Version} · isTV=${Platform.isTV}`}
@@ -104,6 +106,7 @@ const styles = StyleSheet.create({
   brand: {color: '#fff', fontSize: 48, fontWeight: 'bold'},
   brandAccent: {color: '#61dafb'},
   status: {color: '#9fb3c8', fontSize: 28},
+  dot: {position: 'absolute', left: 60, top: 64, width: 24, height: 24, borderRadius: 12},
   live: {position: 'absolute', left: 96, top: 12, backgroundColor: '#e63946', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 2},
   liveText: {color: '#fff', fontSize: 20, fontWeight: 'bold'},
   scroll: {flex: 1},
