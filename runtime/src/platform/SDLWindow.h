@@ -1,0 +1,32 @@
+// The TV's window: LG's SDL2 fork creates a fullscreen Wayland surface through the webOS
+// compositor and registers the app with the system app manager, on every webOS release.
+#pragma once
+#include <SDL2/SDL.h>
+#include <functional>
+
+namespace rnwebos {
+
+struct RemoteKey {
+  uint32_t webosCode;  // LG key code (e.g. 13 OK, 461 BACK, 37..40 arrows) — see docs/input.md
+  int32_t sym;         // SDL keysym as LG's fork reports it
+  bool pressed;
+  bool repeat;
+};
+
+class SDLWindow {
+ public:
+  bool create(const char* title);
+  void destroy();
+  // Pumps events; waits up to timeoutMs when idle. Returns false when the app should quit.
+  bool pump(int timeoutMs, const std::function<void(const RemoteKey&)>& onKey);
+  void swap();
+  int width() const { return width_; }
+  int height() const { return height_; }
+
+ private:
+  SDL_Window* window_{nullptr};
+  SDL_GLContext gl_{nullptr};
+  int width_{1920}, height_{1080};
+};
+
+} // namespace rnwebos

@@ -1,6 +1,12 @@
 // react-native-webos host entry point.
-//   rnwebos [--bundle path/to/index.bundle] [--module App] [--seconds N]
+//
+//   rnwebos [--bundle index.hbc] [--module App] [--headless [--seconds N]]
+//
+// Launched by the webOS app manager it gets no arguments: the bundle is <app dir>/index.hbc and
+// output goes to /tmp/<binary>.log.
 #include "LoggingMountingManager.h"
+#include "platform/SDLWindow.h"
+#include "render/GLMountingManager.h"
 
 #include <folly/dynamic.h>
 #include <glog/logging.h>
@@ -11,10 +17,10 @@
 #include <react/logging/DefaultOnJsErrorHandler.h>
 #include <react/renderer/core/LayoutConstraints.h>
 #include <react/runtime/ReactHost.h>
-#include <react/threading/MessageQueueThreadImpl.h>
 #include <react/utils/ContextContainer.h>
 #include <react/utils/RunLoopObserverManager.h>
 
+#include <unistd.h>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -31,15 +37,55 @@ void consoleLog(const std::string& message, unsigned int level) {
   std::fflush(stdout);
 }
 
+std::string exeDir() {
+  char buf[4096];
+  ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
+  if (n <= 0) return ".";
+  buf[n] = 0;
+  std::string p(buf);
+  return p.substr(0, p.rfind('/'));
+}
+
+struct Options {
+  std::string bundle;
+  std::string module = "App";
+  bool headless = false;
+  int seconds = 10;
+};
+
+Options parse(int argc, char** argv) {
+  Options o;
+  for (int i = 1; i < argc; ++i) {
+    auto next = [&] { return i + 1 < argc ? argv[++i] : ""; };
+    if (!std::strcmp(argv[i], "--bundle")) o.bundle = next();
+    else if (!std::strcmp(argv[i], "--module")) o.module = next();
+    else if (!std::strcmp(argv[i], "--seconds")) o.seconds = std::atoi(next());
+    else if (!std::strcmp(argv[i], "--headless")) o.headless = true;
+  }
+  if (o.bundle.empty()) o.bundle = exeDir() + "/index.hbc";
+  return o;
+}
+
+std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting) {
+  auto context = std::make_shared<ContextContainer>();
+  context->insert(HttpClientFactoryKey, getHttpClientFactory());
+  context->insert(WebSocketClientFactoryKey, getWebSocketClientFactory());
+  ReactInstanceConfig config{.appId = "org.reactnative.webos", .deviceName = "LG webOS TV"};
+  config.enableDevMode = false;
+  config.enableInspector = false;
+  return std::make_unique<ReactHost>(config, std::move(mounting), std::make_shared<RunLoopObserverManager>(),
+                                     context, getDefaultOnJsErrorFunc(), consoleLog);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
-  std::string bundle = "index.bundle", module = "App";
-  int seconds = 10;
-  for (int i = 1; i + 1 < argc; i += 2) {
-    if (!std::strcmp(argv[i], "--bundle")) bundle = argv[i + 1];
-    else if (!std::strcmp(argv[i], "--module")) module = argv[i + 1];
-    else if (!std::strcmp(argv[i], "--seconds")) seconds = std::atoi(argv[i + 1]);
+  Options opt = parse(argc, argv);
+  if (!isatty(STDOUT_FILENO)) {
+    std::string log = "/tmp/" + std::string(std::strrchr(argv[0], '/') ? std::strrchr(argv[0], '/') + 1 : argv[0]) + ".log";
+    std::freopen(log.c_str(), "w", stdout);
+    std::freopen(log.c_str(), "a", stderr);
+    setvbuf(stdout, nullptr, _IOLBF, 0);
   }
   google::InitGoogleLogging(argv[0]);
   FLAGS_logtostderr = true;
@@ -47,35 +93,59 @@ int main(int argc, char** argv) {
   ReactNativeFeatureFlags::override(std::make_unique<ReactNativeFeatureFlagsDynamicProvider>(flags));
 
   std::unique_ptr<ReactHost> host;
-  auto mounting = std::make_shared<rnwebos::LoggingMountingManager>([&host](SurfaceId sid) {
+  auto reportMount = [&host](SurfaceId sid) {
     if (host) host->runOnScheduler([sid](Scheduler& s) { s.reportMount(sid); });
-  });
+  };
 
-  auto context = std::make_shared<ContextContainer>();
-  context->insert(HttpClientFactoryKey, getHttpClientFactory());
-  context->insert(WebSocketClientFactoryKey, getWebSocketClientFactory());
-
-  ReactInstanceConfig config{.appId = "org.reactnative.webos", .deviceName = "LG webOS TV"};
-  config.enableDevMode = false;
-  config.enableInspector = false;
+  rnwebos::SDLWindow window;
+  std::shared_ptr<rnwebos::GLMountingManager> gl;
+  std::shared_ptr<IMountingManager> mounting;
+  if (opt.headless) {
+    mounting = std::make_shared<rnwebos::LoggingMountingManager>(reportMount);
+  } else {
+    if (!window.create("React Native")) return 1;
+    gl = std::make_shared<rnwebos::GLMountingManager>(reportMount);
+    if (!gl->initGL()) return 1;
+    mounting = gl;
+  }
 
   auto t0 = std::chrono::steady_clock::now();
-  host = std::make_unique<ReactHost>(config, mounting, std::make_shared<RunLoopObserverManager>(),
-                                     context, getDefaultOnJsErrorFunc(), consoleLog);
-  if (!host->loadScript(bundle, bundle)) {
-    std::fprintf(stderr, "failed to load %s\n", bundle.c_str());
+  host = makeHost(mounting);
+  if (!host->loadScript(opt.bundle, opt.bundle)) {
+    std::fprintf(stderr, "[host] failed to load %s\n", opt.bundle.c_str());
     return 1;
   }
-  auto t1 = std::chrono::steady_clock::now();
-  std::printf("[host] bundle loaded in %lld ms\n",
-              (long long)std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count());
+  std::printf("[host] bundle %s loaded in %lld ms\n", opt.bundle.c_str(),
+              (long long)std::chrono::duration_cast<std::chrono::milliseconds>(
+                  std::chrono::steady_clock::now() - t0).count());
 
+  // Layout in RN points: 1920x1080 at scale 1 on a 1080p drawable.
+  const float scale = opt.headless ? 1.0f : window.height() / 1080.0f;
   LayoutConstraints constraints{.minimumSize = {1920, 1080}, .maximumSize = {1920, 1080}};
-  LayoutContext layoutContext{.pointScaleFactor = 1.0};
-  host->startSurface(1, module, folly::dynamic::object(), constraints, layoutContext);
+  LayoutContext layoutContext{.pointScaleFactor = scale};
+  host->startSurface(1, opt.module, folly::dynamic::object(), constraints, layoutContext);
 
-  std::this_thread::sleep_for(std::chrono::seconds(seconds));
-  std::printf("[host] views alive: %zu\n", mounting->viewCount());
+  if (opt.headless) {
+    std::this_thread::sleep_for(std::chrono::seconds(opt.seconds));
+  } else {
+    bool dirty = true;
+    int frames = 0;
+    auto onKey = [&](const rnwebos::RemoteKey& k) {
+      std::printf("[key] code=%u sym=%d %s%s\n", k.webosCode, k.sym, k.pressed ? "down" : "up",
+                  k.repeat ? " repeat" : "");
+    };
+    while (window.pump(dirty ? 0 : 8, onKey)) {
+      dirty |= gl->drainPending();
+      if (dirty) {
+        gl->render(window.width(), window.height(), scale);
+        window.swap();
+        dirty = false;
+        if (++frames == 1) std::printf("[host] first frame\n");
+      }
+    }
+  }
   host->stopAllSurfaces();
+  host.reset();
+  if (!opt.headless) window.destroy();
   return 0;
 }

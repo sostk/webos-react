@@ -1,0 +1,43 @@
+// GLES2 painter: every RN view background/border is one quad shaded by a rounded-rect SDF
+// (per-corner radii, per-side border widths, anti-aliased edges). GLES 2.0 only, so it runs on
+// every webOS GPU (Mali-400 .. Mali-G52).
+#pragma once
+#include <GLES2/gl2.h>
+#include <array>
+
+namespace rnwebos {
+
+using Mat4 = std::array<float, 16>; // column-major, as RN's Transform::matrix
+
+struct RGBA { float r{0}, g{0}, b{0}, a{0}; };
+
+struct BoxStyle {
+  float width{0}, height{0};
+  RGBA fill;
+  RGBA border;
+  float radii[4]{0, 0, 0, 0};         // tl, tr, br, bl
+  float borderWidths[4]{0, 0, 0, 0};  // left, top, right, bottom
+  float opacity{1};
+};
+
+class GLPainter {
+ public:
+  bool init();
+  void beginFrame(int width, int height, RGBA clear);
+  void drawBox(const Mat4& model, const BoxStyle& style);
+  // Axis-aligned clip in framebuffer pixels (top-left origin); pass w<0 to disable.
+  void setScissor(int x, int y, int w, int h);
+
+ private:
+  GLuint program_{0}, vbo_{0};
+  GLint uProj_{-1}, uModel_{-1}, uSize_{-1}, uFill_{-1}, uBorder_{-1}, uRadii_{-1}, uWidths_{-1};
+  GLint aPos_{-1};
+  Mat4 proj_{};
+  int fbHeight_{0};
+};
+
+Mat4 mat4Identity();
+Mat4 mat4Mul(const Mat4& a, const Mat4& b);
+Mat4 mat4Translate(float x, float y);
+
+} // namespace rnwebos

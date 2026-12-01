@@ -1,0 +1,14 @@
+{
+  "id": "org.reactnative.webos.hello",
+  "version": "0.1.0",
+  "vendor": "react-native-webos",
+  "type": "native",
+  "main": "rnwebos",
+  "title": "RN Hello",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "iconColor": "#101820",
+  "nativeLifeCycleInterfaceVersion": 2,
+  "handlesRelaunch": false,
+  "requiredMemory": 120
+}

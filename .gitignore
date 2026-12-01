@@ -7,3 +7,4 @@ node_modules/
 .tv-host
 build-*.log
 examples/*/build/
+/out/
