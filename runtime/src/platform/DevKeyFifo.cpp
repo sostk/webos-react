@@ -28,6 +28,10 @@ std::vector<uint32_t> DevKeyFifo::poll() {
   while ((nl = buf_.find('\n')) != std::string::npos) {
     std::string w = buf_.substr(0, nl);
     buf_.erase(0, nl + 1);
+    float a = 0, b = 0;
+    if (std::sscanf(w.c_str(), "pointer %f %f", &a, &b) == 2) { px_ = a; py_ = b; pointer_.push_back({'m', a, b, 0}); continue; }
+    if (w == "click") { pointer_.push_back({'d', px_, py_, 0}); pointer_.push_back({'u', px_, py_, 0}); continue; }
+    if (std::sscanf(w.c_str(), "wheel %f", &a) == 1) { pointer_.push_back({'w', px_, py_, a}); continue; }
     if (w == "left") keys.push_back(37);
     else if (w == "up") keys.push_back(38);
     else if (w == "right") keys.push_back(39);

@@ -217,12 +217,27 @@ int main(int argc, char** argv) {
         default: break;
       }
     };
+    // Magic Remote: hovering focuses (LG convention), click = OK on what is under the pointer,
+    // wheel scrolls the ScrollView under the pointer. Window pixels -> RN points via scale.
+    auto onPointer = [&](const rnwebos::PointerEvent& p) {
+      Point pt{p.x / scale, p.y / scale};
+      switch (p.kind) {
+        case rnwebos::PointerEvent::Kind::Move: gl->focus().focusAt(pt); break;
+        case rnwebos::PointerEvent::Kind::Down: break;
+        case rnwebos::PointerEvent::Kind::Up: if (gl->focus().focusAt(pt)) gl->focus().activate(); break;
+        case rnwebos::PointerEvent::Kind::Wheel: gl->scrollAt(pt, p.wheel * 120); break;
+      }
+    };
     rnwebos::DevKeyFifo devKeys;
     devKeys.open("/tmp/" + std::string(std::strrchr(argv[0], '/') ? std::strrchr(argv[0], '/') + 1 : argv[0]) + "-keys");
-    while (window.pump(dirty ? 0 : 8, onKey)) {
+    while (window.pump(dirty ? 0 : 8, onKey, onPointer)) {
       for (uint32_t code : devKeys.poll()) {
         onKey({code, 0, true, false});
         onKey({code, 0, false, false});
+      }
+      for (const auto& p : devKeys.takePointer()) {
+        using K = rnwebos::PointerEvent::Kind;
+        onPointer({p.kind == 'm' ? K::Move : p.kind == 'd' ? K::Down : p.kind == 'u' ? K::Up : K::Wheel, p.x, p.y, p.wheel});
       }
       runLoop->onRender();
       dirty |= gl->drainPending();

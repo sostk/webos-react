@@ -131,6 +131,28 @@ bool FocusEngine::move(FocusDirection dir) {
   return true;
 }
 
+bool FocusEngine::focusAt(Point p) {
+  const Candidate* hit = nullptr;
+  for (const auto& c : candidates_) {
+    const Rect& r = c.frame;
+    bool inside = p.x >= r.origin.x && p.y >= r.origin.y && p.x < r.origin.x + r.size.width && p.y < r.origin.y + r.size.height;
+    // inside every ancestor scroll viewport too (content scrolled out of view can't be pointed at)
+    for (const auto& s : c.scrollers) {
+      const Rect& v = s.viewport;
+      inside = inside && p.x >= v.origin.x && p.y >= v.origin.y && p.x < v.origin.x + v.size.width && p.y < v.origin.y + v.size.height;
+    }
+    if (inside && (!hit || r.size.width * r.size.height <= hit->frame.size.width * hit->frame.size.height)) hit = &c;
+  }
+  if (!hit) return false;
+  if (hit->view.tag != focused_) {
+    auto saved = reveal_;
+    reveal_ = nullptr; // pointing at something must not scroll it away from the pointer
+    setFocus(hit->view.tag);
+    reveal_ = saved;
+  }
+  return true;
+}
+
 bool FocusEngine::activate() {
   const Candidate* cur = find(focused_);
   if (!cur) return false;

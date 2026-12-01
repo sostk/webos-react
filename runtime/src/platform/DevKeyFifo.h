@@ -13,11 +13,16 @@ class DevKeyFifo {
  public:
   void open(const std::string& path);
   std::vector<uint32_t> poll(); // webOS key codes received since the last call
+  // "pointer X Y", "click", "wheel N" lines (window pixels), collected by poll()
+  struct Pointer { char kind; float x, y, wheel; };
+  std::vector<Pointer> takePointer() { auto p = std::move(pointer_); pointer_.clear(); return p; }
   ~DevKeyFifo();
 
  private:
   int fd_{-1};
   std::string buf_;
+  std::vector<Pointer> pointer_;
+  float px_{960}, py_{540};
 };
 
 } // namespace rnwebos

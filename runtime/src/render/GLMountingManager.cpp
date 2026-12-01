@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cmath>
 #include <cstring>
+#include <functional>
 
 using namespace facebook::react;
 
@@ -390,6 +391,40 @@ void GLMountingManager::paintImage(const ShadowView& sv, const Mat4& model, cons
       break;
   }
   painter_.drawImage(model, bw, bh, radii, tex.texture, dest, opacity);
+}
+
+} // namespace rnwebos
+
+namespace rnwebos {
+
+void GLMountingManager::scrollAt(Point p, float dy) {
+  // walk the trees, tracking absolute origins, to find the innermost scroller containing p
+  Scroller* bestVertical = nullptr;   // the wheel scrolls vertically when it can (TV convention)
+  Scroller* bestHorizontal = nullptr;
+  std::function<void(const ViewTree&, const HostView&, Point)> walk = [&](const ViewTree& tree, const HostView& n, Point o) {
+    const auto& f = n.view.layoutMetrics.frame;
+    Point abs{o.x + f.origin.x, o.y + f.origin.y};
+    Point child = abs;
+    if (auto it = scrollers_.find(n.view.tag); it != scrollers_.end()) {
+      if (p.x >= abs.x && p.y >= abs.y && p.x < abs.x + f.size.width && p.y < abs.y + f.size.height) {
+        if (it->second.content.height > it->second.viewport.height + 0.5f) bestVertical = &it->second;
+        else if (it->second.content.width > it->second.viewport.width + 0.5f) bestHorizontal = &it->second;
+      }
+      child.x -= it->second.target.x;
+      child.y -= it->second.target.y;
+    }
+    for (Tag c : n.children)
+      if (const HostView* ch = tree.find(c)) walk(tree, *ch, child);
+  };
+  for (auto& [sid, tree] : trees_)
+    if (const HostView* root = tree->find(tree->rootTag())) walk(*tree, *root, {0, 0});
+  Scroller* best = bestVertical ? bestVertical : bestHorizontal;
+  if (!best) return;
+  bool vertical = best == bestVertical;
+  Point t = best->target;
+  if (vertical) t.y += dy; else t.x += dy;
+  setScrollTarget(*best, t, true);
+  focus_.update(trees_, targetOffsets());
 }
 
 } // namespace rnwebos

@@ -35,6 +35,8 @@ class FocusEngine {
   void setRevealHandler(RevealRequest r) { reveal_ = std::move(r); }
   bool move(FocusDirection dir);
   bool activate(); // OK / Enter
+  // Magic Remote: focus the innermost focusable under an absolute point (points). Returns true if one was hit.
+  bool focusAt(facebook::react::Point p);
   facebook::react::Tag focused() const { return focused_; }
   facebook::react::Rect focusedFrame() const;
 

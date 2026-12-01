@@ -50,7 +50,8 @@ void SDLWindow::destroy() {
   SDL_Quit();
 }
 
-bool SDLWindow::pump(int timeoutMs, const std::function<void(const RemoteKey&)>& onKey) {
+bool SDLWindow::pump(int timeoutMs, const std::function<void(const RemoteKey&)>& onKey,
+                     const std::function<void(const PointerEvent&)>& onPointer) {
   SDL_Event e;
   bool have = timeoutMs > 0 ? SDL_WaitEventTimeout(&e, timeoutMs) : SDL_PollEvent(&e);
   while (have) {
@@ -69,6 +70,21 @@ bool SDLWindow::pump(int timeoutMs, const std::function<void(const RemoteKey&)>&
         RemoteKey k{code, int32_t(sym), (state & 0xff) == 1, (state & 0x100) != 0};
         if (e.type == SDL_KEYUP) k.pressed = false;
         if (onKey) onKey(k);
+        break;
+      }
+      case SDL_MOUSEMOTION:
+        if (onPointer) onPointer({PointerEvent::Kind::Move, float(e.motion.x), float(e.motion.y), 0});
+        break;
+      case SDL_MOUSEBUTTONDOWN:
+      case SDL_MOUSEBUTTONUP:
+        if (onPointer && e.button.button == SDL_BUTTON_LEFT)
+          onPointer({e.type == SDL_MOUSEBUTTONDOWN ? PointerEvent::Kind::Down : PointerEvent::Kind::Up,
+                     float(e.button.x), float(e.button.y), 0});
+        break;
+      case SDL_MOUSEWHEEL: {
+        int mx = 0, my = 0;
+        SDL_GetMouseState(&mx, &my);
+        if (onPointer) onPointer({PointerEvent::Kind::Wheel, float(mx), float(my), float(-e.wheel.y)});
         break;
       }
       default:

@@ -6,6 +6,12 @@
 
 namespace rnwebos {
 
+struct PointerEvent {
+  enum class Kind { Move, Down, Up, Wheel } kind;
+  float x, y;   // window pixels
+  float wheel;  // Wheel: + = towards the user (scroll down)
+};
+
 struct RemoteKey {
   uint32_t webosCode;  // LG key code (e.g. 13 OK, 461 BACK, 37..40 arrows) — see docs/input.md
   int32_t sym;         // SDL keysym as LG's fork reports it
@@ -18,7 +24,8 @@ class SDLWindow {
   bool create(const char* title);
   void destroy();
   // Pumps events; waits up to timeoutMs when idle. Returns false when the app should quit.
-  bool pump(int timeoutMs, const std::function<void(const RemoteKey&)>& onKey);
+  bool pump(int timeoutMs, const std::function<void(const RemoteKey&)>& onKey,
+            const std::function<void(const PointerEvent&)>& onPointer = nullptr);
   void swap();
   int width() const { return width_; }
   int height() const { return height_; }

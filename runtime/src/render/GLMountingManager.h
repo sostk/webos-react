@@ -45,6 +45,9 @@ class GLMountingManager : public facebook::react::IMountingManager {
   ImageCache& images() { return images_; }
   // Advances scroll animations; returns true while something still moves (keep rendering).
   bool tick(double nowSeconds);
+  // Magic Remote wheel: scrolls the innermost ScrollView under the point (points) by dy.
+  void scrollAt(facebook::react::Point p, float dy);
+  void refocusAfterScroll() { focus_.update(trees_, targetOffsets()); }
 
  private:
   struct Pending {
