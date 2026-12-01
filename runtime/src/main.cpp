@@ -5,7 +5,9 @@
 // Launched by the webOS app manager it gets no arguments: the bundle is <app dir>/index.hbc and
 // output goes to /tmp/<binary>.log.
 #include "LoggingMountingManager.h"
+#include "platform/DevKeyFifo.h"
 #include "platform/SDLWindow.h"
+#include "modules/DeviceEventManagerModule.h"
 #include "render/GLMountingManager.h"
 
 #include <folly/dynamic.h>
@@ -66,15 +68,22 @@ Options parse(int argc, char** argv) {
   return o;
 }
 
-std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting) {
+std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, std::shared_ptr<RunLoopObserverManager> runLoop,
+                                    std::function<void()> onDefaultBack) {
   auto context = std::make_shared<ContextContainer>();
   context->insert(HttpClientFactoryKey, getHttpClientFactory());
   context->insert(WebSocketClientFactoryKey, getWebSocketClientFactory());
   ReactInstanceConfig config{.appId = "org.reactnative.webos", .deviceName = "LG webOS TV"};
   config.enableDevMode = false;
   config.enableInspector = false;
-  return std::make_unique<ReactHost>(config, std::move(mounting), std::make_shared<RunLoopObserverManager>(),
-                                     context, getDefaultOnJsErrorFunc(), consoleLog);
+  TurboModuleProviders modules{
+      [onDefaultBack](const std::string& name, const std::shared_ptr<CallInvoker>& jsInvoker) -> std::shared_ptr<TurboModule> {
+        if (name == rnwebos::DeviceEventManagerModule::kModuleName)
+          return std::make_shared<rnwebos::DeviceEventManagerModule>(jsInvoker, onDefaultBack);
+        return nullptr;
+      }};
+  return std::make_unique<ReactHost>(config, std::move(mounting), std::move(runLoop),
+                                     context, getDefaultOnJsErrorFunc(), consoleLog, nullptr, modules);
 }
 
 } // namespace
@@ -110,7 +119,14 @@ int main(int argc, char** argv) {
   }
 
   auto t0 = std::chrono::steady_clock::now();
-  host = makeHost(mounting);
+  // BACK not handled by JS (BackHandler): leave the app, as webOS apps do at their root.
+  // Fabric's event beat: queued UI events (focus, click, layout...) reach JS when the run loop ticks.
+  auto runLoop = std::make_shared<RunLoopObserverManager>();
+  host = makeHost(mounting, runLoop, [] {
+    SDL_Event quit{};
+    quit.type = SDL_QUIT;
+    SDL_PushEvent(&quit);
+  });
   if (!host->loadScript(opt.bundle, opt.bundle)) {
     std::fprintf(stderr, "[host] failed to load %s\n", opt.bundle.c_str());
     return 1;
@@ -133,8 +149,37 @@ int main(int argc, char** argv) {
     auto onKey = [&](const rnwebos::RemoteKey& k) {
       std::printf("[key] code=%u sym=%d %s%s\n", k.webosCode, k.sym, k.pressed ? "down" : "up",
                   k.repeat ? " repeat" : "");
+      if (!k.pressed) return;
+      using D = rnwebos::FocusDirection;
+      auto& focus = gl->focus();
+      // webOS key codes first; SDL keysyms as a fallback (keyboards, emulators)
+      switch (k.webosCode ? int(k.webosCode) : -1) {
+        case 37: focus.move(D::Left); return;
+        case 38: focus.move(D::Up); return;
+        case 39: focus.move(D::Right); return;
+        case 40: focus.move(D::Down); return;
+        case 13: if (!k.repeat) focus.activate(); return;
+        case 461: if (!k.repeat) host->emitDeviceEvent(folly::dynamic::array("hardwareBackPress")); return;
+        default: break;
+      }
+      switch (k.sym) {
+        case SDLK_LEFT: focus.move(D::Left); break;
+        case SDLK_UP: focus.move(D::Up); break;
+        case SDLK_RIGHT: focus.move(D::Right); break;
+        case SDLK_DOWN: focus.move(D::Down); break;
+        case SDLK_RETURN: if (!k.repeat) focus.activate(); break;
+        case SDLK_ESCAPE: case SDLK_AC_BACK: if (!k.repeat) host->emitDeviceEvent(folly::dynamic::array("hardwareBackPress")); break;
+        default: break;
+      }
     };
+    rnwebos::DevKeyFifo devKeys;
+    devKeys.open("/tmp/" + std::string(std::strrchr(argv[0], '/') ? std::strrchr(argv[0], '/') + 1 : argv[0]) + "-keys");
     while (window.pump(dirty ? 0 : 8, onKey)) {
+      for (uint32_t code : devKeys.poll()) {
+        onKey({code, 0, true, false});
+        onKey({code, 0, false, false});
+      }
+      runLoop->onRender();
       dirty |= gl->drainPending();
       if (dirty) {
         gl->render(window.width(), window.height(), scale);

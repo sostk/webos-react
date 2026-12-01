@@ -95,6 +95,17 @@ target_link_libraries(react_renderer_textlayoutmanager glog folly_runtime react_
 target_compile_reactnative_options(react_renderer_textlayoutmanager PRIVATE)
 list(REMOVE_ITEM RN_COMMON_MODULES react/renderer/textlayoutmanager)
 
+# View: upstream's shared sources + the webOS host platform (TV focus props) in place of cxx.
+set(RNW_VIEW_PLATFORM ${CMAKE_SOURCE_DIR}/src/view-platform)
+file(GLOB rrc_view_SRC CONFIGURE_DEPENDS ${REACT_COMMON_DIR}/react/renderer/components/view/*.cpp
+  ${RNW_VIEW_PLATFORM}/react/renderer/components/view/*.cpp)
+add_library(rrc_view OBJECT ${rrc_view_SRC})
+target_include_directories(rrc_view PUBLIC ${REACT_COMMON_DIR} ${RNW_VIEW_PLATFORM})
+target_link_libraries(rrc_view folly_runtime glog glog_init jsi logger react_cxxstableapi react_debug
+  react_renderer_core react_renderer_css react_renderer_debug react_renderer_graphics yoga)
+target_compile_reactnative_options(rrc_view PRIVATE)
+list(REMOVE_ITEM RN_COMMON_MODULES react/renderer/components/view)
+
 foreach(m ${RN_COMMON_MODULES})
   rn_common(${m})
 endforeach()

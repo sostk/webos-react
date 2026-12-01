@@ -1,6 +1,7 @@
 // Mounting manager that renders with GLES2. Fabric calls executeMount() on the JS thread; we queue
 // the transaction and apply it on the UI (main/GL) thread in drainAndRender(), like Android/iOS do.
 #pragma once
+#include "FocusEngine.h"
 #include "GLPainter.h"
 #include "ViewTree.h"
 #include <react/renderer/uimanager/IMountingManager.h>
@@ -29,6 +30,7 @@ class GLMountingManager : public facebook::react::IMountingManager {
   // Applies pending transactions; returns true if anything changed (needs a repaint).
   bool drainPending();
   void render(int fbWidth, int fbHeight, float scale);
+  FocusEngine& focus() { return focus_; }
 
  private:
   struct Pending {
@@ -43,6 +45,7 @@ class GLMountingManager : public facebook::react::IMountingManager {
   std::vector<Pending> pending_;
   std::map<facebook::react::SurfaceId, std::unique_ptr<ViewTree>> trees_; // UI thread only
   GLPainter painter_;
+  FocusEngine focus_;
 };
 
 } // namespace rnwebos

@@ -1,0 +1,128 @@
+#include "FocusEngine.h"
+#include <react/renderer/components/view/ViewEventEmitter.h>
+#include <react/renderer/components/view/ViewProps.h>
+#include <cmath>
+#include <cstdio>
+#include <limits>
+
+using namespace facebook::react;
+
+namespace rnwebos {
+
+void FocusEngine::collect(const ViewTree& tree, const HostView& node, Point origin) {
+  const auto& sv = node.view;
+  Point o{origin.x + sv.layoutMetrics.frame.origin.x, origin.y + sv.layoutMetrics.frame.origin.y};
+  if (sv.props) {
+    const auto& p = static_cast<const ViewProps&>(*sv.props);
+    if (p.opacity <= 0) return;
+    if ((p.focusable || p.hasTVPreferredFocus) && sv.eventEmitter)
+      candidates_.push_back({sv, {o, sv.layoutMetrics.frame.size}, p.hasTVPreferredFocus});
+  }
+  for (Tag c : node.children)
+    if (const HostView* ch = tree.find(c)) collect(tree, *ch, o);
+}
+
+const FocusEngine::Candidate* FocusEngine::find(Tag tag) const {
+  for (const auto& c : candidates_)
+    if (c.view.tag == tag) return &c;
+  return nullptr;
+}
+
+Rect FocusEngine::focusedFrame() const {
+  const Candidate* c = find(focused_);
+  return c ? c->frame : Rect{};
+}
+
+void FocusEngine::update(const std::map<SurfaceId, std::unique_ptr<ViewTree>>& trees) {
+  candidates_.clear();
+  for (const auto& [sid, tree] : trees)
+    if (const HostView* root = tree->find(tree->rootTag())) collect(*tree, *root, {0, 0});
+
+  static size_t lastCount = size_t(-1);
+  if (candidates_.size() != lastCount) {
+    lastCount = candidates_.size();
+    std::printf("[focus] %zu focusable views\n", lastCount);
+  }
+  // a newly preferred view takes focus (like Android TV's hasTVPreferredFocus)
+  for (const auto& c : candidates_) {
+    if (c.preferred && c.view.tag != lastPreferred_) {
+      lastPreferred_ = c.view.tag;
+      setFocus(c.view.tag);
+      return;
+    }
+  }
+  if (focused_ >= 0 && find(focused_)) return;
+  focused_ = -1;
+  const Candidate* best = nullptr;
+  for (const auto& c : candidates_) {
+    if (!best || c.frame.origin.y < best->frame.origin.y - 1 ||
+        (std::abs(c.frame.origin.y - best->frame.origin.y) <= 1 && c.frame.origin.x < best->frame.origin.x))
+      best = &c;
+  }
+  if (best) setFocus(best->view.tag);
+}
+
+void FocusEngine::setFocus(Tag tag) {
+  if (tag == focused_) return;
+  if (const Candidate* old = find(focused_))
+    std::static_pointer_cast<const BaseViewEventEmitter>(old->view.eventEmitter)->onBlur();
+  focused_ = tag;
+  if (const Candidate* now = find(tag))
+    std::static_pointer_cast<const BaseViewEventEmitter>(now->view.eventEmitter)->onFocus();
+}
+
+bool FocusEngine::move(FocusDirection dir) {
+  const Candidate* cur = find(focused_);
+  if (!cur) return false;
+  const Rect a = cur->frame;
+  const float acx = a.origin.x + a.size.width / 2, acy = a.origin.y + a.size.height / 2;
+  const Candidate* best = nullptr;
+  float bestScore = std::numeric_limits<float>::max();
+  for (const auto& c : candidates_) {
+    if (c.view.tag == focused_) continue;
+    const Rect b = c.frame;
+    float major, minor; // distance along / across the direction
+    switch (dir) {
+      case FocusDirection::Left:
+        if (b.origin.x + b.size.width > a.origin.x + 1 && b.origin.x >= a.origin.x) continue;
+        major = a.origin.x - (b.origin.x + b.size.width);
+        minor = std::abs((b.origin.y + b.size.height / 2) - acy);
+        break;
+      case FocusDirection::Right:
+        if (b.origin.x < a.origin.x + a.size.width - 1 && b.origin.x + b.size.width <= a.origin.x + a.size.width) continue;
+        major = b.origin.x - (a.origin.x + a.size.width);
+        minor = std::abs((b.origin.y + b.size.height / 2) - acy);
+        break;
+      case FocusDirection::Up:
+        if (b.origin.y + b.size.height > a.origin.y + 1 && b.origin.y >= a.origin.y) continue;
+        major = a.origin.y - (b.origin.y + b.size.height);
+        minor = std::abs((b.origin.x + b.size.width / 2) - acx);
+        break;
+      case FocusDirection::Down:
+        if (b.origin.y < a.origin.y + a.size.height - 1 && b.origin.y + b.size.height <= a.origin.y + a.size.height) continue;
+        major = b.origin.y - (a.origin.y + a.size.height);
+        minor = std::abs((b.origin.x + b.size.width / 2) - acx);
+        break;
+    }
+    major = std::max(major, 0.0f);
+    // beams that overlap the current view in the cross axis are strongly preferred
+    bool overlaps = (dir == FocusDirection::Left || dir == FocusDirection::Right)
+        ? (b.origin.y < a.origin.y + a.size.height && b.origin.y + b.size.height > a.origin.y)
+        : (b.origin.x < a.origin.x + a.size.width && b.origin.x + b.size.width > a.origin.x);
+    float score = (overlaps ? 0 : 1e6f) + 13 * major * major + minor * minor;
+    if (score < bestScore) { bestScore = score; best = &c; }
+  }
+  if (!best) return false;
+  setFocus(best->view.tag);
+  return true;
+}
+
+bool FocusEngine::activate() {
+  const Candidate* cur = find(focused_);
+  if (!cur) return false;
+  // A keyboard-style click: no pointerType, so Pressability treats it as a press (onPress).
+  cur->view.eventEmitter->dispatchEvent("click", folly::dynamic::object(), RawEvent::Category::Discrete);
+  return true;
+}
+
+} // namespace rnwebos

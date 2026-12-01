@@ -48,6 +48,7 @@ bool GLMountingManager::drainPending() {
     tree->apply(p.mutations);
     if (onMounted_) onMounted_(p.surfaceId);
   }
+  if (!batch.empty()) focus_.update(trees_);
   return !batch.empty();
 }
 

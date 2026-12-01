@@ -20,3 +20,8 @@ target_sources(rnwebos PRIVATE ${REACT_CXX_PLATFORM_DIR}/react/http/platform/cxx
 set_source_files_properties(src/compat/glibc_compat.c PROPERTIES COMPILE_DEFINITIONS _GNU_SOURCE)
 # folly::Uri is used by the WebSocket client but not part of the folly_runtime source list.
 target_sources(rnwebos PRIVATE ${REACT_THIRD_PARTY_NDK_DIR}/folly/folly/Uri.cpp)
+# Developer tooling (key-injection FIFO). Release packages must be built with -DRNW_DEV_TOOLS=OFF.
+option(RNW_DEV_TOOLS "Developer test hooks" ON)
+if(RNW_DEV_TOOLS)
+  target_compile_definitions(rnwebos PRIVATE RNW_DEV_TOOLS=1)
+endif()
