@@ -2,10 +2,12 @@
 #include "../ComponentRegistry.h"
 
 #include "../text/TextLayout.h"
+#include <react/renderer/components/scrollview/ScrollViewEventEmitter.h>
 #include <react/renderer/components/text/ParagraphShadowNode.h>
 #include <react/renderer/components/view/ViewProps.h>
 #include <react/renderer/core/ConcreteState.h>
 #include <react/renderer/graphics/Color.h>
+#include <algorithm>
 #include <cstdio>
 #include <cmath>
 #include <cstring>
@@ -26,8 +28,10 @@ void GLMountingManager::executeMount(SurfaceId surfaceId, MountingTransaction&& 
 }
 
 void GLMountingManager::dispatchCommand(const ShadowView& view, const std::string& name,
-                                        const folly::dynamic&) {
-  std::printf("[command] tag=%d %s (not implemented)\n", view.tag, name.c_str());
+                                        const folly::dynamic& args) {
+  // Commands arrive on the JS thread; run them with the other UI work.
+  std::lock_guard lock(mutex_);
+  pendingCommands_.push_back({view.tag, name, args});
 }
 
 ComponentRegistryFactory GLMountingManager::getComponentRegistryFactory() {
@@ -38,9 +42,23 @@ bool GLMountingManager::initGL() { return painter_.init(); }
 
 bool GLMountingManager::drainPending() {
   std::vector<Pending> batch;
+  std::vector<Command> commands;
   {
     std::lock_guard lock(mutex_);
     batch.swap(pending_);
+    commands.swap(pendingCommands_);
+  }
+  for (auto& c : commands) {
+    auto it = scrollers_.find(c.tag);
+    if (it == scrollers_.end()) {
+      std::printf("[command] tag=%d %s (unsupported)\n", c.tag, c.name.c_str());
+      continue;
+    }
+    auto& sc = it->second;
+    auto num = [&](size_t i, double d) { return c.args.isArray() && c.args.size() > i && c.args[i].isNumber() ? c.args[i].asDouble() : d; };
+    auto flag = [&](size_t i) { return c.args.isArray() && c.args.size() > i && c.args[i].isBool() ? c.args[i].asBool() : true; };
+    if (c.name == "scrollTo") setScrollTarget(sc, {Float(num(0, 0)), Float(num(1, 0))}, flag(2));
+    else if (c.name == "scrollToEnd") setScrollTarget(sc, {sc.content.width, sc.content.height}, flag(0));
   }
   for (auto& p : batch) {
     auto& tree = trees_[p.surfaceId];
@@ -48,7 +66,10 @@ bool GLMountingManager::drainPending() {
     tree->apply(p.mutations);
     if (onMounted_) onMounted_(p.surfaceId);
   }
-  if (!batch.empty()) focus_.update(trees_);
+  if (!batch.empty()) {
+    refreshScrollers();
+    focus_.update(trees_, targetOffsets());
+  }
   return !batch.empty();
 }
 
@@ -103,16 +124,138 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
     if (sv.state && std::strcmp(sv.componentName, "Paragraph") == 0) paintParagraph(sv, model, opacity, scale);
   }
 
-  if (clips) {
-    // Axis-aligned clip for the common case (translation-only); rounded/rotated clips use the
-    // stencil buffer later.
-    painter_.setScissor(int(model[12]), int(model[13]), int(frame.size.width * scale),
-                        int(frame.size.height * scale));
+  Mat4 childModel = model;
+  if (auto it = scrollers_.find(sv.tag); it != scrollers_.end()) {
+    clips = true; // a ScrollView always clips its content
+    childModel = mat4Mul(model, mat4Translate(-it->second.offset.x * scale, -it->second.offset.y * scale));
   }
+  // Axis-aligned clip (translation-only ancestors); rounded/rotated clips use the stencil later.
+  if (clips) pushClip(model[12], model[13], frame.size.width * scale, frame.size.height * scale);
   for (Tag child : node.children) {
-    if (const HostView* c = tree.find(child)) paint(tree, *c, model, opacity, scale);
+    if (const HostView* c = tree.find(child)) paint(tree, *c, childModel, opacity, scale);
   }
-  if (clips) painter_.setScissor(0, 0, -1, -1);
+  if (clips) popClip();
+}
+
+void GLMountingManager::pushClip(float x, float y, float w, float h) {
+  ClipRect r{x, y, w, h};
+  if (!clipStack_.empty()) {
+    const auto& p = clipStack_.back();
+    float x0 = std::max(r.x, p.x), y0 = std::max(r.y, p.y);
+    float x1 = std::min(r.x + r.w, p.x + p.w), y1 = std::min(r.y + r.h, p.y + p.h);
+    r = {x0, y0, std::max(0.0f, x1 - x0), std::max(0.0f, y1 - y0)};
+  }
+  clipStack_.push_back(r);
+  painter_.setScissor(int(std::floor(r.x)), int(std::floor(r.y)), int(std::ceil(r.w)), int(std::ceil(r.h)));
+}
+
+void GLMountingManager::popClip() {
+  clipStack_.pop_back();
+  if (clipStack_.empty()) painter_.setScissor(0, 0, -1, -1);
+  else {
+    const auto& r = clipStack_.back();
+    painter_.setScissor(int(std::floor(r.x)), int(std::floor(r.y)), int(std::ceil(r.w)), int(std::ceil(r.h)));
+  }
+}
+
+// ---- ScrollView: the platform owns the content offset (Fabric leaves it to the host) ----
+
+void GLMountingManager::collectScrollers(const ViewTree& tree, const HostView& node, std::unordered_map<Tag, bool>& seen) {
+  const auto& sv = node.view;
+  if (sv.componentName && std::strcmp(sv.componentName, "ScrollView") == 0) {
+    auto& sc = scrollers_[sv.tag];
+    sc.view = sv;
+    sc.viewport = sv.layoutMetrics.frame.size;
+    Size content{0, 0};
+    for (Tag c : node.children)
+      if (const HostView* ch = tree.find(c)) {
+        const auto& f = ch->view.layoutMetrics.frame;
+        content.width = std::max(content.width, f.origin.x + f.size.width);
+        content.height = std::max(content.height, f.origin.y + f.size.height);
+      }
+    sc.content = content;
+    auto clampTo = [&](Point p) {
+      return Point{std::clamp(p.x, Float(0), std::max(Float(0), content.width - sc.viewport.width)),
+                   std::clamp(p.y, Float(0), std::max(Float(0), content.height - sc.viewport.height))};
+    };
+    sc.target = clampTo(sc.target);
+    sc.offset = clampTo(sc.offset);
+    seen[sv.tag] = true;
+  }
+  for (Tag c : node.children)
+    if (const HostView* ch = tree.find(c)) collectScrollers(tree, *ch, seen);
+}
+
+void GLMountingManager::refreshScrollers() {
+  std::unordered_map<Tag, bool> seen;
+  for (auto& [sid, tree] : trees_)
+    if (const HostView* root = tree->find(tree->rootTag())) collectScrollers(*tree, *root, seen);
+  for (auto it = scrollers_.begin(); it != scrollers_.end();)
+    it = seen.count(it->first) ? std::next(it) : scrollers_.erase(it);
+}
+
+ScrollOffsets GLMountingManager::targetOffsets() const {
+  ScrollOffsets o;
+  for (const auto& [tag, sc] : scrollers_) o[tag] = sc.target;
+  return o;
+}
+
+void GLMountingManager::setScrollTarget(Scroller& sc, Point t, bool animated) {
+  t.x = std::clamp(t.x, Float(0), std::max(Float(0), sc.content.width - sc.viewport.width));
+  t.y = std::clamp(t.y, Float(0), std::max(Float(0), sc.content.height - sc.viewport.height));
+  sc.target = t;
+  if (!animated) {
+    sc.offset = t;
+    emitScroll(sc);
+  }
+}
+
+void GLMountingManager::revealInScrollers(const std::vector<ScrollAncestor>& chain, Rect item) {
+  // innermost first; keep a margin so the next item peeks in, as TV launchers do
+  for (auto a = chain.rbegin(); a != chain.rend(); ++a) {
+    auto it = scrollers_.find(a->tag);
+    if (it == scrollers_.end()) continue;
+    auto& sc = it->second;
+    const Rect& vp = a->viewport;
+    Point t = sc.target;
+    const Float mx = std::min(Float(96), vp.size.width * Float(0.1)), my = std::min(Float(96), vp.size.height * Float(0.1));
+    Float relX = item.origin.x - vp.origin.x, relY = item.origin.y - vp.origin.y;
+    if (relX < mx) t.x += relX - mx;
+    else if (relX + item.size.width > vp.size.width - mx) t.x += relX + item.size.width - (vp.size.width - mx);
+    if (relY < my) t.y += relY - my;
+    else if (relY + item.size.height > vp.size.height - my) t.y += relY + item.size.height - (vp.size.height - my);
+    Point before = sc.target;
+    setScrollTarget(sc, t, true);
+    // the item moves with this scroller: shift it for the outer ones
+    item.origin.x -= sc.target.x - before.x;
+    item.origin.y -= sc.target.y - before.y;
+  }
+}
+
+void GLMountingManager::emitScroll(const Scroller& sc) {
+  if (!sc.view.eventEmitter) return;
+  ScrollEvent ev;
+  ev.contentOffset = sc.offset;
+  ev.contentSize = sc.content;
+  ev.containerSize = sc.viewport;
+  ev.zoomScale = 1;
+  std::static_pointer_cast<const ScrollViewEventEmitter>(sc.view.eventEmitter)->onScroll(ev);
+}
+
+bool GLMountingManager::tick(double now) {
+  double dt = lastTick_ > 0 ? std::min(0.1, now - lastTick_) : 1.0 / 60;
+  lastTick_ = now;
+  bool moving = false;
+  for (auto& [tag, sc] : scrollers_) {
+    Float dx = sc.target.x - sc.offset.x, dy = sc.target.y - sc.offset.y;
+    if (dx == 0 && dy == 0) continue;
+    Float k = Float(std::min(1.0, dt * 14)); // ~200 ms ease-out
+    if (std::abs(dx) < 0.5f && std::abs(dy) < 0.5f) sc.offset = sc.target;
+    else sc.offset = {sc.offset.x + dx * k, sc.offset.y + dy * k};
+    emitScroll(sc);
+    moving = true;
+  }
+  return moving;
 }
 
 } // namespace rnwebos

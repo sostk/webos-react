@@ -9,6 +9,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <unordered_map>
 #include <vector>
 
 namespace rnwebos {
@@ -16,7 +17,11 @@ namespace rnwebos {
 class GLMountingManager : public facebook::react::IMountingManager {
  public:
   using OnMounted = std::function<void(facebook::react::SurfaceId)>;
-  explicit GLMountingManager(OnMounted onMounted) : onMounted_(std::move(onMounted)) {}
+  explicit GLMountingManager(OnMounted onMounted) : onMounted_(std::move(onMounted)) {
+    focus_.setRevealHandler([this](const std::vector<ScrollAncestor>& chain, facebook::react::Rect item) {
+      revealInScrollers(chain, item);
+    });
+  }
 
   // IMountingManager (any thread)
   void executeMount(facebook::react::SurfaceId surfaceId,
@@ -31,6 +36,8 @@ class GLMountingManager : public facebook::react::IMountingManager {
   bool drainPending();
   void render(int fbWidth, int fbHeight, float scale);
   FocusEngine& focus() { return focus_; }
+  // Advances scroll animations; returns true while something still moves (keep rendering).
+  bool tick(double nowSeconds);
 
  private:
   struct Pending {
@@ -40,9 +47,29 @@ class GLMountingManager : public facebook::react::IMountingManager {
   void paintParagraph(const facebook::react::ShadowView& sv, const Mat4& model, float opacity, float scale);
   void paint(const ViewTree& tree, const HostView& node, const Mat4& parent, float opacity, float scale);
 
+  struct Scroller {
+    facebook::react::ShadowView view;
+    facebook::react::Point offset, target;
+    facebook::react::Size viewport, content;
+  };
+  void refreshScrollers();
+  void collectScrollers(const ViewTree& tree, const HostView& node, std::unordered_map<facebook::react::Tag, bool>& seen);
+  void revealInScrollers(const std::vector<ScrollAncestor>& chain, facebook::react::Rect item);
+  void setScrollTarget(Scroller& s, facebook::react::Point target, bool animated);
+  void emitScroll(const Scroller& s);
+  ScrollOffsets targetOffsets() const;
+  void pushClip(float x, float y, float w, float h);
+  void popClip();
+
+  std::unordered_map<facebook::react::Tag, Scroller> scrollers_;
+  struct ClipRect { float x, y, w, h; };
+  std::vector<ClipRect> clipStack_;
+  double lastTick_{0};
   OnMounted onMounted_;
   std::mutex mutex_;
   std::vector<Pending> pending_;
+  struct Command { facebook::react::Tag tag; std::string name; folly::dynamic args; };
+  std::vector<Command> pendingCommands_;
   std::map<facebook::react::SurfaceId, std::unique_ptr<ViewTree>> trees_; // UI thread only
   GLPainter painter_;
   FocusEngine focus_;

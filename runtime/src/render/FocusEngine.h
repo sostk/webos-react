@@ -7,17 +7,32 @@
 #pragma once
 #include "ViewTree.h"
 #include <react/renderer/graphics/Rect.h>
+#include <functional>
 #include <map>
+#include <unordered_map>
 #include <memory>
 
 namespace rnwebos {
 
 enum class FocusDirection { Up, Down, Left, Right };
 
+// A ScrollView between the root and a focusable view.
+struct ScrollAncestor {
+  facebook::react::Tag tag;
+  facebook::react::Rect viewport;  // absolute, points
+  facebook::react::Point offset;   // current content offset
+};
+
+using ScrollOffsets = std::unordered_map<facebook::react::Tag, facebook::react::Point>;
+// Asked to bring `item` (absolute rect) into view inside each ancestor, innermost first.
+using RevealRequest = std::function<void(const std::vector<ScrollAncestor>&, facebook::react::Rect item)>;
+
 class FocusEngine {
  public:
   // After every mount: keep focus valid and honour hasTVPreferredFocus.
-  void update(const std::map<facebook::react::SurfaceId, std::unique_ptr<ViewTree>>& trees);
+  void update(const std::map<facebook::react::SurfaceId, std::unique_ptr<ViewTree>>& trees,
+              const ScrollOffsets& offsets);
+  void setRevealHandler(RevealRequest r) { reveal_ = std::move(r); }
   bool move(FocusDirection dir);
   bool activate(); // OK / Enter
   facebook::react::Tag focused() const { return focused_; }
@@ -28,14 +43,17 @@ class FocusEngine {
     facebook::react::ShadowView view;
     facebook::react::Rect frame; // absolute, points
     bool preferred;
+    std::vector<ScrollAncestor> scrollers;
   };
-  void collect(const ViewTree& tree, const HostView& node, facebook::react::Point origin);
+  void collect(const ViewTree& tree, const HostView& node, facebook::react::Point origin,
+               std::vector<ScrollAncestor>& scrollers, const ScrollOffsets& offsets);
   void setFocus(facebook::react::Tag tag);
   const Candidate* find(facebook::react::Tag tag) const;
 
   std::vector<Candidate> candidates_;
   facebook::react::Tag focused_{-1};
   facebook::react::Tag lastPreferred_{-1};
+  RevealRequest reveal_;
 };
 
 } // namespace rnwebos

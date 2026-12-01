@@ -181,6 +181,8 @@ int main(int argc, char** argv) {
       }
       runLoop->onRender();
       dirty |= gl->drainPending();
+      bool animating = gl->tick(SDL_GetTicks() / 1000.0);
+      dirty |= animating;
       if (dirty) {
         gl->render(window.width(), window.height(), scale);
         window.swap();

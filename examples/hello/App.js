@@ -1,81 +1,66 @@
-import React, {useEffect, useState} from 'react';
-import {View, Text, Pressable, BackHandler, StyleSheet} from 'react-native';
+import React, {useEffect, useState, memo} from 'react';
+import {View, Text, Pressable, ScrollView, FlatList, BackHandler, StyleSheet} from 'react-native';
 
-const TILES = [
-  {color: '#e63946', title: 'Movies'},
-  {color: '#f4a261', title: 'Series'},
-  {color: '#2a9d8f', title: 'Live TV'},
-  {color: '#457b9d', title: 'Music'},
-  {color: '#8338ec', title: 'Games'},
-  {color: '#d4a20b', title: 'Settings'},
-];
+const PALETTE = ['#e63946', '#f4a261', '#2a9d8f', '#457b9d', '#8338ec', '#d4a20b', '#06d6a0', '#ef476f'];
+const ROWS = ['Continue watching', 'Trending now', 'New releases', 'Documentaries', 'Kids & family', 'Live sports', 'Music', 'Award winners']
+  .map((title, r) => ({title, items: Array.from({length: 24}, (_, i) => ({id: `${r}-${i}`, label: `${title.split(' ')[0]} ${i + 1}`, color: PALETTE[(r + i) % PALETTE.length]}))}));
 
-function Tile({tile, preferred, onSelect}) {
+const Card = memo(function Card({item, preferred, onSelect}) {
   const [focused, setFocused] = useState(false);
   return (
-    <Pressable
-      hasTVPreferredFocus={preferred}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
-      onPress={() => onSelect(tile.title)}
-      style={[styles.tile, {backgroundColor: tile.color}, focused && styles.tileFocused]}>
-      <Text style={styles.tileTitle}>{tile.title}</Text>
-      <Text style={styles.tileBody} numberOfLines={2}>
-        A longer description that wraps onto a second line and is then truncated with an ellipsis at the end.
-      </Text>
+    <Pressable hasTVPreferredFocus={preferred} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+      onPress={() => onSelect(item.label)} style={[styles.card, {backgroundColor: item.color}, focused && styles.cardFocused]}>
+      <Text style={styles.cardTitle} numberOfLines={1}>{item.label}</Text>
     </Pressable>
+  );
+});
+
+function Row({row, rowIndex, onSelect}) {
+  return (
+    <View style={styles.row}>
+      <Text style={styles.rowTitle}>{row.title}</Text>
+      <FlatList horizontal data={row.items} keyExtractor={it => it.id} initialNumToRender={8} windowSize={5}
+        renderItem={({item, index}) => <Card item={item} preferred={rowIndex === 0 && index === 0} onSelect={onSelect} />}
+        contentContainerStyle={styles.rowContent} showsHorizontalScrollIndicator={false} />
+    </View>
   );
 }
 
 export default function App() {
   const [selected, setSelected] = useState(null);
-  const [backs, setBacks] = useState(0);
-  const [movies, setMovies] = useState('loading…');
   useEffect(() => {
-    fetch('https://reactnative.dev/movies.json')
-      .then(r => r.json())
-      .then(j => setMovies(j.movies.map(m => `${m.title} (${m.releaseYear})`).join(' · ')))
-      .catch(e => setMovies('fetch failed: ' + e.message));
-  }, []);
-  useEffect(() => {
-    console.log('Hello from React Native on webOS!');
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      setBacks(b => b + 1);
-      console.log('back pressed');
-      return backs < 1; // first BACK is handled by the app; the second leaves it
+      if (selected) { setSelected(null); return true; }
+      return false;
     });
     return () => sub.remove();
-  }, [backs]);
+  }, [selected]);
   return (
     <View style={styles.root}>
-      <Text style={styles.title}>React Native on LG webOS</Text>
-      <Text style={styles.subtitle}>
-        Use the remote: arrows move focus, OK selects, BACK twice exits.
-      </Text>
-      <View style={styles.grid}>
-        {TILES.map((t, i) => (
-          <Tile key={t.title} tile={t} preferred={i === 0} onSelect={title => { setSelected(title); console.log('selected', title); }} />
-        ))}
+      <View style={styles.header}>
+        <Text style={styles.brand}>RN<Text style={styles.brandAccent}>webOS</Text></Text>
+        <Text style={styles.status}>{selected ? `Selected: ${selected}` : 'Arrows to browse · OK to select · BACK to exit'}</Text>
       </View>
-      <Text style={styles.footer}>
-        Selected: <Text style={styles.accent}>{selected ?? '—'}</Text>   ·   BACK presses: {backs}
-      </Text>
-      <Text style={styles.net} numberOfLines={1}>fetch(): {movies}</Text>
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+        {ROWS.map((row, i) => <Row key={row.title} row={row} rowIndex={i} onSelect={setSelected} />)}
+      </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: {flex: 1, backgroundColor: '#101820', padding: 80, alignItems: 'center'},
-  title: {color: '#ffffff', fontSize: 64, fontWeight: 'bold'},
-  subtitle: {color: '#9fb3c8', fontSize: 28, marginTop: 8},
-  accent: {color: '#61dafb', fontWeight: '600'},
-  grid: {flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', marginTop: 48, width: 1500},
-  tile: {width: 440, height: 240, margin: 20, borderRadius: 24, padding: 28, justifyContent: 'flex-end',
-         borderWidth: 4, borderColor: 'transparent', opacity: 0.8},
-  tileFocused: {borderColor: '#ffffff', opacity: 1, transform: [{scale: 1.08}]},
-  tileTitle: {color: '#ffffff', fontSize: 40, fontWeight: 'bold'},
-  tileBody: {color: 'rgba(255,255,255,0.85)', fontSize: 22, marginTop: 6},
-  footer: {color: '#cfd8e3', fontSize: 30, marginTop: 40},
-  net: {color: '#8ab4f8', fontSize: 24, marginTop: 16, maxWidth: 1600},
+  root: {flex: 1, backgroundColor: '#0b1016'},
+  header: {height: 140, paddingHorizontal: 96, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
+  brand: {color: '#fff', fontSize: 48, fontWeight: 'bold'},
+  brandAccent: {color: '#61dafb'},
+  status: {color: '#9fb3c8', fontSize: 28},
+  scroll: {flex: 1},
+  scrollContent: {paddingBottom: 120},
+  row: {marginBottom: 36},
+  rowTitle: {color: '#e8eef5', fontSize: 34, fontWeight: '600', marginLeft: 96, marginBottom: 16},
+  rowContent: {paddingHorizontal: 96, paddingVertical: 14},
+  card: {width: 320, height: 180, borderRadius: 18, marginRight: 28, padding: 20, justifyContent: 'flex-end',
+         borderWidth: 4, borderColor: 'transparent', opacity: 0.75},
+  cardFocused: {borderColor: '#ffffff', opacity: 1, transform: [{scale: 1.1}]},
+  cardTitle: {color: '#fff', fontSize: 30, fontWeight: 'bold'},
 });

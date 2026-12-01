@@ -9,17 +9,27 @@ using namespace facebook::react;
 
 namespace rnwebos {
 
-void FocusEngine::collect(const ViewTree& tree, const HostView& node, Point origin) {
+void FocusEngine::collect(const ViewTree& tree, const HostView& node, Point origin,
+                          std::vector<ScrollAncestor>& scrollers, const ScrollOffsets& offsets) {
   const auto& sv = node.view;
   Point o{origin.x + sv.layoutMetrics.frame.origin.x, origin.y + sv.layoutMetrics.frame.origin.y};
   if (sv.props) {
     const auto& p = static_cast<const ViewProps&>(*sv.props);
     if (p.opacity <= 0) return;
     if ((p.focusable || p.hasTVPreferredFocus) && sv.eventEmitter)
-      candidates_.push_back({sv, {o, sv.layoutMetrics.frame.size}, p.hasTVPreferredFocus});
+      candidates_.push_back({sv, {o, sv.layoutMetrics.frame.size}, p.hasTVPreferredFocus, scrollers});
+  }
+  Point childOrigin = o;
+  bool isScroller = false;
+  if (auto it = offsets.find(sv.tag); it != offsets.end()) {
+    isScroller = true;
+    scrollers.push_back({sv.tag, {o, sv.layoutMetrics.frame.size}, it->second});
+    childOrigin.x -= it->second.x;
+    childOrigin.y -= it->second.y;
   }
   for (Tag c : node.children)
-    if (const HostView* ch = tree.find(c)) collect(tree, *ch, o);
+    if (const HostView* ch = tree.find(c)) collect(tree, *ch, childOrigin, scrollers, offsets);
+  if (isScroller) scrollers.pop_back();
 }
 
 const FocusEngine::Candidate* FocusEngine::find(Tag tag) const {
@@ -33,10 +43,12 @@ Rect FocusEngine::focusedFrame() const {
   return c ? c->frame : Rect{};
 }
 
-void FocusEngine::update(const std::map<SurfaceId, std::unique_ptr<ViewTree>>& trees) {
+void FocusEngine::update(const std::map<SurfaceId, std::unique_ptr<ViewTree>>& trees,
+                         const ScrollOffsets& offsets) {
   candidates_.clear();
+  std::vector<ScrollAncestor> scrollers;
   for (const auto& [sid, tree] : trees)
-    if (const HostView* root = tree->find(tree->rootTag())) collect(*tree, *root, {0, 0});
+    if (const HostView* root = tree->find(tree->rootTag())) collect(*tree, *root, {0, 0}, scrollers, offsets);
 
   static size_t lastCount = size_t(-1);
   if (candidates_.size() != lastCount) {
@@ -67,8 +79,10 @@ void FocusEngine::setFocus(Tag tag) {
   if (const Candidate* old = find(focused_))
     std::static_pointer_cast<const BaseViewEventEmitter>(old->view.eventEmitter)->onBlur();
   focused_ = tag;
-  if (const Candidate* now = find(tag))
+  if (const Candidate* now = find(tag)) {
     std::static_pointer_cast<const BaseViewEventEmitter>(now->view.eventEmitter)->onFocus();
+    if (reveal_ && !now->scrollers.empty()) reveal_(now->scrollers, now->frame);
+  }
 }
 
 bool FocusEngine::move(FocusDirection dir) {
