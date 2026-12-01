@@ -14,6 +14,16 @@ class PlatformConstantsModule : public facebook::react::TurboModule {
   explicit PlatformConstantsModule(std::shared_ptr<facebook::react::CallInvoker> jsInvoker);
 };
 
+// DevSettings when the app is NOT connected to Metro: a development JS bundle still calls it
+// (TurboModuleRegistry.getEnforcing), so every method exists and does nothing.
+class DevSettingsStubModule : public facebook::react::TurboModule {
+ public:
+  static constexpr const char* kModuleName = "DevSettings";
+  explicit DevSettingsStubModule(std::shared_ptr<facebook::react::CallInvoker> jsInvoker)
+      : TurboModule(kModuleName, std::move(jsInvoker)) {}
+  facebook::jsi::Value get(facebook::jsi::Runtime& rt, const facebook::jsi::PropNameID& name) override;
+};
+
 class WebOSAppModule : public facebook::react::TurboModule {
  public:
   static constexpr const char* kModuleName = "WebOSApp";

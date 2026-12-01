@@ -2,6 +2,7 @@
 /**
  * react-native-webos CLI — build, package and run React Native apps on LG webOS TVs.
  *
+ *   react-native-webos init     <AppName> [--id com.example.app]   new webOS app in ./<AppName>
  *   react-native-webos run      [--device IP] [--release]  bundle + package + install + launch
  *   react-native-webos bundle   [--dev]                 JS (platform webos) -> Hermes bytecode + assets
  *   react-native-webos package  [--release]             -> build/webos/<id>_<version>_arm.ipk
@@ -219,7 +220,35 @@ function log() {
   process.stdout.write(text);
 }
 
+function init() {
+  const name = args[1];
+  if (!name || name.startsWith('--')) die('usage: react-native-webos init <AppName> [--id com.example.app]');
+  const dest = path.resolve(name);
+  if (fs.existsSync(dest)) die(`${dest} already exists`);
+  const id = opt('id', `com.example.${name.toLowerCase().replace(/[^a-z0-9]/g, '')}`);
+  const subst = t => t.replace(/__APP_TITLE__/g, name).replace(/__APP_ID__/g, id).replace(/__APP_VENDOR__/g, opt('vendor', 'me'));
+  const template = path.join(__dirname, '..', 'template');
+  fs.cpSync(template, dest, {recursive: true});
+  fs.renameSync(path.join(dest, '_gitignore'), path.join(dest, '.gitignore'));
+  fs.renameSync(path.join(dest, '_npmrc'), path.join(dest, '.npmrc'));
+  for (const f of ['App.js', 'webos/appinfo.json']) fs.writeFileSync(path.join(dest, f), subst(fs.readFileSync(path.join(dest, f), 'utf8')));
+  const self = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+  const rnVersion = self.peerDependencies['react-native'].replace('.x', '.1');
+  const pkg = {
+    name: name.toLowerCase().replace(/[^a-z0-9-]/g, '-'),
+    version: '0.1.0',
+    private: true,
+    scripts: {start: 'react-native start --host 0.0.0.0', webos: 'react-native-webos run', 'webos:dev': 'react-native-webos dev', 'webos:log': 'react-native-webos log'},
+    dependencies: {react: '^19.3.0', 'react-native': rnVersion, 'react-native-webos': process.env.RNW_PACKAGE_SPEC || `^${self.version}`},
+    devDependencies: {'@react-native/babel-preset': rnVersion, '@react-native/metro-config': rnVersion,
+      '@react-native-community/cli': 'latest', '@react-native/community-cli-plugin': rnVersion},
+  };
+  fs.writeFileSync(path.join(dest, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
+  console.log(`Created ${name} (${id}).\n\n  cd ${name}\n  npm install\n  echo <TV-IP> > .webos-device    # or ares:<device> for Developer Mode\n  npm run webos\n`);
+}
+
 switch (cmd) {
+  case 'init': init(); break;
   case 'bundle': bundle(); break;
   case 'package': packageApp(); break;
   case 'install': install(opt('ipk')); break;

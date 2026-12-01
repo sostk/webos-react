@@ -13,9 +13,11 @@ export const Commands = codegenNativeCommands({
 export default NativeComponentRegistry.get('WebOSTextInput', () =>
   createViewConfig({
     uiViewClassName: 'WebOSTextInput',
-    bubblingEventTypes: {},
+    bubblingEventTypes: {
+      // bubbling in RN's base view config, so it must be bubbling here too
+      topChange: {phasedRegistrationNames: {bubbled: 'onChange', captured: 'onChangeCapture'}},
+    },
     directEventTypes: {
-      topChange: {registrationName: 'onChange'},
       topSubmitEditing: {registrationName: 'onSubmitEditing'},
       topEndEditing: {registrationName: 'onEndEditing'},
     },

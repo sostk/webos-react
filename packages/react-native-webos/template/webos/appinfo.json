@@ -1,0 +1,14 @@
+{
+  "id": "__APP_ID__",
+  "version": "0.1.0",
+  "vendor": "__APP_VENDOR__",
+  "type": "native",
+  "main": "rnwebos",
+  "title": "__APP_TITLE__",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "iconColor": "#0b1016",
+  "nativeLifeCycleInterfaceVersion": 2,
+  "handlesRelaunch": false,
+  "requiredMemory": 120
+}

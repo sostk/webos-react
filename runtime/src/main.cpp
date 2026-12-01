@@ -117,10 +117,13 @@ std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, 
     if (colon != std::string::npos) config.devServerPort = uint32_t(std::atoi(dev.c_str() + colon + 1));
     std::printf("[host] dev mode: Metro at %s:%u\n", config.devServerHost.c_str(), config.devServerPort);
   }
+  const bool devMode = config.enableDevMode;
   TurboModuleProviders modules{
-      [onDefaultBack](const std::string& name, const std::shared_ptr<CallInvoker>& jsInvoker) -> std::shared_ptr<TurboModule> {
+      [onDefaultBack, devMode](const std::string& name, const std::shared_ptr<CallInvoker>& jsInvoker) -> std::shared_ptr<TurboModule> {
         if (name == rnwebos::PlatformConstantsModule::kModuleName)
           return std::make_shared<rnwebos::PlatformConstantsModule>(jsInvoker);
+        if (!devMode && name == rnwebos::DevSettingsStubModule::kModuleName)
+          return std::make_shared<rnwebos::DevSettingsStubModule>(jsInvoker);
         if (name == rnwebos::WebOSAppModule::kModuleName)
           return std::make_shared<rnwebos::WebOSAppModule>(jsInvoker, onDefaultBack);
         if (name == rnwebos::AlertModule::kModuleName && g_dialog)

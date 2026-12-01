@@ -53,6 +53,11 @@ PlatformConstantsModule::PlatformConstantsModule(std::shared_ptr<react::CallInvo
   }};
 }
 
+jsi::Value DevSettingsStubModule::get(jsi::Runtime& rt, const jsi::PropNameID& name) {
+  return jsi::Function::createFromHostFunction(rt, name, 0,
+      [](jsi::Runtime&, const jsi::Value&, const jsi::Value*, size_t) { return jsi::Value::undefined(); });
+}
+
 WebOSAppModule::WebOSAppModule(std::shared_ptr<react::CallInvoker> jsInvoker, std::function<void()> exitApp)
     : TurboModule(kModuleName, std::move(jsInvoker)), exitApp_(std::move(exitApp)) {
   methodMap_["exitApp"] = MethodMetadata{0, [](jsi::Runtime&, TurboModule& tm, const jsi::Value*, size_t) -> jsi::Value {
