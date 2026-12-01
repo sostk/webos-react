@@ -11,10 +11,92 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <condition_variable>
+#include <deque>
+#include <link.h>
+#include <pthread.h>
 #include <thread>
+#include <vector>
 
 namespace facebook::react {
 namespace {
+
+// OpenSSL < 1.1 is only thread-safe when the application installs locking callbacks, and libcurl
+// does not. Older webOS releases (1.x .. 5.x) ship OpenSSL 1.0.x, so concurrent HTTPS requests
+// corrupted memory there. Find the libcrypto the TV's curl loaded and install pthread locks if it
+// has the 1.0.x callback API (1.1+ turned these into no-op macros, so the symbols are absent).
+namespace openssl_locks {
+std::vector<pthread_mutex_t>* g_locks = nullptr;
+void lockingCallback(int mode, int n, const char*, int) {
+  if (!g_locks || n < 0 || size_t(n) >= g_locks->size()) return;
+  if (mode & 1 /* CRYPTO_LOCK */) pthread_mutex_lock(&(*g_locks)[size_t(n)]);
+  else pthread_mutex_unlock(&(*g_locks)[size_t(n)]);
+}
+unsigned long idCallback() { return static_cast<unsigned long>(pthread_self()); }
+
+int findCrypto(struct dl_phdr_info* info, size_t, void* out) {
+  if (info->dlpi_name && std::strstr(info->dlpi_name, "libcrypto.so")) {
+    *static_cast<std::string*>(out) = info->dlpi_name;
+    return 1;
+  }
+  return 0;
+}
+
+void install() {
+  std::string path;
+  dl_iterate_phdr(&findCrypto, &path);
+  if (path.empty()) return;
+  void* h = dlopen(path.c_str(), RTLD_NOW | RTLD_NOLOAD);
+  if (!h) return;
+  auto numLocks = reinterpret_cast<int (*)()>(dlsym(h, "CRYPTO_num_locks"));
+  auto setLocking = reinterpret_cast<void (*)(void (*)(int, int, const char*, int))>(dlsym(h, "CRYPTO_set_locking_callback"));
+  auto getLocking = reinterpret_cast<void* (*)()>(dlsym(h, "CRYPTO_get_locking_callback"));
+  auto setId = reinterpret_cast<void (*)(unsigned long (*)())>(dlsym(h, "CRYPTO_set_id_callback"));
+  if (!numLocks || !setLocking) return; // OpenSSL 1.1+: thread-safe by itself
+  if (getLocking && getLocking()) return; // someone already installed locks
+  g_locks = new std::vector<pthread_mutex_t>(size_t(numLocks()));
+  for (auto& m : *g_locks) pthread_mutex_init(&m, nullptr);
+  if (setId) setId(&idCallback);
+  setLocking(&lockingCallback);
+  std::fprintf(stderr, "[http] OpenSSL 1.0.x thread locks installed (%s)\n", path.c_str());
+}
+} // namespace openssl_locks
+
+// A few worker threads for all transfers: bounded concurrency on TV-class CPUs.
+class TransferPool {
+ public:
+  static TransferPool& shared() {
+    static TransferPool* p = new TransferPool(4);
+    return *p;
+  }
+  void post(std::function<void()> job) {
+    {
+      std::lock_guard lock(mutex_);
+      jobs_.push_back(std::move(job));
+    }
+    cv_.notify_one();
+  }
+
+ private:
+  explicit TransferPool(int n) {
+    for (int i = 0; i < n; ++i)
+      std::thread([this] {
+        for (;;) {
+          std::function<void()> job;
+          {
+            std::unique_lock lock(mutex_);
+            cv_.wait(lock, [this] { return !jobs_.empty(); });
+            job = std::move(jobs_.front());
+            jobs_.pop_front();
+          }
+          job();
+        }
+      }).detach();
+  }
+  std::mutex mutex_;
+  std::condition_variable cv_;
+  std::deque<std::function<void()>> jobs_;
+};
 
 struct CurlApi {
   decltype(&curl_global_init) global_init{};
@@ -51,7 +133,10 @@ struct CurlApi {
 #undef RNW_SYM
       a.ok = a.global_init && a.easy_init && a.easy_setopt && a.easy_perform && a.easy_getinfo &&
              a.easy_cleanup && a.easy_strerror && a.slist_append && a.slist_free_all;
-      if (a.ok) a.global_init(CURL_GLOBAL_ALL);
+      if (a.ok) {
+        a.global_init(CURL_GLOBAL_ALL);
+        openssl_locks::install();
+      }
       return a;
     }();
     return api;
@@ -128,7 +213,8 @@ class CurlHttpClient : public IHttpClient {
     auto token = std::make_unique<Token>();
     auto cancelled = token->cancelled;
     std::string payload = body.string ? *body.string : std::string();
-    std::thread([cb = std::move(callbacks), method, url, headers, payload, timeout, cancelled]() mutable {
+    auto job = std::make_shared<std::function<void()>>();
+    *job = [cb = std::move(callbacks), method, url, headers, payload, timeout, cancelled]() mutable {
       const CurlApi& api = CurlApi::get();
       if (!api.ok) {
         if (cb.onResponseComplete) cb.onResponseComplete("networking unavailable (no libcurl)", false);
@@ -173,7 +259,9 @@ class CurlHttpClient : public IHttpClient {
       }
       if (hdrs) api.slist_free_all(hdrs);
       api.easy_cleanup(e);
-    }).detach();
+    };
+    CurlApi::get(); // load curl (and install OpenSSL locks) before any worker uses it
+    TransferPool::shared().post([job] { (*job)(); });
     return token;
   }
 };
