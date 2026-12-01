@@ -351,8 +351,8 @@ void GLMountingManager::paintParagraph(const ShadowView& sv, const Mat4& model, 
       const auto& a = frags[g.fragment].textAttributes;
       RGBA c = a.foregroundColor ? toRGBA(a.foregroundColor) : RGBA{0, 0, 0, 1};
       if (!std::isnan(a.opacity)) c.a *= a.opacity;
-      quads.push_back({g.face, g.glyph, g.pixelSize, (insets.left + dx + g.x) * scale,
-                       (insets.top + line.baseline) * scale, c});
+      quads.push_back({g.face, g.glyph, g.pixelSize, (insets.left + dx + g.x + g.dx) * scale,
+                       (insets.top + line.baseline - g.dy) * scale, c});
     }
   }
   painter_.drawGlyphs(model, quads, opacity);
@@ -591,7 +591,7 @@ void GLMountingManager::paintTextInput(const ShadowView& sv, const Mat4& model, 
     for (const auto& g : line.glyphs) {
       const auto& a = frags[g.fragment].textAttributes;
       RGBA c = a.foregroundColor ? toRGBA(a.foregroundColor) : RGBA{0, 0, 0, 1};
-      quads.push_back({g.face, g.glyph, g.pixelSize, (in.left + dx + g.x) * scale, (in.top + dy + line.baseline) * scale, c});
+      quads.push_back({g.face, g.glyph, g.pixelSize, (in.left + dx + g.x + g.dx) * scale, (in.top + dy + line.baseline - g.dy) * scale, c});
     }
   }
   painter_.drawGlyphs(model, quads, opacity);

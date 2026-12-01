@@ -14,6 +14,7 @@ struct PlacedGlyph {
   float pixelSize;  // font size in pixels (points * scale)
   int fragment;     // index into AttributedString fragments (colour, decoration)
   float advance;    // points
+  float dx = 0, dy = 0; // shaping offsets (points; dy up)
 };
 
 struct TextLine {

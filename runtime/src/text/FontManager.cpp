@@ -6,8 +6,69 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <dlfcn.h>
 
 namespace rnwebos {
+
+// --- HarfBuzz, resolved at runtime. Only the stable C ABI used here is declared.
+namespace hb {
+struct GlyphInfo { uint32_t codepoint, mask, cluster, var1, var2; };
+struct GlyphPosition { int32_t x_advance, y_advance, x_offset, y_offset; uint32_t var; };
+struct Api {
+  void* (*buffer_create)();
+  void (*buffer_destroy)(void*);
+  void (*buffer_add_utf32)(void*, const uint32_t*, int, unsigned, int);
+  void (*buffer_guess_segment_properties)(void*);
+  void (*shape)(void*, void*, const void*, unsigned);
+  GlyphInfo* (*buffer_get_glyph_infos)(void*, unsigned*);
+  GlyphPosition* (*buffer_get_glyph_positions)(void*, unsigned*);
+  void* (*ft_font_create_referenced)(FT_Face);
+  void (*ft_font_changed)(void*);
+  bool ok = false;
+};
+static const Api& api() {
+  static Api a = [] {
+    Api x{};
+    void* h = dlopen("libharfbuzz.so.0", RTLD_NOW | RTLD_LOCAL);
+    if (!h) { std::fprintf(stderr, "[font] HarfBuzz not available: simple shaping only\n"); return x; }
+#define HB_SYM(f) x.f = reinterpret_cast<decltype(x.f)>(dlsym(h, "hb_" #f))
+    HB_SYM(buffer_create); HB_SYM(buffer_destroy); HB_SYM(buffer_add_utf32);
+    HB_SYM(buffer_guess_segment_properties); HB_SYM(shape); HB_SYM(buffer_get_glyph_infos);
+    HB_SYM(buffer_get_glyph_positions); HB_SYM(ft_font_create_referenced); HB_SYM(ft_font_changed);
+#undef HB_SYM
+    x.ok = x.buffer_create && x.buffer_destroy && x.buffer_add_utf32 && x.buffer_guess_segment_properties &&
+           x.shape && x.buffer_get_glyph_infos && x.buffer_get_glyph_positions && x.ft_font_create_referenced &&
+           x.ft_font_changed;
+    return x;
+  }();
+  return a;
+}
+} // namespace hb
+
+bool FontManager::shape(int face, const std::u32string& text, float px, std::vector<ShapedGlyph>& out) {
+  const auto& a = hb::api();
+  if (!a.ok || face < 0 || text.empty()) return false;
+  std::lock_guard lock(mutex_);
+  Face& f = faces_[face];
+  setSize(f.ft, px);
+  if (!f.hbFont) f.hbFont = a.ft_font_create_referenced(f.ft);
+  else a.ft_font_changed(f.hbFont); // picks up the size just set
+  if (!f.hbFont) return false;
+  void* buf = a.buffer_create();
+  a.buffer_add_utf32(buf, reinterpret_cast<const uint32_t*>(text.data()), int(text.size()), 0, int(text.size()));
+  a.buffer_guess_segment_properties(buf);
+  a.shape(f.hbFont, buf, nullptr, 0);
+  unsigned n = 0, m = 0;
+  hb::GlyphInfo* info = a.buffer_get_glyph_infos(buf, &n);
+  hb::GlyphPosition* pos = a.buffer_get_glyph_positions(buf, &m);
+  out.clear();
+  const float emboldenExtra = f.syntheticBold ? px / 24.0f : 0; // FT_GlyphSlot_Embolden widens glyphs
+  for (unsigned i = 0; i < n && i < m; ++i)
+    out.push_back({info[i].codepoint, pos[i].x_advance / 64.0f + (pos[i].x_advance ? emboldenExtra : 0),
+                   pos[i].x_offset / 64.0f, pos[i].y_offset / 64.0f, info[i].cluster});
+  a.buffer_destroy(buf);
+  return true;
+}
 
 static const char* kSystemFontDir = "/usr/share/fonts/";
 

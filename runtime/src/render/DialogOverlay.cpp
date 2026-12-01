@@ -108,7 +108,7 @@ void DialogOverlay::paint(GLPainter& painter, int fbW, int fbH, float scale) {
     for (const auto& line : t.lines)
       for (const auto& g : line.glyphs) {
         auto cc = colorComponentsFromColor(frags[g.fragment].textAttributes.foregroundColor);
-        q.push_back({g.face, g.glyph, g.pixelSize, (x + g.x) * scale, (y + line.baseline) * scale,
+        q.push_back({g.face, g.glyph, g.pixelSize, (x + g.x + g.dx) * scale, (y + line.baseline - g.dy) * scale,
                      {cc.red, cc.green, cc.blue, cc.alpha}});
       }
     painter.drawGlyphs(mat4Identity(), q, 1);

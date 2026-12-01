@@ -91,6 +91,7 @@ export default function App() {
           onSubmitEditing={e => console.log('search submitted:', e.nativeEvent.text)}
           maxLength={40}
         />
+        <Text style={styles.scripts}>नमस्ते संसार · क्षत्रिय श्री · مرحبا بالعالم · สวัสดีชาวโลก</Text>
       </View>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
         {ROWS.filter(row => row.title.toLowerCase().includes(query.trim().toLowerCase())).map((row, i) =>
@@ -114,6 +115,7 @@ const styles = StyleSheet.create({
   search: {width: 640, fontSize: 30, color: '#ffffff', backgroundColor: '#18222e', borderRadius: 12,
            paddingHorizontal: 20, paddingVertical: 12, borderWidth: 3, borderColor: 'transparent'},
   searchFocused: {borderColor: '#61dafb'},
+  scripts: {position: 'absolute', left: 780, top: 10, color: '#e8eef5', fontSize: 34},
   scrollContent: {paddingBottom: 120},
   row: {marginBottom: 36},
   rowTitle: {color: '#e8eef5', fontSize: 34, fontWeight: '600', marginLeft: 96, marginBottom: 16},

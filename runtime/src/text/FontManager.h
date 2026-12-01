@@ -27,6 +27,12 @@ struct GlyphInfo {
   float advance = 0;     // pixels at the requested size
 };
 
+struct ShapedGlyph {
+  uint32_t glyph;
+  float xAdvance, xOffset, yOffset; // pixels
+  uint32_t cluster;                 // index of the first code point of its cluster
+};
+
 struct FontMetrics { float ascender, descender, lineHeight; }; // pixels, descender positive
 
 struct GlyphBitmap {
@@ -46,6 +52,9 @@ class FontManager {
   float kerning(int face, uint32_t left, uint32_t right, float pixelSize);
   FontMetrics metrics(int face, float pixelSize);
   bool rasterize(int face, uint32_t glyph, float pixelSize, GlyphBitmap& out);
+  // Complex-script shaping with the TV's HarfBuzz (dlopen'd: older releases may lack it).
+  // Returns false when HarfBuzz is unavailable; callers then lay out one glyph per code point.
+  bool shape(int face, const std::u32string& text, float pixelSize, std::vector<ShapedGlyph>& out);
 
  private:
   FontManager();
@@ -56,7 +65,7 @@ class FontManager {
   std::recursive_mutex mutex_;
   FT_Library ft_ = nullptr;
   std::string appDir_;
-  struct Face { FT_Face ft; bool syntheticBold; bool syntheticOblique; };
+  struct Face { FT_Face ft; bool syntheticBold; bool syntheticOblique; void* hbFont = nullptr; };
   std::vector<Face> faces_;
   void loadGlyph(const Face& f, uint32_t glyph, int flags);
   std::unordered_map<std::string, int> byPath_;
