@@ -30,6 +30,13 @@ function Tile({tile, preferred, onSelect}) {
 export default function App() {
   const [selected, setSelected] = useState(null);
   const [backs, setBacks] = useState(0);
+  const [movies, setMovies] = useState('loading…');
+  useEffect(() => {
+    fetch('https://reactnative.dev/movies.json')
+      .then(r => r.json())
+      .then(j => setMovies(j.movies.map(m => `${m.title} (${m.releaseYear})`).join(' · ')))
+      .catch(e => setMovies('fetch failed: ' + e.message));
+  }, []);
   useEffect(() => {
     console.log('Hello from React Native on webOS!');
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -53,6 +60,7 @@ export default function App() {
       <Text style={styles.footer}>
         Selected: <Text style={styles.accent}>{selected ?? '—'}</Text>   ·   BACK presses: {backs}
       </Text>
+      <Text style={styles.net} numberOfLines={1}>fetch(): {movies}</Text>
     </View>
   );
 }
@@ -69,4 +77,5 @@ const styles = StyleSheet.create({
   tileTitle: {color: '#ffffff', fontSize: 40, fontWeight: 'bold'},
   tileBody: {color: 'rgba(255,255,255,0.85)', fontSize: 22, marginTop: 6},
   footer: {color: '#cfd8e3', fontSize: 30, marginTop: 40},
+  net: {color: '#8ab4f8', fontSize: 24, marginTop: 16, maxWidth: 1600},
 });

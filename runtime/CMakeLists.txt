@@ -14,7 +14,7 @@ target_include_directories(rnwebos PRIVATE src)
 target_include_directories(rnwebos BEFORE PRIVATE ${CMAKE_SOURCE_DIR}/../third_party/webos-headers)
 target_include_directories(rnwebos PRIVATE ${CMAKE_SYSROOT}/usr/include/freetype2)
 target_compile_options(rnwebos PRIVATE -fexceptions -frtti -std=c++20 -DFOLLY_NO_CONFIG=1 -DHERMES_V1_ENABLED=1)
-target_link_libraries(rnwebos PRIVATE ${RN_LINK_LIBS} SDL2 GLESv2 -l:libatomic.a)
+target_link_libraries(rnwebos PRIVATE ${RN_LINK_LIBS} SDL2 GLESv2 dl -l:libatomic.a)
 # Upstream's portable WebSocket client (Boost.Beast); used for Metro / inspector connections.
 target_sources(rnwebos PRIVATE ${REACT_CXX_PLATFORM_DIR}/react/http/platform/cxx/WebSocketClient.cpp)
 set_source_files_properties(src/compat/glibc_compat.c PROPERTIES COMPILE_DEFINITIONS _GNU_SOURCE)
