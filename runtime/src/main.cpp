@@ -8,6 +8,7 @@
 #include "platform/DevKeyFifo.h"
 #include "platform/SDLWindow.h"
 #include "modules/DeviceEventManagerModule.h"
+#include "modules/PlatformConstantsModule.h"
 #include "render/GLMountingManager.h"
 #include "text/FontManager.h"
 
@@ -77,10 +78,30 @@ std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, 
   ReactInstanceConfig config{.appId = "org.reactnative.webos", .deviceName = "LG webOS TV"};
   config.enableDevMode = false;
   config.enableInspector = false;
+  // Development: load JS from Metro on the developer's PC ("host:port" in <app>/devserver or
+  // $RNW_DEV_SERVER). Falls back to the embedded index.hbc when Metro is unreachable.
+  std::string dev = std::getenv("RNW_DEV_SERVER") ? std::getenv("RNW_DEV_SERVER") : "";
+  if (dev.empty()) {
+    if (FILE* f = std::fopen((exeDir() + "/devserver").c_str(), "r")) {
+      char line[256] = {0};
+      if (std::fgets(line, sizeof line, f)) dev = line;
+      std::fclose(f);
+      while (!dev.empty() && (dev.back() == '\n' || dev.back() == '\r' || dev.back() == ' ')) dev.pop_back();
+    }
+  }
+  if (!dev.empty()) {
+    auto colon = dev.rfind(':');
+    config.enableDevMode = true;
+    config.devServerHost = dev.substr(0, colon);
+    if (colon != std::string::npos) config.devServerPort = uint32_t(std::atoi(dev.c_str() + colon + 1));
+    std::printf("[host] dev mode: Metro at %s:%u\n", config.devServerHost.c_str(), config.devServerPort);
+  }
   TurboModuleProviders modules{
       [onDefaultBack](const std::string& name, const std::shared_ptr<CallInvoker>& jsInvoker) -> std::shared_ptr<TurboModule> {
         if (name == rnwebos::DeviceEventManagerModule::kModuleName)
           return std::make_shared<rnwebos::DeviceEventManagerModule>(jsInvoker, onDefaultBack);
+        if (name == rnwebos::WebOSPlatformConstantsModule::kModuleName)
+          return std::make_shared<rnwebos::WebOSPlatformConstantsModule>(jsInvoker);
         return nullptr;
       }};
   return std::make_unique<ReactHost>(config, std::move(mounting), std::move(runLoop),
@@ -130,7 +151,8 @@ int main(int argc, char** argv) {
     quit.type = SDL_QUIT;
     SDL_PushEvent(&quit);
   });
-  if (!host->loadScript(opt.bundle, opt.bundle)) {
+  // sourcePath "index" = the Metro entry (index.bundle) in dev mode; ignored for embedded bundles.
+  if (!host->loadScript(opt.bundle, "index")) {
     std::fprintf(stderr, "[host] failed to load %s\n", opt.bundle.c_str());
     return 1;
   }

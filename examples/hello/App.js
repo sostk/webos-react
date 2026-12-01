@@ -1,5 +1,5 @@
 import React, {useEffect, useState, memo} from 'react';
-import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, StyleSheet} from 'react-native';
+import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, Platform, StyleSheet} from 'react-native';
 
 const PALETTE = ['#e63946', '#f4a261', '#2a9d8f', '#457b9d', '#8338ec', '#d4a20b', '#06d6a0', '#ef476f'];
 const ROWS = ['Continue watching', 'Trending now', 'New releases', 'Documentaries', 'Kids & family', 'Live sports', 'Music', 'Award winners']
@@ -40,8 +40,10 @@ export default function App() {
   return (
     <View style={styles.root}>
       <View style={styles.header}>
-        <Text style={styles.brand}>RN<Text style={styles.brandAccent}>webOS</Text></Text>
-        <Text style={styles.status}>{selected ? `Selected: ${selected}` : 'Arrows to browse · OK to select · BACK to exit'}</Text>
+        <Text style={styles.brand}>React Native <Text style={styles.brandAccent}>webOS · live edit</Text></Text>
+        <Text style={styles.status}>
+          {selected ? `Selected: ${selected}` : `isTV=${Platform.isTV} · webOS ${Platform.constants.Release} · RN ${Platform.constants.reactNativeVersion.minor}`}
+        </Text>
       </View>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
         {ROWS.map((row, i) => <Row key={row.title} row={row} rowIndex={i} onSelect={setSelected} />)}

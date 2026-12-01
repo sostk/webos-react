@@ -6,7 +6,7 @@ if(NOT RNW_TARGET)
 endif()
 include(cmake/ReactNative.cmake)
 
-file(GLOB RNW_SOURCES CONFIGURE_DEPENDS src/*.cpp src/render/*.cpp src/platform/*.cpp src/compat/*.c)
+file(GLOB RNW_SOURCES CONFIGURE_DEPENDS src/*.cpp src/render/*.cpp src/platform/*.cpp src/modules/*.cpp src/compat/*.c)
 add_executable(rnwebos ${RNW_SOURCES})
 target_include_directories(rnwebos PRIVATE src)
 # TV-ABI headers (SDL 2.0.4, GLES2) ahead of the sysroot's newer copies; link the TV's own libraries,
