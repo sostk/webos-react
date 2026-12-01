@@ -49,14 +49,16 @@ class FontManager {
 
  private:
   FontManager();
-  int openFace(const std::string& path); // -1 if missing
+  int openFace(const std::string& path, bool bold = false, bool oblique = false); // -1 if missing
   void setSize(FT_Face f, float px);
   std::vector<int> fallbacks();
 
   std::recursive_mutex mutex_;
   FT_Library ft_ = nullptr;
   std::string appDir_;
-  std::vector<FT_Face> faces_;
+  struct Face { FT_Face ft; bool syntheticBold; bool syntheticOblique; };
+  std::vector<Face> faces_;
+  void loadGlyph(const Face& f, uint32_t glyph, int flags);
   std::unordered_map<std::string, int> byPath_;
   std::unordered_map<std::string, int> byRequest_;
   std::vector<int> fallbackFaces_;

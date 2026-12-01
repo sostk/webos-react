@@ -1,6 +1,7 @@
 #include "FontManager.h"
 #include <ft2build.h>
 #include FT_FREETYPE_H
+#include FT_SYNTHESIS_H
 #include <sys/stat.h>
 #include <algorithm>
 #include <cmath>
@@ -29,15 +30,25 @@ void FontManager::setAppDir(const std::string& dir) {
   appDir_ = dir;
 }
 
-int FontManager::openFace(const std::string& path) {
-  if (auto it = byPath_.find(path); it != byPath_.end()) return it->second;
+int FontManager::openFace(const std::string& path, bool bold, bool oblique) {
+  std::string key = path + (bold ? "#b" : "") + (oblique ? "#i" : "");
+  if (auto it = byPath_.find(key); it != byPath_.end()) return it->second;
   if (!ft_ || !exists(path)) return -1;
   FT_Face f = nullptr;
-  if (FT_New_Face(ft_, path.c_str(), 0, &f) != 0) return -1;
-  faces_.push_back(f);
+  if (auto base = byPath_.find(path); base != byPath_.end()) f = faces_[base->second].ft; // share the FT_Face
+  else if (FT_New_Face(ft_, path.c_str(), 0, &f) != 0) return -1;
+  faces_.push_back({f, bold, oblique});
   int id = int(faces_.size()) - 1;
-  byPath_[path] = id;
+  byPath_[key] = id;
+  if (!bold && !oblique) byPath_[path] = id;
   return id;
+}
+
+// Loads a glyph into the face's slot, applying synthetic bold/oblique when the TV has no real face.
+void FontManager::loadGlyph(const Face& f, uint32_t glyph, int flags) {
+  if (FT_Load_Glyph(f.ft, glyph, flags) != 0) return;
+  if (f.syntheticOblique) FT_GlyphSlot_Oblique(f.ft->glyph);
+  if (f.syntheticBold) FT_GlyphSlot_Embolden(f.ft->glyph);
 }
 
 static const char* lgWeightName(int w) {
@@ -62,16 +73,31 @@ int FontManager::resolve(const FontRequest& req) {
     candidates.push_back(base + ".ttf");
     candidates.push_back(base + ".otf");
   }
-  std::string lg = std::string(kSystemFontDir) + "LG_Smart_UI-" + lgWeightName(req.weight);
-  if (req.italic) candidates.push_back(lg + "Oblique.ttf");
-  candidates.push_back(lg + ".ttf");
-  candidates.push_back(std::string(kSystemFontDir) + "LG_Smart_UI-Regular.ttf");
-  candidates.push_back(std::string(kSystemFontDir) + "DroidSans.ttf");
-  candidates.push_back(std::string(kSystemFontDir) + "DroidSansFallback.ttf");
+  // System fonts. Real weights/italics first; when a firmware lacks them (older releases ship fewer
+  // LG Smart UI files), the regular face is emboldened/slanted by FreeType instead.
+  const bool wantBold = req.weight >= 600, wantItalic = req.italic;
+  struct Cand { std::string path; bool bold, oblique; };
+  std::vector<Cand> sys;
+  std::string dir = kSystemFontDir;
+  std::string lg = dir + "LG_Smart_UI-" + lgWeightName(req.weight);
+  if (wantItalic) sys.push_back({lg + "Oblique.ttf", false, false});
+  sys.push_back({lg + ".ttf", false, wantItalic});
+  if (wantBold) {
+    for (const char* w : {"Bold", "SemiBold"}) {
+      if (wantItalic) sys.push_back({dir + "LG_Smart_UI-" + w + "Oblique.ttf", false, false});
+      sys.push_back({dir + "LG_Smart_UI-" + w + ".ttf", false, wantItalic});
+    }
+    sys.push_back({dir + "DroidSans-Bold.ttf", false, wantItalic});
+  }
+  for (const char* n : {"LG_Smart_UI-Regular.ttf", "LG_Display-Regular.ttf", "DroidSans.ttf", "DroidSansFallback.ttf"})
+    sys.push_back({dir + n, wantBold, wantItalic});
 
   int face = -1;
   for (auto& c : candidates)
     if ((face = openFace(c)) >= 0) break;
+  if (face < 0)
+    for (auto& c : sys)
+      if ((face = openFace(c.path, c.bold, c.oblique)) >= 0) break;
   if (face < 0) std::fprintf(stderr, "[font] no font found for '%s'\n", req.family.c_str());
   byRequest_[key] = face;
   return face;
@@ -102,11 +128,11 @@ GlyphInfo FontManager::glyph(int primary, uint32_t cp, float px) {
   GlyphInfo info;
   auto tryFace = [&](int f) {
     if (f < 0) return false;
-    FT_UInt gi = FT_Get_Char_Index(faces_[f], cp);
+    FT_UInt gi = FT_Get_Char_Index(faces_[f].ft, cp);
     if (!gi) return false;
-    setSize(faces_[f], px);
-    if (FT_Load_Glyph(faces_[f], gi, FT_LOAD_DEFAULT) != 0) return false;
-    info = {f, gi, faces_[f]->glyph->advance.x / 64.0f};
+    setSize(faces_[f].ft, px);
+    loadGlyph(faces_[f], gi, FT_LOAD_DEFAULT);
+    info = {f, gi, faces_[f].ft->glyph->advance.x / 64.0f};
     return true;
   };
   if (!tryFace(primary)) {
@@ -115,9 +141,9 @@ GlyphInfo FontManager::glyph(int primary, uint32_t cp, float px) {
       if (f != primary && (found = tryFace(f))) break;
     if (!found && !tryFace(primary)) { // tofu: primary's .notdef
       if (primary >= 0) {
-        setSize(faces_[primary], px);
-        FT_Load_Glyph(faces_[primary], 0, FT_LOAD_DEFAULT);
-        info = {primary, 0, faces_[primary]->glyph->advance.x / 64.0f};
+        setSize(faces_[primary].ft, px);
+        loadGlyph(faces_[primary], 0, FT_LOAD_DEFAULT);
+        info = {primary, 0, faces_[primary].ft->glyph->advance.x / 64.0f};
       }
     }
   }
@@ -127,17 +153,17 @@ GlyphInfo FontManager::glyph(int primary, uint32_t cp, float px) {
 
 float FontManager::kerning(int face, uint32_t l, uint32_t r, float px) {
   std::lock_guard lock(mutex_);
-  if (face < 0 || !FT_HAS_KERNING(faces_[face])) return 0;
-  setSize(faces_[face], px);
+  if (face < 0 || !FT_HAS_KERNING(faces_[face].ft)) return 0;
+  setSize(faces_[face].ft, px);
   FT_Vector k;
-  if (FT_Get_Kerning(faces_[face], l, r, FT_KERNING_DEFAULT, &k) != 0) return 0;
+  if (FT_Get_Kerning(faces_[face].ft, l, r, FT_KERNING_DEFAULT, &k) != 0) return 0;
   return k.x / 64.0f;
 }
 
 FontMetrics FontManager::metrics(int face, float px) {
   std::lock_guard lock(mutex_);
   if (face < 0) return {px * 0.8f, px * 0.2f, px * 1.2f};
-  FT_Face f = faces_[face];
+  FT_Face f = faces_[face].ft;
   setSize(f, px);
   float asc = f->size->metrics.ascender / 64.0f;
   float desc = -f->size->metrics.descender / 64.0f;
@@ -148,9 +174,11 @@ FontMetrics FontManager::metrics(int face, float px) {
 bool FontManager::rasterize(int face, uint32_t glyph, float px, GlyphBitmap& out) {
   std::lock_guard lock(mutex_);
   if (face < 0) return false;
-  FT_Face f = faces_[face];
+  FT_Face f = faces_[face].ft;
   setSize(f, px);
   if (FT_Load_Glyph(f, glyph, FT_LOAD_DEFAULT | FT_LOAD_TARGET_LIGHT) != 0) return false;
+  if (faces_[face].syntheticOblique) FT_GlyphSlot_Oblique(f->glyph);
+  if (faces_[face].syntheticBold) FT_GlyphSlot_Embolden(f->glyph);
   if (FT_Render_Glyph(f->glyph, FT_RENDER_MODE_NORMAL) != 0) return false;
   const FT_Bitmap& bm = f->glyph->bitmap;
   out.width = int(bm.width);
