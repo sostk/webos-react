@@ -84,6 +84,14 @@ npx react-native run-webos     # bundle + package + install + launch on .webos-d
   `sh 'cmd'`, `shot file [DISPLAY|VIDEO|GRAPHIC]` (the screenshot service has no video plane).
 - Remote keys in dev builds: `echo ok > /tmp/rnwebos-dev/keys` (also `up/down/left/right/back`,
   `text …`, `backspace`, `pointer x y`, `click`, `wheel n`).
+- Developer Mode on Beanjar (LG's real flow; the container's own `ares-*` are Beanjar's native
+  clones, not LG's): LG's CLI is in `~/beanjar-lab/home/webos-tools` (npm `@webos-tools/cli`,
+  run with the container's node: `. ~/ares-env.sh`). Device `webos6vm` (127.0.1.7:9922, prisoner)
+  is set up; the key's passphrase is `luna://com.palm.service.devmode/getPassphrase` in the VM
+  (what the Developer Mode app shows). The interactive passphrase prompt of `--getkey` needs a
+  tty; `ares-setup-device -m NAME -i privatekey=NAME_webos -i passphrase=XXXXXX` sets it. The
+  host can't reach the VMs (pasta network), so run the CLI inside the container:
+  `~/beanjar-lab/home/arestest` (cli + webos/ + the ipk, `.webos-device` = `ares:webos6vm`).
 - Runtime log: `/tmp/rnwebos.log` (`npx react-native log-webos`). stdout and stderr both append to it (with stdout opened "w" they overwrote each other's lines).
 - `vtgrab` (dev app `org.reactnative.webos.vtgrab`; build and install steps in
   `tools/vtgrab/README.md`, reinstall if it is missing) grabs a decoded video frame:
@@ -139,7 +147,7 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 | `<Video>`: `loadTimeout` → onError, `onSeek` (seekDone), audio tracks (`onLoad.audioTracks`, `selectedAudioTrack`) | ✅ on the TV. Track switching: progressive media only (HLS/DASH skipped with a warning, see §8) |
 | `<Video>` reopen after close | ✅ on the TV: BACK, open again, plays in the pooled window (Beanjar can't test it, limit 2) |
 | HTTPS video on webOS 1 (NDL is http-only there) | ✅ loopback bridge `platform/HttpsBridge` |
-| Developer Mode (ares) transport, non-rooted TV | written, **never verified** |
+| Developer Mode (ares) transport | ✅ install/launch/close/log/dev with LG's `@webos-tools/cli` 3.2.6 against Beanjar webOS 6's Developer Mode (prisoner@9922, key server 9991, encrypted key + passphrase); a real non-rooted TV still untested |
 
 ### How video works (short)
 - `Video.js` → `WebOSVideoSurface` host view. The runtime creates an SDL exported window per
@@ -239,8 +247,12 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
      walk dominates (the `[perf]` line shows it).
    - Glyph atlas: one 1024² alpha texture, reset when full; 9% used by the home screen.
    - Try the same on a 1–1.5 GB TV and webOS 3–4 (the VMs aren't representative for timing).
-5. **Developer Mode (ares) path:** verify `.webos-device` = `ares:<device>` install/launch/log on
-   a non-rooted TV (or a Beanjar VM through ares). Most users will develop this way.
+5. **Developer Mode (ares) path:** done on a Beanjar webOS 6 VM with LG's official CLI (setup
+   in §5). Found and fixed: `ares-shell`/`ares-pull`/`ares-log` are refused for the `tv` profile
+   in @webos-tools/cli 3.x (`log-webos` now uses `ares-novacom --run`); `ares-setup-device -F` is
+   JSON with `deviceinfo.ip` (`dev-webos` couldn't find the TV's address). Still to do: a real
+   non-rooted TV, and Metro end to end through Developer Mode (`dev-webos` launched with
+   devServer on the VM, but the VM can't reach this PC's Metro).
 6. **Beanjar issues to report to its maintainer:** limits 1–2 in §5 above, with the logs. One is
    saved at `~/beanjar-lab/home/rnresults/lk-media-helper.log`.
 7. Later:

@@ -119,14 +119,25 @@ function createProject(options = {}) {
     return d;
   }
   const ares = (tool, args, opts) => sh(tool, ['-d', aresDevice(), ...args], opts);
+  // The TV's address from LG's device list: `ares-setup-device -F` prints JSON
+  // ([{name, deviceinfo: {ip, port, user}, ...}] in @webos-tools/cli 3.x); older or other ares
+  // tools print a table with user@ip:port.
   function aresHost() {
-    const list = sh('ares-setup-device', ['-F'], {capture: true, allowFail: true});
+    const out = sh('ares-setup-device', ['-F'], {capture: true, allowFail: true});
+    try {
+      const dev = JSON.parse(out.slice(out.indexOf('['))).find(d => d.name === aresDevice());
+      const ip = dev && (dev.deviceinfo?.ip || dev.host);
+      if (ip) return ip;
+    } catch {}
+    const list = out + sh('ares-setup-device', ['-l'], {capture: true, allowFail: true});
     const name = aresDevice().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const m = new RegExp(`"name":\\s*"${name}"[\\s\\S]*?"host":\\s*"([^"]+)"`).exec(list) ||
-      new RegExp(`${name}[^\\n]*?@([0-9.]+)`).exec(list);
+    const m = new RegExp(`^${name}\\s[^\\n]*?@([0-9.]+)`, 'm').exec(list);
     if (!m) die(`could not find the address of ares device ${aresDevice()} (pass --host-ip)`);
     return m[1];
   }
+  // A command on a Developer Mode TV, as its `prisoner` user: LG's CLI allows ares-shell only for
+  // other profiles (ose, apollo); ares-novacom --run works on TVs.
+  const aresRun = (command, opts) => ares('ares-novacom', ['--run', command], opts);
   function sshArgs() {
     const a = ['-o', 'LogLevel=ERROR', '-o', 'ConnectTimeout=8'];
     if (process.env.RNW_SSH_KEY) a.push('-i', process.env.RNW_SSH_KEY);
@@ -191,7 +202,7 @@ function createProject(options = {}) {
   function log() {
     const main = appInfo().main || 'rnwebos';
     process.stdout.write(aresDevice()
-      ? ares('ares-shell', ['-r', `cat /tmp/${main}.log`], {capture: true, allowFail: true})
+      ? aresRun(`cat /tmp/${main}.log`, {capture: true, allowFail: true})
       : tvShell(`cat /tmp/${main}.log`, {capture: true, allowFail: true}));
   }
 

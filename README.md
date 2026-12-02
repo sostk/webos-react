@@ -50,9 +50,10 @@ webOS projects (Native Jelly/PlxNative, Moonlight, Kodi, Flutter).
 | TextInput: native component + the TV's on-screen keyboard; single-line and `multiline` (wraps, grows or `numberOfLines`), `submitBehavior` | ✅ |
 | Alert: native modal dialog driven by the remote; `Alert.prompt` (plain/secure text field, TV keyboard) | ✅ |
 | CLI: `run-webos` / `dev-webos` / `log-webos` / ..., `--release`, `init` + template | ✅ |
-| Developer Mode (ares) transport | written, not yet verified on a non-rooted TV |
+| Developer Mode (LG's ares CLI): install, launch, close, log, dev | ✅ with LG's `@webos-tools/cli` 3.2.6 on a Beanjar webOS 6 VM (real Developer Mode SSH + key server); not yet on a non-rooted TV |
 | `<Video>`: LG NDL media player (webOS 1-26), MP4 and HLS, `resizeMode`, `volume`/`muted`, `rate`, seek + `onSeek`, repeat, reopen, audio tracks (`audioTracks`, `selectedAudioTrack`), `onBuffer`, `loadTimeout`; HTTPS on webOS 1 via a loopback bridge | ✅ picture verified on a webOS 6.5 TV; playback on Beanjar webOS 1-26 (see docs/MATRIX.md) |
-| Partial redraw, subtitles | ⏳ next |
+| Partial redraw | ✅ |
+| Subtitles | ⏳ next |
 
 Verified on a real LG TV (webOS 6.5.3, Mali-G51) and on Beanjar VMs (see `docs/MATRIX.md`).
 
@@ -104,7 +105,7 @@ npm install                      # workspaces: packages + apps
 An app keeps its webOS metadata in `webos/` (`appinfo.json` with `"type": "native"`, icons), next to
 where `android/`/`ios/` would be, and uses `withWebOS()` in `metro.config.js`. Point it at a TV with
 `.webos-device`: an IP for a rooted TV (root SSH; key via `$RNW_SSH_KEY`), or `ares:<device>` for a
-Developer Mode TV set up with LG's `ares-setup-device`.
+Developer Mode TV set up with LG's `ares-setup-device` (see below).
 
 ```sh
 cd apps/hello
@@ -113,6 +114,23 @@ npx react-native run-webos              # bundle -> Hermes bytecode -> .ipk -> i
 npx react-native log-webos              # runtime + console.* output
 npx react-native run-webos --release    # production JS + release runtime
 ```
+
+### A TV in Developer Mode (no root)
+
+Install LG's CLI (`npm install -g @webos-tools/cli`), turn on the Developer Mode app on the TV
+(Dev Mode Status and Key Server on), then:
+
+```sh
+ares-setup-device -a mytv -i "host=<TV-IP>" -i "port=9922" -i "username=prisoner"
+ares-novacom --device mytv --getkey     # asks for the passphrase the Developer Mode app shows
+ares-device -i -d mytv                  # check: prints the TV's model and firmware
+echo ares:mytv > .webos-device          # or --ares mytv on each command
+npx react-native run-webos
+```
+
+`log-webos` reads the log with `ares-novacom --run` (LG's CLI allows `ares-shell` only for non-TV
+profiles). The Developer Mode session expires after a while (50 hours at most); extend it in the
+Developer Mode app.
 
 ### Live development (Metro + Fast Refresh)
 
