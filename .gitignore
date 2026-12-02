@@ -8,3 +8,5 @@ node_modules/
 build-*.log
 examples/*/build/
 /out/
+/third_party/tv-native-apis/
+/third_party/webos-userland/

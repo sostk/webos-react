@@ -105,4 +105,15 @@ if [ ! -f "$OUT/nlohmann_json/.done" ]; then
   x nlohmann_json; tar -xzf "$DL/nlj.tgz" -C "$OUT/nlohmann_json" --strip-components=1 "json-$NLJ/include" "json-$NLJ/src" 2>/dev/null || tar -xzf "$DL/nlj.tgz" -C "$OUT/nlohmann_json" --strip-components=1 "json-$NLJ/include"
   cp "$FANTOM3P/nlohmann_json/CMakeLists.txt" "$OUT/nlohmann_json/"; touch "$OUT/nlohmann_json/.done"
 fi
+# Declarations of LG's proprietary TV libraries (public domain), for the media / capture work:
+# tv-native-apis (as used by hyperion-webos: AcbAPI, StarfishMediaAPIs, DILE, vtcapture, NDL
+# directmedia) and webos-userland (AcbAPI, StarfishMediaAPIs, DILE, player-factory).
+pin() { # name url commit
+  [ -d "$TP/$1/.git" ] || git clone -q "$2" "$TP/$1"
+  git -C "$TP/$1" fetch -q --depth 1 origin "$3" 2>/dev/null || true
+  git -C "$TP/$1" checkout -q "$3"
+}
+pin tv-native-apis https://github.com/webosbrew/tv-native-apis.git 052b449aceabe3aa0eb5e90d02f3b11b4608a000
+pin webos-userland https://github.com/webosbrew/webos-userland.git 00a5f8721e15d5c10030b99b2f3e73e0c527bcce
+
 echo "deps ready: RN $RN_TAG, Hermes $HERMES_TAG, boost $BOOST folly $FOLLY fmt $FMT glog $GLOG"
