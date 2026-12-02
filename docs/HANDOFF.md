@@ -203,13 +203,30 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
      home screen idle now redraws <1% of the screen a frame (the LIVE dot), ~20% while moving
      focus. Checked: screenshots with and without match except the pulsing badge; video hole OK.
      Debug (dev builds; env var or a file of that name in `/tmp/rnwebos-dev/`):
-     `RNW_FULL_REDRAW`, `RNW_SHOW_DAMAGE` (red outlines).
+     `RNW_FULL_REDRAW`, `RNW_SHOW_DAMAGE` (red outlines), `RNW_PRESERVED_WINDOW`.
    - Frame-rate counter at the top right in dev builds: frames put on screen in the last second
      and their CPU ms (the frame that only updates it isn't counted). `RNW_HIDE_FPS` hides it.
-   Still open:
-   - Partial redraw still walks the whole tree and records every call on the CPU (~5 ms on
-     the home screen); a view-level dirty check could skip unchanged subtrees.
-   - Measure the GPU time with partial redraw (glFinish timing, removed again).
+   Measured on the C1 (home screen, per frame, glFinish timing since removed):
+
+   | | full redraw | retained texture (default) | preserved window |
+   |---|---|---|---|
+   | GPU | 8.9 ms | 2.4–2.7 ms | 3.9–4.4 ms |
+   | CPU walk + record | 1.8 ms | 2.0 ms | 1.9 ms |
+   | CPU compare | – | 0.2 ms | 0.2 ms |
+   | CPU replay (+ copy) | 2.1 ms | 1.1 ms (0.7 of it the copy) | 0.3 ms |
+
+   - The retained path's floor is the full-screen copy: ~0.7 ms CPU (the driver submits the
+     texture's pass when the window is bound) and most of the ~2.4 ms GPU.
+   - `EGL_BUFFER_PRESERVED` works on the C1 (config has the preserved bit) and drops the copy
+     and the 8 MB, but Mali reloads the whole previous frame into its tiles, so the GPU time goes
+     up; it also made the retained path slower while set (2.4 → 3.4 ms), so it is only set when
+     that path is chosen. Dev flag `RNW_PRESERVED_WINDOW` to try it on other GPUs (Mali-400 on
+     webOS 3–4, where a texture copy may cost relatively more).
+   - The walk (234 views, 367 glyphs, 86 draw calls after culling): ~0.75 ms of per-view setup
+     (border metrics, transform, props), ~0.45 ms building glyph quads, the rest recording.
+     Skipping unchanged subtrees would save at most ~1.5 ms a frame, and only while something
+     animates (idle screens don't render). Not worth its complexity now; revisit if a real app's
+     walk dominates (the `[perf]` line shows it).
    - Glyph atlas: one 1024² alpha texture, reset when full; 9% used by the home screen.
    - Some JPEGs fail in stb_image v2.34 (latest) with "bad huffman code", e.g.
      `https://picsum.photos/seed/4-3/480/270` (the Kids 4 card stays its placeholder colour).

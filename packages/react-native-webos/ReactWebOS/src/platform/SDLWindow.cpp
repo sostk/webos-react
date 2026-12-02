@@ -83,8 +83,19 @@ void SDLWindow::initEgl() {
     else if (has("EGL_EXT_swap_buffers_with_damage"))
       egl_.swapWithDamage = reinterpret_cast<decltype(egl_.swapWithDamage)>(getProc("eglSwapBuffersWithDamageEXT"));
   }
+  egl_.surfaceAttrib = reinterpret_cast<decltype(egl_.surfaceAttrib)>(sym("eglSurfaceAttrib"));
   std::printf("[egl] buffer age %s, swap with damage %s\n[egl] %s\n", egl_.bufferAge ? "yes" : "no",
               egl_.swapWithDamage ? "yes" : "no", e.c_str());
+}
+
+bool SDLWindow::preserveContent(bool on) {
+  if (!egl_.surfaceAttrib) return false;
+  int sb = 0;
+  egl_.surfaceAttrib(egl_.display, egl_.surface, EGL_SWAP_BEHAVIOR, on ? EGL_BUFFER_PRESERVED : EGL_BUFFER_DESTROYED);
+  egl_.querySurface(egl_.display, egl_.surface, EGL_SWAP_BEHAVIOR, &sb);
+  bool ok = sb == (on ? EGL_BUFFER_PRESERVED : EGL_BUFFER_DESTROYED);
+  std::printf("[egl] preserved swaps %s: %s\n", on ? "on" : "off", ok ? "ok" : "refused");
+  return ok;
 }
 
 int SDLWindow::bufferAge() {

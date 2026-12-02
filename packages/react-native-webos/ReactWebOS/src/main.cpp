@@ -362,11 +362,14 @@ int main(int argc, char** argv) {
     rnwebos::DevKeyFifo devKeys;
     devKeys.open("/tmp/" + std::string(std::strrchr(argv[0], '/') ? std::strrchr(argv[0], '/') + 1 : argv[0]) + "-dev/keys");
 #ifdef RNW_DEV_TOOLS
-    { // partial-redraw debugging: RNW_FULL_REDRAW / RNW_SHOW_DAMAGE, or files of those names next to the key FIFO
+    { // partial-redraw debugging: RNW_FULL_REDRAW / RNW_SHOW_DAMAGE / RNW_PRESERVED_WINDOW, or files of those names next to the key FIFO
       std::string devDir = "/tmp/" + std::string(std::strrchr(argv[0], '/') ? std::strrchr(argv[0], '/') + 1 : argv[0]) + "-dev/";
       auto flag = [&](const char* name) { return std::getenv(name) || access((devDir + name).c_str(), F_OK) == 0; };
       if (flag("RNW_FULL_REDRAW")) { gl->painter().setFullRedraw(true); std::printf("[gl] full redraws (RNW_FULL_REDRAW)\n"); }
       showFps = !flag("RNW_HIDE_FPS");
+      // Draw the damage straight into a preserved window instead of the retained texture. Less CPU
+      // and 8 MB less, but more GPU on the C1's Mali-G51 (the driver reloads the whole last frame).
+      if (flag("RNW_PRESERVED_WINDOW") && window.preserveContent(true)) gl->painter().setWindowPreserved(true);
       if (flag("RNW_SHOW_DAMAGE")) { gl->painter().setShowDamage(true); std::printf("[gl] damage outlined (RNW_SHOW_DAMAGE)\n"); }
     }
 #endif

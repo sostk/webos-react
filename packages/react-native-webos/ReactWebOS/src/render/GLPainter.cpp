@@ -490,10 +490,10 @@ static void addDamage(std::vector<Rect>& rs, const Rect& r) {
 }
 
 bool GLPainter::endFrame() {
-  const bool retained = ensureTarget();
+  const bool retained = !windowPreserved_ && ensureTarget();
   const Rect screen{0, 0, fbWidth_, fbHeight_};
   std::vector<Rect> damage;
-  bool full = needFull_ || forceFull_ || !retained ||
+  bool full = needFull_ || forceFull_ || !(retained || windowPreserved_) ||
               std::memcmp(&clear_, &prevClear_, sizeof clear_) != 0;
   if (!full) {
     // calls in one frame and not the other (as multisets of hashes)
@@ -561,7 +561,7 @@ bool GLPainter::endFrame() {
     glEnable(GL_BLEND);
     boxActive_ = false;
   }
-  if (showDamage_) { // red outlines (on the window only, so they don't stay)
+  if (showDamage_ && !windowPreserved_) { // red outlines (on the window only, so they don't stay)
     proj_ = {2.0f / fbWidth_, 0, 0, 0, 0, -2.0f / fbHeight_, 0, 0, 0, 0, -1.0f / 4096.0f, 0, -1, 1, 0, 1};
     for (const Rect& d : damage) {
       BoxStyle b;

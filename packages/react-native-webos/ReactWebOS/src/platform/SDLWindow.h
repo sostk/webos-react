@@ -42,6 +42,8 @@ class SDLWindow {
   void swap(const std::vector<std::array<int, 4>>& damage = {});
   // How many frames old the back buffer's content is (EGL_EXT_buffer_age): 0 = unknown, redraw all.
   int bufferAge();
+  // Keep the window's content across swaps (EGL_BUFFER_PRESERVED) or not; true if the driver took it.
+  bool preserveContent(bool on);
   int width() const { return width_; }
   int height() const { return height_; }
 
@@ -63,6 +65,7 @@ class SDLWindow {
     void* display = nullptr;
     void* surface = nullptr;
     bool bufferAge = false;
+    unsigned (*surfaceAttrib)(void*, void*, int, int) = nullptr;
     unsigned (*querySurface)(void*, void*, int, int*) = nullptr;
     unsigned (*swapWithDamage)(void*, void*, const int*, int) = nullptr;
   } egl_;

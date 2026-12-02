@@ -26,9 +26,9 @@ struct BoxStyle {
 // Partial redraw: the draw calls of a frame are recorded, each with the screen rect it can touch
 // (cut to its clip) and a hash of everything that decides its pixels. endFrame() compares them
 // with the previous frame's: the rects of calls added, removed or changed are the damage. Only the
-// calls touching the damage are replayed, scissored to it, into a retained framebuffer texture,
-// which is then copied to the window (the TV's EGL has neither buffer age nor swap-with-damage,
-// so the window's back buffer can't be updated in part). With no damage nothing is drawn or
+// calls touching the damage are replayed, scissored to it: into the window itself when its buffer
+// is preserved across swaps (EGL_BUFFER_PRESERVED; the TV's EGL has neither buffer age nor
+// swap-with-damage), else into a retained framebuffer texture that is then copied to the window. With no damage nothing is drawn or
 // presented. Draw order changes among otherwise identical calls are not seen (no such case yet).
 class GLPainter {
  public:
@@ -38,6 +38,9 @@ class GLPainter {
   bool endFrame();
   void setFullRedraw(bool on) { forceFull_ = on; } // debugging: always draw everything
   void setShowDamage(bool on) { showDamage_ = on; } // debugging: outline the damage in red
+  // The window keeps its content across swaps: draw the damage straight into it (no retained
+  // texture, no copy). Else a retained texture is used.
+  void setWindowPreserved(bool on) { windowPreserved_ = on; needFull_ = true; }
   float lastDamage() const { return lastDamage_; }  // fraction of the screen drawn by the last frame
   void drawBox(const Mat4& model, const BoxStyle& style);
   // Writes transparent pixels (no blending) so the TV's video plane shows through.
@@ -86,7 +89,7 @@ class GLPainter {
   int clip_[4]{0, 0, -1, -1};
   RGBA clear_{}, prevClear_{-1, -1, -1, -1};
   int fbWidth_{0};
-  bool forceFull_{false}, showDamage_{false}, needFull_{true};
+  bool forceFull_{false}, showDamage_{false}, needFull_{true}, windowPreserved_{false};
   float lastDamage_{0};
   GLuint fbo_{0}, fboTex_{0}, blitProgram_{0};
   int fboW_{0}, fboH_{0};
