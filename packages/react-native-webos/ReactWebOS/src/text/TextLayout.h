@@ -34,6 +34,8 @@ struct TextLayoutResult {
   float width = 0, height = 0;
 };
 
+struct LayoutStats { long calls = 0; double ms = 0; }; // all threads; approximate
+extern LayoutStats g_layoutStats;
 TextLayoutResult layoutParagraph(const facebook::react::AttributedString& text,
                                  const facebook::react::ParagraphAttributes& paragraph,
                                  float maxWidth, float scale);

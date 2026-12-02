@@ -35,6 +35,9 @@ class GLPainter {
   // Text: glyphs are rasterised on demand into an alpha atlas; drawGlyphs batches one paragraph.
   struct GlyphQuad { int face; uint32_t glyph; float pixelSize; float x, y; RGBA color; }; // x = pen, y = baseline (px)
   void drawGlyphs(const Mat4& model, const std::vector<GlyphQuad>& glyphs, float opacity);
+  // glyph atlas use: rows filled (0..1) and times it was full and reset
+  float atlasFill() const { return float(atlasY_ + atlasRowH_) / kAtlasSize; }
+  int atlasResets() const { return atlasResets_; }
 
   // Image: a box of `width x height` (with corner radii) showing `texture` placed at `dest`
   // (box-local rect: x, y, w, h; may exceed the box for cover/center, which crops).
@@ -53,6 +56,7 @@ class GLPainter {
   GLuint textProgram_{0}, atlas_{0};
   GLint tProj_{-1}, tModel_{-1}, tAtlas_{-1};
   int atlasX_{0}, atlasY_{0}, atlasRowH_{0};
+  int atlasResets_{0};
   static constexpr int kAtlasSize = 1024;
   std::unordered_map<uint64_t, AtlasEntry> atlasMap_;
   std::vector<float> textVerts_;

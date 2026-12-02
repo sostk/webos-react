@@ -84,7 +84,7 @@ npx react-native run-webos     # bundle + package + install + launch on .webos-d
   `sh 'cmd'`, `shot file [DISPLAY|VIDEO|GRAPHIC]` (the screenshot service has no video plane).
 - Remote keys in dev builds: `echo ok > /tmp/rnwebos-dev/keys` (also `up/down/left/right/back`,
   `text …`, `backspace`, `pointer x y`, `click`, `wheel n`).
-- Runtime log: `/tmp/rnwebos.log` (`npx react-native log-webos`).
+- Runtime log: `/tmp/rnwebos.log` (`npx react-native log-webos`). stdout and stderr both append to it (with stdout opened "w" they overwrote each other's lines).
 - `vtgrab` (dev app `org.reactnative.webos.vtgrab`; build and install steps in
   `tools/vtgrab/README.md`, reinstall if it is missing) grabs a decoded video frame:
   `/media/developer/apps/usr/palm/applications/org.reactnative.webos.vtgrab/vtgrab display /tmp/f.ppm`.
@@ -181,10 +181,26 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 3. **TextInput follow-ups** (multiline and `Alert.prompt` are done; demo: `{"screen":"input"}`):
    - The caret is always at the end: no moving it inside the text, no selection (`setSelection`
      is a no-op). `Alert.prompt` 'login-password' has one (password) field.
-4. **Performance and memory:**
-   - Partial redraw: the renderer repaints the whole frame each tick.
-   - Texture/glyph-atlas budgets for 1–1.5 GB TVs.
-   - Measure on the TV, not on Beanjar.
+4. **Performance and memory** (dev builds log a `[perf]` line every 5 s while drawing: render and
+   swap ms, text layout, views culled, RSS, image textures, glyph-atlas fill). Done, on the C1
+   home screen (8 rows × 24 cards): render 17–19 ms → 4.7 ms a frame, CPU 145% → 30%, RSS
+   ~200 MB → ~95–135 MB, image textures 137 (79 MB) → 34–90 (16–45 MB):
+   - Paragraph layouts are cached per Text view (state, width, scale); laying out every Text each
+     frame was ~40% of the frame.
+   - Views outside the clip (off screen, scrolled out) are culled with their subtree when they
+     clip it or have none; images within a screen of the visible area are still requested
+     (prefetch). Boxes with nothing to draw are skipped.
+   - Image texture budget = RAM/32, 32–96 MB (81 MB on the C1).
+   Still open:
+   - Partial redraw (scissor to the damaged rect + EGL_KHR_swap_buffers_with_damage or buffer
+     age). Render is now ~5 ms, so this mostly saves GPU/power; the home screen redraws at 60 fps
+     while anything animates (the LIVE dot).
+   - Decode images at their displayed size (a 480×270 poster drawn at 156×88 keeps 4× the bytes).
+   - Glyph atlas: one 1024² alpha texture, reset when full; 9% used by the home screen.
+   - Some JPEGs fail in stb_image v2.34 (latest) with "bad huffman code", e.g.
+     `https://picsum.photos/seed/4-3/480/270` (the Kids 4 card stays its placeholder colour).
+     The TV has `/usr/lib/libjpeg.so.62` (jpeg6b ABI) as a possible fallback.
+   - Try the same on a 1–1.5 GB TV and webOS 3–4 (the VMs aren't representative for timing).
 5. **Developer Mode (ares) path:** verify `.webos-device` = `ares:<device>` install/launch/log on
    a non-rooted TV (or a Beanjar VM through ares). Most users will develop this way.
 6. **Beanjar issues to report to its maintainer:** limits 1–2 in §5 above, with the logs. One is

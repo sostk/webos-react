@@ -140,14 +140,37 @@ bool GLMountingManager::drainPending() {
     if (dialog_.isEditing() && keyboard_) keyboard_(true);
   }
   bool imagesChanged = images_.uploadReady() || dialogOpened;
-  images_.trim(96u << 20); // texture budget: TVs have 1-3 GB shared with the GPU
+  images_.trim(imageBudget()); // texture budget: TVs have 1-3 GB shared with the GPU
   if ((imagesChanged || commandsChanged) && batch.empty()) return true;
   if (!batch.empty()) focus_.update(trees_, targetOffsets());
   return !batch.empty();
 }
 
+// Image textures kept (least recently drawn dropped first): 1/32 of RAM, 32-96 MB. Images are drawn
+// only when on screen (culling), so this holds what is visible plus recently seen rows.
+size_t GLMountingManager::imageBudget() {
+  static const size_t budget = [] {
+    size_t kb = 0;
+    if (FILE* f = std::fopen("/proc/meminfo", "r")) {
+      if (std::fscanf(f, "MemTotal: %zu kB", &kb) != 1) kb = 0;
+      std::fclose(f);
+    }
+    size_t b = kb ? (kb << 10) / 32 : size_t(64) << 20;
+    b = std::clamp(b, size_t(32) << 20, size_t(96) << 20);
+    std::printf("[images] texture budget %zu MB (RAM %zu MB)\n", b >> 20, kb >> 10);
+    return b;
+  }();
+  return budget;
+}
+
 void GLMountingManager::render(int fbWidth, int fbHeight, float scale) {
   parseDirectProps();
+  fbWidth_ = fbWidth;
+  fbHeight_ = fbHeight;
+  cullCount_ = 0;
+  if (++frameNo_ % 600 == 0) // drop layouts of Text views not painted for ~600 frames
+    for (auto it = layouts_.begin(); it != layouts_.end();)
+      it = frameNo_ - it->second.usedFrame > 600 ? layouts_.erase(it) : std::next(it);
   // with video on screen the UI layer must be see-through where nothing is drawn
   painter_.beginFrame(fbWidth, fbHeight, videos_.empty() ? RGBA{0, 0, 0, 1} : RGBA{0, 0, 0, 0});
   if (editing_ < 0) panTarget_ = 0; // else paintTextInput sets it for the edited input
@@ -201,9 +224,26 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
     box.borderWidths[2] = w.right * scale;
     box.borderWidths[3] = w.bottom * scale;
     box.opacity = opacity;
-    painter_.drawBox(model, box);
     clips = props.getClipsContentToBounds();
-    if (sv.state && std::strcmp(sv.componentName, "Paragraph") == 0) paintParagraph(sv, model, opacity, scale);
+    // Outside the current clip (off screen, scrolled out of a ScrollView): nothing of this view
+    // shows; nor of its children when it clips them or has none (else they may overflow into view).
+    // (a video surface is always placed: its window must follow it off screen too)
+    bool visible = !outsideClip(model, box.width, box.height) ||
+                   std::strcmp(sv.componentName, "WebOSVideoSurface") == 0;
+    if (!visible) {
+      cullCount_++;
+      // an image within a screen of the visible area starts loading, so it is ready when scrolled in
+      if (std::strcmp(sv.componentName, "Image") == 0 && !outsideClip(model, box.width, box.height, float(fbWidth_))) {
+        const auto& ip = static_cast<const ImageProps&>(*sv.props);
+        if (!ip.sources.empty() && !ip.sources.front().uri.empty()) images_.get(ip.sources.front().uri);
+      }
+      if (clips || node.children.empty()) return;
+    }
+    if (visible && (box.fill.a > 0 || (box.border.a > 0 && (box.borderWidths[0] > 0 || box.borderWidths[1] > 0 ||
+                                                box.borderWidths[2] > 0 || box.borderWidths[3] > 0))))
+      painter_.drawBox(model, box);
+    if (!visible) {
+    } else if (sv.state && std::strcmp(sv.componentName, "Paragraph") == 0) paintParagraph(sv, model, opacity, scale);
     else if (std::strcmp(sv.componentName, "Image") == 0) paintImage(sv, model, box.radii, opacity, scale);
     else if (std::strcmp(sv.componentName, "WebOSTextInput") == 0) paintTextInput(sv, model, opacity, scale);
     else if (std::strcmp(sv.componentName, "WebOSVideoSurface") == 0) {
@@ -241,6 +281,20 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
     if (const HostView* c = tree.find(child)) paint(tree, *c, childModel, opacity, scale);
   }
   if (clips) popClip();
+}
+
+// The axis-aligned box a w x h view (pixels) covers on screen under `model` (2D part), against the
+// innermost clip, or the framebuffer.
+bool GLMountingManager::outsideClip(const Mat4& m, float w, float h, float margin) const {
+  float xs[4] = {0, w, 0, w}, ys[4] = {0, 0, h, h};
+  float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+  for (int i = 0; i < 4; ++i) {
+    float x = m[0] * xs[i] + m[4] * ys[i] + m[12], y = m[1] * xs[i] + m[5] * ys[i] + m[13];
+    x0 = std::min(x0, x); x1 = std::max(x1, x); y0 = std::min(y0, y); y1 = std::max(y1, y);
+  }
+  float cx = 0, cy = 0, cw = float(fbWidth_), ch = float(fbHeight_);
+  if (!clipStack_.empty()) { const auto& c = clipStack_.back(); cx = c.x; cy = c.y; cw = c.w; ch = c.h; }
+  return x1 <= cx - margin || y1 <= cy - margin || x0 >= cx + cw + margin || y0 >= cy + ch + margin;
 }
 
 void GLMountingManager::pushClip(float x, float y, float w, float h) {
@@ -395,6 +449,19 @@ bool GLMountingManager::tick(double now) {
 
 namespace rnwebos {
 
+const TextLayoutResult& GLMountingManager::paragraphLayout(const ShadowView& sv, float width, float scale) {
+  auto& c = layouts_[sv.tag];
+  c.usedFrame = frameNo_;
+  if (c.state != sv.state || c.width != width || c.scale != scale) {
+    const auto& data = std::static_pointer_cast<const ConcreteState<ParagraphState>>(sv.state)->getData();
+    c.layout = layoutParagraph(data.attributedString, data.paragraphAttributes, width, scale);
+    c.state = sv.state;
+    c.width = width;
+    c.scale = scale;
+  }
+  return c.layout;
+}
+
 void GLMountingManager::paintParagraph(const ShadowView& sv, const Mat4& model, float opacity, float scale) {
   auto state = std::static_pointer_cast<const ConcreteState<ParagraphState>>(sv.state);
   if (!state) return;
@@ -402,7 +469,7 @@ void GLMountingManager::paintParagraph(const ShadowView& sv, const Mat4& model, 
   const auto& lm = sv.layoutMetrics;
   const auto& insets = lm.contentInsets;
   float contentWidth = lm.frame.size.width - insets.left - insets.right;
-  auto layout = layoutParagraph(data.attributedString, data.paragraphAttributes, contentWidth, scale);
+  const auto& layout = paragraphLayout(sv, contentWidth, scale);
   const auto& frags = data.attributedString.getFragments();
   TextAlignment align = TextAlignment::Natural;
   if (!frags.empty() && frags.front().textAttributes.alignment) align = *frags.front().textAttributes.alignment;

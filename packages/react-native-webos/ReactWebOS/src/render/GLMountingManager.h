@@ -7,6 +7,7 @@
 #include "GLPainter.h"
 #include "ImageCache.h"
 #include "ViewTree.h"
+#include "../text/TextLayout.h"
 #include <react/renderer/uimanager/IMountingManager.h>
 #include <functional>
 #include <map>
@@ -45,6 +46,8 @@ class GLMountingManager : public facebook::react::IMountingManager {
   void render(int fbWidth, int fbHeight, float scale);
   FocusEngine& focus() { return focus_; }
   ImageCache& images() { return images_; }
+  GLPainter& painter() { return painter_; }
+  int culledLastFrame() const { return cullCount_; }
   DialogOverlay& dialog() { return dialog_; }
   // Advances scroll animations; returns true while something still moves (keep rendering).
   bool tick(double nowSeconds);
@@ -77,6 +80,23 @@ class GLMountingManager : public facebook::react::IMountingManager {
   void emitChange(facebook::react::Tag tag);
   void paintParagraph(const facebook::react::ShadowView& sv, const Mat4& model, float opacity, float scale);
   void paint(const ViewTree& tree, const HostView& node, const Mat4& parent, float opacity, float scale);
+
+  // Paragraph layouts by Text view, reused while its state (text + attributes), width and scale
+  // are the same: laying text out (shaping, bidi, wrapping) was ~40% of a frame. The state is held
+  // so its address can't be reused by a new one. Entries unused for a while are dropped.
+  struct CachedLayout {
+    std::shared_ptr<const facebook::react::State> state;
+    float width = 0, scale = 0;
+    TextLayoutResult layout;
+    uint64_t usedFrame = 0;
+  };
+  std::unordered_map<facebook::react::Tag, CachedLayout> layouts_;
+  uint64_t frameNo_ = 0;
+  int fbWidth_ = 1920, fbHeight_ = 1080;
+  int cullCount_ = 0; // views skipped by the last frame (outside the clip)
+  bool outsideClip(const Mat4& model, float w, float h, float margin = 0) const;
+  static size_t imageBudget();
+  const TextLayoutResult& paragraphLayout(const facebook::react::ShadowView& sv, float width, float scale);
 
   struct Scroller {
     facebook::react::ShadowView view;

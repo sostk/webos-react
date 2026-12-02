@@ -29,6 +29,9 @@ class ImageCache {
   bool uploadReady();
   // UI thread: drop textures not used for a while when over budget.
   void trim(size_t budgetBytes);
+  size_t bytes() const { return bytes_; }       // texture bytes held
+  size_t count() const { return entries_.size(); }
+  size_t loading() const { size_t n = 0; for (auto& [u, e] : entries_) n += e.state == ImageTexture::State::Loading; return n; }
 
  private:
   struct Decoded {

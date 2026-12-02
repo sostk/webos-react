@@ -13,6 +13,7 @@
 #include "modules/WebOSModules.h"
 #include "render/GLMountingManager.h"
 #include "text/FontManager.h"
+#include "text/TextLayout.h"
 
 #include <folly/dynamic.h>
 #include <folly/json.h>
@@ -185,7 +186,9 @@ int main(int argc, char** argv) {
   launchDevServer = opt.launchParams;
   if (!isatty(STDOUT_FILENO)) {
     std::string log = "/tmp/" + std::string(std::strrchr(argv[0], '/') ? std::strrchr(argv[0], '/') + 1 : argv[0]) + ".log";
-    std::freopen(log.c_str(), "w", stdout);
+    // Both in append mode: one opened "w" writes at its own offset, over the other's lines.
+    std::fclose(std::fopen(log.c_str(), "w"));
+    std::freopen(log.c_str(), "a", stdout);
     std::freopen(log.c_str(), "a", stderr);
     setvbuf(stdout, nullptr, _IOLBF, 0);
   }
@@ -318,6 +321,35 @@ int main(int argc, char** argv) {
       if (gl->dialog().onText(t)) dirty = true; // a prompt's field
       else gl->insertText(t);
     };
+    // Frame statistics: a [perf] line every 5 s while frames are drawn (dev builds). render = CPU
+    // time building the frame (GL calls queued), swap = eglSwapBuffers (waits for the GPU and vsync).
+    struct Perf {
+      int n = 0;
+      double render = 0, renderMax = 0, swap = 0, swapMax = 0;
+      Uint32 since = 0;
+      void frame(double r, double s) {
+        n++; render += r; swap += s;
+        renderMax = std::max(renderMax, r); swapMax = std::max(swapMax, s);
+      }
+      void report(Uint32 now, rnwebos::GLMountingManager& g) {
+        if (!since) since = now;
+        if (now - since < 5000) return;
+        if (n > 0) {
+          long rssPages = 0;
+          if (FILE* f = std::fopen("/proc/self/statm", "r")) { long size; if (std::fscanf(f, "%ld %ld", &size, &rssPages) != 2) rssPages = 0; std::fclose(f); }
+          std::printf("[perf] %d frames in %.1f s: render %.1f ms avg %.1f max, swap %.1f avg %.1f max, text layout %.1f ms/frame (%ld calls), %d views culled | rss %ld MB, images %zu (%zu MB, %zu loading), glyph atlas %.0f%% (%d resets)\n",
+                      n, (now - since) / 1000.0, render / n, renderMax, swap / n, swapMax,
+                      rnwebos::g_layoutStats.ms / n, rnwebos::g_layoutStats.calls / n,
+                      g.culledLastFrame(),
+                      rssPages * 4 / 1024, g.images().count(), g.images().bytes() >> 20, g.images().loading(),
+                      g.painter().atlasFill() * 100, g.painter().atlasResets());
+          std::fflush(stdout);
+        }
+        *this = Perf{};
+        rnwebos::g_layoutStats = {};
+        since = now;
+      }
+    } perf;
     rnwebos::DevKeyFifo devKeys;
     devKeys.open("/tmp/" + std::string(std::strrchr(argv[0], '/') ? std::strrchr(argv[0], '/') + 1 : argv[0]) + "-dev/keys");
     while (window.pump(dirty ? 0 : 8, onKey, onPointer, onText)) {
@@ -344,12 +376,19 @@ int main(int argc, char** argv) {
       }
       dirty |= animating;
       if (dirty) {
+        uint64_t t0 = SDL_GetPerformanceCounter();
         gl->render(window.width(), window.height(), scale);
         if (gl->hasVideo()) window.clearOpaqueRegion(); // let the video plane show through
+        uint64_t t1 = SDL_GetPerformanceCounter();
         window.swap();
+        uint64_t t2 = SDL_GetPerformanceCounter();
+        perf.frame(double(t1 - t0) * 1000 / SDL_GetPerformanceFrequency(), double(t2 - t1) * 1000 / SDL_GetPerformanceFrequency());
         dirty = false;
         if (++frames == 1) std::printf("[host] first frame\n");
       }
+#ifdef RNW_DEV_TOOLS
+      perf.report(SDL_GetTicks(), *gl);
+#endif
     }
   }
   host->stopAllSurfaces();

@@ -1,3 +1,4 @@
+#include <chrono>
 #include "TextLayout.h"
 #include "FontManager.h"
 #include <SheenBidi/SheenBidi.h>
@@ -97,7 +98,7 @@ void reorderLine(TextLine& line) {
 
 } // namespace
 
-TextLayoutResult layoutParagraph(const AttributedString& text, const ParagraphAttributes& para,
+static TextLayoutResult layoutParagraphImpl(const AttributedString& text, const ParagraphAttributes& para,
                                  float maxWidth, float scale) {
   auto& fm = FontManager::shared();
   if (!(maxWidth > 0) || std::isinf(maxWidth)) maxWidth = std::numeric_limits<float>::max();
@@ -290,4 +291,16 @@ TextLayoutResult layoutParagraph(const AttributedString& text, const ParagraphAt
   return out;
 }
 
+} // namespace rnwebos
+
+namespace rnwebos {
+LayoutStats g_layoutStats;
+TextLayoutResult layoutParagraph(const facebook::react::AttributedString& text,
+                                 const facebook::react::ParagraphAttributes& paragraph, float maxWidth, float scale) {
+  auto t0 = std::chrono::steady_clock::now();
+  auto r = layoutParagraphImpl(text, paragraph, maxWidth, scale);
+  g_layoutStats.calls++;
+  g_layoutStats.ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+  return r;
+}
 } // namespace rnwebos

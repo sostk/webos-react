@@ -194,6 +194,7 @@ const GLPainter::AtlasEntry* GLPainter::atlasLookup(int face, uint32_t glyph, fl
     if (atlasY_ + bm.height + pad > kAtlasSize) {
       // Full: start over. Glyphs of the current frame are re-rasterised as they are drawn.
       atlasMap_.clear(); atlasX_ = atlasY_ = atlasRowH_ = 0;
+      atlasResets_++;
     }
     glBindTexture(GL_TEXTURE_2D, atlas_);
     glTexSubImage2D(GL_TEXTURE_2D, 0, atlasX_, atlasY_, bm.width, bm.height, GL_ALPHA, GL_UNSIGNED_BYTE, bm.pixels.data());
