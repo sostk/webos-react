@@ -18,12 +18,17 @@ struct Ndl {
   int (*init)(int) = nullptr;                          // webOS <= 25: NDL asks our SDL for the window
   int (*subscribeEvents)(void (*)(char*)) = nullptr;
   int (*unsubscribeEvents)() = nullptr;
-  int (*loadWithOption)(const char*, const char*) = nullptr;
+  int (*loadWithOption)(const char*, const char*) = nullptr; // webOS 3+
+  int (*load)(const char*, const char*) = nullptr;           // webOS 1-2: NDL adds the appId itself
+  int (*stop)() = nullptr;                                   // webOS 1 has Stop, not Unload
   int (*play)() = nullptr;
   int (*pause)() = nullptr;
   int (*seekTo)(long long) = nullptr;
   int (*unload)() = nullptr;
-  int (*setDisplayWindow)(int, int, int, int, int) = nullptr; // x, y, w, h, fullscreen
+  // x, y, w, h, mode. webOS 5+: 0 = window. Before webOS 5 (no SetPlayer): 1 = window, 2 = full
+  // screen, anything else is refused
+  int (*setDisplayWindow)(int, int, int, int, int) = nullptr;
+  const char* (*getError)() = nullptr; // NDL_MediaGetError: why the last call failed (every release)
   bool ok = false;
 };
 
@@ -46,16 +51,28 @@ const Ndl& ndl() {
     NDL_SYM(pause, "NDL_MediaPause");
     NDL_SYM(seekTo, "NDL_MediaSeekTo");
     NDL_SYM(unload, "NDL_MediaUnload");
+    NDL_SYM(load, "NDL_MediaLoad");
+    NDL_SYM(getError, "NDL_MediaGetError");
+    NDL_SYM(stop, "NDL_MediaStop");
     NDL_SYM(setDisplayWindow, "NDL_MediaSetDisplayWindow");
 #undef NDL_SYM
-    // NDL_MediaUnsubscribeEvents only exists from webOS 26; it is optional
-    x.ok = x.setPlayer && (x.initWithWindowId || x.init) && x.subscribeEvents && x.loadWithOption &&
-           x.play && x.pause && x.seekTo && x.unload;
-    std::printf("[media] NDL media %s (%s)\n", x.ok ? "ready" : "incomplete",
-                x.initWithWindowId ? "init with window id" : "init via SDL window");
+    // Optional: NDL_MediaUnsubscribeEvents (webOS 26+); NDL_MediaSetPlayer (webOS 5+; before it NDL
+    // has one global player, so one <Video> at a time); LoadWithOption (webOS 3+); Unload (webOS 2+).
+    // Before webOS 5 NDL places the picture itself on SetDisplayWindow (ACB on 2-4.x, the TV display
+    // service on 1).
+    x.ok = (x.initWithWindowId || x.init) && x.subscribeEvents && (x.loadWithOption || x.load) && x.play &&
+           x.pause && x.seekTo && (x.unload || x.stop);
+    std::printf("[media] NDL media %s (%s, %s, %s)\n", x.ok ? "ready" : "incomplete",
+                x.initWithWindowId ? "init with window id" : "init via SDL window",
+                x.setPlayer ? "several players" : "one player", x.loadWithOption ? "load with option" : "plain load");
     return x;
   }();
   return n;
+}
+
+const char* lastError() {
+  const char* e = ndl().getError ? ndl().getError() : nullptr;
+  return e && *e ? e : "no reason given";
 }
 
 constexpr int kSlots = 5;
@@ -85,16 +102,21 @@ int createSlot(const std::string& windowId) {
   if (!n.ok) return -1;
   std::lock_guard lock(g_mutex);
   int slot = -1;
-  for (int i = 0; i < kSlots && slot < 0; ++i)
+  const int slots = n.setPlayer ? kSlots : 1;
+  for (int i = 0; i < slots && slot < 0; ++i)
     if (!g_inUse[i]) slot = i;
-  if (slot < 0 || n.setPlayer(slot) != 0) return -1;
+  if (slot < 0) {
+    std::fprintf(stderr, "[media] no free player (%d on this TV)\n", slots);
+    return -1;
+  }
+  if (n.setPlayer && n.setPlayer(slot) != 0) return -1;
   VideoPlane::setWindowForMediaLibrary(windowId); // older NDL asks SDL for its window
   if (!g_initialized[slot]) {
     // webOS 26: hand NDL our exported window. Older NDL finds the window through SDL itself (we
     // are an SDL app); the window still reaches the pipeline as option.windowId in the payload.
     int r = n.initWithWindowId ? n.initWithWindowId(0, windowId.empty() ? nullptr : windowId.c_str()) : n.init(0);
     if (r != 0) {
-      std::fprintf(stderr, "[media] NDL init (slot %d, window %s) failed\n", slot, windowId.c_str());
+      std::fprintf(stderr, "[media] NDL init (slot %d, window %s) failed: %s\n", slot, windowId.c_str(), lastError());
       return -1;
     }
     g_initialized[slot] = true;
@@ -105,12 +127,14 @@ int createSlot(const std::string& windowId) {
   return slot;
 }
 
-bool onSlot(int slot, const std::function<int()>& op) {
+bool onSlot(int slot, const std::function<int()>& op, const char* what = "call") {
   const Ndl& n = ndl();
   if (!n.ok || slot < 0 || slot >= kSlots) return false;
   std::lock_guard lock(g_mutex);
-  if (!g_inUse[slot] || n.setPlayer(slot) != 0) return false;
-  return op() == 0;
+  if (!g_inUse[slot] || (n.setPlayer && n.setPlayer(slot) != 0)) return false;
+  int r = op();
+  if (r != 0) { std::printf("[media] slot %d %s -> %d: %s\n", slot, what, r, lastError()); std::fflush(stdout); }
+  return r == 0;
 }
 
 std::string strArg(jsi::Runtime& rt, const jsi::Value* a, size_t c, size_t i) {
@@ -125,7 +149,9 @@ void ndlPlaceVideo(int slot, int x, int y, int w, int h) {
   // only where there are no exported windows to place (webOS 4): elsewhere the renderer places
   // the window NDL plays in (ours, through the SDL interposers or NDL_MediaInitWithWindowId)
   if (!n.ok || n.initWithWindowId || !n.setDisplayWindow || VideoPlane::available()) return;
-  bool ok = onSlot(slot, [&] { return n.setDisplayWindow(x, y, w, h, 0); });
+  // NDL takes the rectangle in the 1920x1080 app space
+  const int mode = n.setPlayer ? 0 : 1;
+  bool ok = onSlot(slot, [&] { return n.setDisplayWindow(x, y, w, h, mode); }, "display window");
   std::printf("[media] slot %d display window %d,%d %dx%d -> %s\n", slot, x, y, w, h, ok ? "ok" : "failed");
 }
 
@@ -142,7 +168,10 @@ MediaPlayerModule::MediaPlayerModule(std::shared_ptr<react::CallInvoker> jsInvok
     // the window this player plays in (older NDL may ask SDL again when it loads)
     auto w = payload.find("\"windowId\":\"");
     if (w != std::string::npos) VideoPlane::setWindowForMediaLibrary(payload.substr(w + 12, payload.find('"', w + 12) - (w + 12)));
-    return jsi::Value(onSlot(int(numArg(a, c, 0)), [&] { return ndl().loadWithOption(uri.c_str(), payload.c_str()); }));
+    return jsi::Value(onSlot(int(numArg(a, c, 0)), [&] { 
+      const Ndl& n = ndl();
+      return n.loadWithOption ? n.loadWithOption(uri.c_str(), payload.c_str()) : n.load(uri.c_str(), nullptr);
+    }, "load"));
   }};
   methodMap_["play"] = MethodMetadata{1, [](jsi::Runtime&, TurboModule&, const jsi::Value* a, size_t c) -> jsi::Value {
     return jsi::Value(onSlot(int(numArg(a, c, 0)), [] { return ndl().play(); }));
@@ -155,7 +184,7 @@ MediaPlayerModule::MediaPlayerModule(std::shared_ptr<react::CallInvoker> jsInvok
     return jsi::Value(onSlot(int(numArg(a, c, 0)), [ms] { return ndl().seekTo(ms); }));
   }};
   methodMap_["unload"] = MethodMetadata{1, [](jsi::Runtime&, TurboModule&, const jsi::Value* a, size_t c) -> jsi::Value {
-    return jsi::Value(onSlot(int(numArg(a, c, 0)), [] { return ndl().unload(); }));
+    return jsi::Value(onSlot(int(numArg(a, c, 0)), [] { return ndl().unload ? ndl().unload() : ndl().stop(); }));
   }};
   // Frees the slot. Init is kept (LG's plugin found NDL_MediaQuit unsafe while callbacks run).
   methodMap_["release"] = MethodMetadata{1, [](jsi::Runtime&, TurboModule&, const jsi::Value* a, size_t c) -> jsi::Value {

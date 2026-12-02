@@ -36,13 +36,23 @@ Found and fixed by the matrix:
 
 | webOS | Result |
 |---|---|
-| 1, 2, 3, 3.5, 4, 4.5 | `libNDL_media` lacks what the player needs: `<Video>` reports `onError` ("no media player available"), the app carries on. These releases need ACB / Starfish (not done). |
+| 1 | ✅ plays a local file, placed in the view (NDL → `com.webos.service.tv.display/setDisplayWindow`). Its NDL takes `file://`, `file:` and `http:` only, no HTTPS; no `playing` event (the position advances). |
+| 2 | ✅ plays, placed in the view (NDL binds through ACB itself: `tv.display` gets 320,150 1280x720) |
+| 3, 3.5 | ✅ plays, placed in the view |
+| 4 | not run: the app did not get its window (the splash stayed; surface-manager "client doesn't have enough permission"), before any media code. Intermittent on this image, also seen before the video work. |
+| 4.5 | the load reaches the pipeline, which fails in `source` ("Internal data stream error"), like the webOS 6 W21O image: an emulator limit. `onError` reaches JS. |
 | 5 | ✅ plays: videoInfo, sourceInfo, loadCompleted, playing, position |
 | 6 (W21O image) | the load reaches starfish-media-pipeline, which reads the tracks, then fails in `qtdemux` (also from a local file): an emulator limit. `onError` reaches JS (NDL 100 "Playing error"). |
 | 6 (K7LP board) | ✅ plays |
 | 6.5.3 **real TV** | ✅ plays, the picture seen in the view's box under the UI |
 | 22, 23, 24, 25 | ✅ plays |
 | 26 | ✅ plays (`NDL_MediaInitWithWindowId`) |
+
+Before webOS 5, `libNDL_media` has one global player (no `NDL_MediaSetPlayer`): one `<Video>`
+plays at a time, and `NDL_MediaSetDisplayWindow(x, y, w, h, mode)` takes mode 1 (window) or 2
+(full screen); NDL then places the picture through ACB (webOS 2-4.x) or the TV display service
+(webOS 1). webOS 1-2 have `NDL_MediaLoad(uri)` instead of `NDL_MediaLoadWithOption`, webOS 1
+`NDL_MediaStop` instead of `NDL_MediaUnload`.
 
 On the VMs the screenshot shows the UI only (the video plane is not in it); playback is read
 from the events and the advancing position. On the TV a missing file gives NDL 202 "Media Not

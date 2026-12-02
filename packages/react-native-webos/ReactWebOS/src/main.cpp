@@ -61,6 +61,7 @@ struct Options {
   std::string module = "App";
   bool headless = false;
   int seconds = 10;
+  bool appIdKnown = false;
 };
 
 Options parse(int argc, char** argv) {
@@ -77,12 +78,41 @@ Options parse(int argc, char** argv) {
       try {
         auto launch = folly::parseJson(argv[i]);
         if (auto* p = launch.get_ptr("parameters"); p && p->isObject()) o.launchParams = *p;
-        if (auto* id = launch.get_ptr("appId"); id && id->isString()) rnwebos::setLaunchedAppId(id->asString());
+        else if (launch.isObject() && !launch.count("event")) {
+          // Older app managers (seen on webOS 1) pass the parameters themselves, plus "nid" (the
+          // app id) and "launchHidden"
+          if (auto* nid = launch.get_ptr("nid"); nid && nid->isString()) {
+            rnwebos::setLaunchedAppId(nid->asString());
+            o.appIdKnown = true;
+          }
+          launch.erase("nid");
+          launch.erase("launchHidden");
+          o.launchParams = launch;
+        }
+        if (auto* id = launch.get_ptr("appId"); id && id->isString()) {
+          rnwebos::setLaunchedAppId(id->asString());
+          o.appIdKnown = true;
+        }
       } catch (...) {
       }
     }
   }
   if (o.bundle.empty()) o.bundle = exeDir() + "/index.hbc";
+  if (!o.appIdKnown) {
+    // Older app managers (webOS 1-4) leave appId out of the launch argument: take it from the
+    // installed appinfo.json beside the executable
+    if (FILE* f = std::fopen((exeDir() + "/appinfo.json").c_str(), "rb")) {
+      std::string json;
+      char buf[4096];
+      for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) json.append(buf, n);
+      std::fclose(f);
+      try {
+        auto info = folly::parseJson(json);
+        if (auto* id = info.get_ptr("id"); id && id->isString()) rnwebos::setLaunchedAppId(id->asString());
+      } catch (...) {
+      }
+    }
+  }
   return o;
 }
 
