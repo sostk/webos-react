@@ -1,6 +1,7 @@
 #include "VideoPlane.h"
 #include <SDL2/SDL.h>
 #include <dlfcn.h>
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -60,8 +61,16 @@ std::string VideoPlane::createWindow() {
 }
 
 void VideoPlane::setWindow(const std::string& id, int srcW, int srcH, int x, int y, int w, int h) {
-  if (id.empty() || !available()) return;
-  SDL_Rect src{0, 0, srcW, srcH}, dst{x, y, w, h};
+  if (id.empty() || !available() || srcW <= 0 || srcH <= 0 || w <= 0 || h <= 0) return;
+  // A view partly off screen (scrolled): clip the destination to the screen and show the matching
+  // part of the picture (as webos-native-app-kit does). Fully off screen: leave it where it was.
+  int cx0 = std::max(x, 0), cy0 = std::max(y, 0), cx1 = std::min(x + w, 1920), cy1 = std::min(y + h, 1080);
+  if (cx1 <= cx0 || cy1 <= cy0) return;
+  double kx = double(srcW) / w, ky = double(srcH) / h;
+  SDL_Rect src{int((cx0 - x) * kx + 0.5), int((cy0 - y) * ky + 0.5), int((cx1 - cx0) * kx + 0.5), int((cy1 - cy0) * ky + 0.5)};
+  src.w = std::clamp(src.w, 1, srcW - src.x);
+  src.h = std::clamp(src.h, 1, srcH - src.y);
+  SDL_Rect dst{cx0, cy0, cx1 - cx0, cy1 - cy0};
   api().set(id.c_str(), &src, &dst);
 }
 
