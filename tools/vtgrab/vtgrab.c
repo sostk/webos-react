@@ -53,7 +53,8 @@ int main(int argc, char **argv) {
   if (!drv) { fprintf(stderr, "vtCapture_create failed\n"); return 1; }
   char client[128];
   snprintf(client, sizeof client, "00");
-  int r = vtCapture_init(drv, "rnwebos_vtgrab", client);
+  const char *caller = getenv("VTGRAB_CALLER") ? getenv("VTGRAB_CALLER") : "org.reactnative.webos.vtgrab.service";
+  int r = vtCapture_init(drv, caller, client);
   if (r != 0) { fprintf(stderr, "vtCapture_init: %d (17 = not ready, 11 = permission)\n", r); return 1; }
   Props p = {dump, {0, 0}, {(int16_t)w, (int16_t)hgt}, 3, 30};
   if ((r = vtCapture_preprocess(drv, client, &p)) != 0) { fprintf(stderr, "preprocess: %d\n", r); goto fin; }

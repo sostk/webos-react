@@ -1,16 +1,24 @@
 # vtgrab
 
-Grabs one frame of what the TV shows through LG's `libvtcapture` (webOS 5+): `blended` is the
-video plane and the UI combined, `display` the video alone. The screenshot service
-(`com.webos.service.capture`) does not include the hardware video plane, so this is the way to
-check `<Video>` output without looking at the panel.
+Grabs one frame of the TV's video output through LG's `libvtcapture` (webOS 5+), as a PPM. The
+screenshot service (`com.webos.service.capture`) leaves the hardware video plane out, so this is
+how to check `<Video>` without looking at the panel.
+
+`vtCapture_create()` registers on the Luna bus, so it only works from an executable with an LS2
+role. Every app's generated role allows the `com.webos.vt.*` names vtcapture uses, so the tool is
+packaged as a small developer app and run from its install path (root shell on a rooted TV):
 
 ```sh
-$WEBOS_SDK/bin/arm-webos-linux-gnueabi-gcc -O2 -o vtgrab vtgrab.c -ldl
-vtgrab blended /tmp/frame.ppm 960 540
+SP=$(mktemp -d); mkdir -p $SP/stage
+$WEBOS_SDK/bin/arm-webos-linux-gnueabi-gcc -O2 -o $SP/stage/vtgrab tools/vtgrab/vtgrab.c -ldl
+cat > $SP/stage/appinfo.json <<'JSON'
+{"id": "org.reactnative.webos.vtgrab", "version": "0.1.0", "vendor": "react-native-webos",
+ "type": "native", "main": "vtgrab", "title": "vtgrab (dev)", "icon": "icon.png"}
+JSON
+cp apps/hello/webos/icon.png $SP/stage/
+python3 scripts/mkipk.py --app-dir $SP/stage --out $SP
+scripts/tv.sh install $SP/org.reactnative.webos.vtgrab_0.1.0_arm.ipk
+scripts/tv.sh sh '/media/developer/apps/usr/palm/applications/org.reactnative.webos.vtgrab/vtgrab display /tmp/f.ppm'
 ```
 
-`vtCapture_create()` registers on the Luna bus, so the binary needs an LS2 role for its path
-(hyperion-webos gets one by being installed as a service). Without one it aborts with
-`LSRegisterPubPriv FAILED`. Packaging it as a service of the app is the clean way to provide that;
-not done yet.
+`display` is the video plane alone; `blended` was the same on webOS 6.5.3 (no UI in it).

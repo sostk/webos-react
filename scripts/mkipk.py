@@ -3,7 +3,9 @@
 
     mkipk.py --app-dir STAGE --out DIR
 
-STAGE holds appinfo.json, the `main` executable, index.hbc and assets. The ipk is written
+STAGE holds appinfo.json, the `main` executable, index.hbc and assets. An optional
+STAGE/services/<service id>/ (services.json + its executable) is packaged as a native service:
+usr/palm/services/<service id>/, listed in packageinfo.json; appinstalld generates its LS2 role. The ipk is written
 reproducibly (fixed mtimes/owners, sorted entries) and with BARE `ar` member names: GNU `ar`
 appends '/' to short names, which LG's appinstalld rejects ("Failed to extract package").
 Layout: usr/palm/applications/<id>/... plus usr/palm/packages/<id>/packageinfo.json, which the
@@ -56,17 +58,33 @@ def main():
         parts = path.split("/")
         for i in range(1, len(parts)):
             dirs.add("/".join(parts[:i]))
+    services = []
+    sdir = stage / "services"
+    if sdir.is_dir():
+        for svc in sorted(p for p in sdir.iterdir() if p.is_dir()):
+            services.append(svc.name)
+            meta = json.loads((svc / "services.json").read_text())
+            for f in sorted(svc.rglob("*")):
+                if f.is_file():
+                    rel = f"usr/palm/services/{svc.name}/{f.relative_to(svc).as_posix()}"
+                    data = f.read_bytes()
+                    exe = f.name == meta.get("executable") or os.access(f, os.X_OK)
+                    entries.append((rel, data, 0o755 if exe else 0o644))
+                    add_dirs(rel)
+                    size += len(data)
     for f in sorted(stage.rglob("*")):
-        if f.is_file():
+        if f.is_file() and not f.relative_to(stage).as_posix().startswith("services/"):
             rel = f"{base}/{f.relative_to(stage).as_posix()}"
             data = f.read_bytes()
             exe = os.access(f, os.X_OK) or f.name == info["main"]
             entries.append((rel, data, 0o755 if exe else 0o644))
             add_dirs(rel)
             size += len(data)
-    pkginfo = json.dumps({"app": app_id, "id": app_id, "loc_name": info.get("title", app_id),
-                          "package_format_version": 2, "vendor": info.get("vendor", ""),
-                          "version": version}, indent=4).encode()
+    pkg = {"app": app_id, "id": app_id, "loc_name": info.get("title", app_id),
+           "package_format_version": 2, "vendor": info.get("vendor", ""), "version": version}
+    if services:
+        pkg["services"] = services
+    pkginfo = json.dumps(pkg, indent=4).encode()
     entries.append((f"usr/palm/packages/{app_id}/packageinfo.json", pkginfo, 0o644))
     add_dirs(f"usr/palm/packages/{app_id}/packageinfo.json")
     entries += [(d, None, 0o755) for d in dirs]
