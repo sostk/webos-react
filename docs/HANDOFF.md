@@ -191,11 +191,14 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
      clip it or have none; images within a screen of the visible area are still requested
      (prefetch). Boxes with nothing to draw are skipped.
    - Image texture budget = RAM/32, 32–96 MB (81 MB on the C1).
+   - Images are decoded at the size they are drawn (frame × transform zoom, +25% headroom,
+     rounded to 64 px), area-averaged, and decoded again when later drawn bigger; `center` and
+     `none` keep full size. `onLoad` still reports the file's size. 1280×720 posters on the
+     home screen: 34 cards in 14 MB (~125 MB at full size).
    Still open:
    - Partial redraw (scissor to the damaged rect + EGL_KHR_swap_buffers_with_damage or buffer
      age). Render is now ~5 ms, so this mostly saves GPU/power; the home screen redraws at 60 fps
      while anything animates (the LIVE dot).
-   - Decode images at their displayed size (a 480×270 poster drawn at 156×88 keeps 4× the bytes).
    - Glyph atlas: one 1024² alpha texture, reset when full; 9% used by the home screen.
    - Some JPEGs fail in stb_image v2.34 (latest) with "bad huffman code", e.g.
      `https://picsum.photos/seed/4-3/480/270` (the Kids 4 card stays its placeholder colour).

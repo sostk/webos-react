@@ -9,6 +9,8 @@
 #define STBI_ONLY_BMP
 #include <stb_image.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -18,11 +20,31 @@ namespace rnwebos {
 
 static constexpr int kMaxTextureSide = 2048; // UI is 1080p; bigger images are downsampled
 
-const ImageTexture& ImageCache::get(const std::string& uri) {
+// A load decoded for box a also serves box b (0x0 = full size).
+static bool covers(int aw, int ah, int bw, int bh) {
+  if (aw == 0) return true;
+  if (bw == 0) return false;
+  return bw <= aw && bh <= ah;
+}
+
+const ImageTexture& ImageCache::get(const std::string& uri, int boxW, int boxH) {
+  if (boxW > 0) { // headroom (a focused card zooms ~10%), rounded so small changes reuse the load
+    boxW = (boxW * 5 / 4 + 63) / 64 * 64;
+    boxH = (boxH * 5 / 4 + 63) / 64 * 64;
+  }
   auto it = entries_.find(uri);
   if (it == entries_.end()) {
     it = entries_.emplace(uri, ImageTexture{}).first;
-    startLoad(uri);
+    it->second.boxW = boxW;
+    it->second.boxH = boxH;
+    startLoad(uri, it->second);
+  } else if (auto& e = it->second; !covers(e.boxW, e.boxH, boxW, boxH) && e.state == ImageTexture::State::Ready &&
+                                    !e.reloading && (e.width < e.sourceWidth || e.height < e.sourceHeight)) {
+    // drawn bigger than it was decoded for: decode again for the larger box (full size if either is)
+    e.boxW = boxW == 0 ? 0 : std::max(e.boxW, boxW);
+    e.boxH = boxW == 0 ? 0 : std::max(e.boxH, boxH);
+    e.reloading = true;
+    startLoad(uri, e);
   }
   if (auto p = lruPos_.find(uri); p != lruPos_.end()) lru_.erase(p->second);
   lru_.push_front(uri);
@@ -31,43 +53,57 @@ const ImageTexture& ImageCache::get(const std::string& uri) {
 }
 
 void ImageCache::decode(std::shared_ptr<std::mutex> m, std::shared_ptr<std::vector<Decoded>> out,
-                        std::string uri, std::string bytes) {
+                        std::string uri, uint64_t loadId, int boxW, int boxH, std::string bytes) {
   Decoded d;
   d.uri = std::move(uri);
+  d.loadId = loadId;
   int w = 0, h = 0, n = 0;
   stbi_uc* px = bytes.empty() ? nullptr
       : stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(bytes.data()), int(bytes.size()), &w, &h, &n, 4);
   if (!px) {
     d.error = bytes.empty() ? "empty response" : stbi_failure_reason();
   } else {
-    // integer box downsample until it fits
-    int step = 1;
-    while (w / step > kMaxTextureSide || h / step > kMaxTextureSide) step *= 2;
-    d.width = w / step;
-    d.height = h / step;
+    bytes.clear();
+    bytes.shrink_to_fit();
+    // The smallest size that still covers the box (any resizeMode then draws it at most 1:1), and
+    // fits a texture; never larger than the image.
+    double s = 1.0;
+    if (boxW > 0 && boxH > 0) s = std::min(1.0, std::max(double(boxW) / w, double(boxH) / h));
+    s = std::min(s, double(kMaxTextureSide) / std::max(w, h));
+    d.sourceWidth = w;
+    d.sourceHeight = h;
+    d.width = std::max(1, int(std::ceil(w * s)));
+    d.height = std::max(1, int(std::ceil(h * s)));
     d.rgba.resize(size_t(d.width) * d.height * 4);
-    for (int y = 0; y < d.height; ++y)
+    // area average of the source pixels under each output pixel, premultiplied
+    for (int y = 0; y < d.height; ++y) {
+      int y0 = int(int64_t(y) * h / d.height), y1 = std::max(y0 + 1, int(int64_t(y + 1) * h / d.height));
       for (int x = 0; x < d.width; ++x) {
-        unsigned acc[4] = {0, 0, 0, 0};
-        for (int sy = 0; sy < step; ++sy)
-          for (int sx = 0; sx < step; ++sx) {
-            const stbi_uc* s = px + (size_t(y * step + sy) * w + (x * step + sx)) * 4;
-            for (int c = 0; c < 4; ++c) acc[c] += s[c];
+        int x0 = int(int64_t(x) * w / d.width), x1 = std::max(x0 + 1, int(int64_t(x + 1) * w / d.width));
+        uint64_t acc[4] = {0, 0, 0, 0};
+        for (int sy = y0; sy < y1; ++sy) {
+          const stbi_uc* p = px + (size_t(sy) * w + x0) * 4;
+          for (int sx = x0; sx < x1; ++sx, p += 4) {
+            acc[0] += p[0] * p[3]; acc[1] += p[1] * p[3]; acc[2] += p[2] * p[3]; acc[3] += p[3];
           }
+        }
+        uint64_t cnt = uint64_t(y1 - y0) * (x1 - x0);
         uint8_t* o = &d.rgba[(size_t(y) * d.width + x) * 4];
-        unsigned a = acc[3] / (step * step);
-        for (int c = 0; c < 3; ++c) o[c] = uint8_t((acc[c] / (step * step)) * a / 255); // premultiply
-        o[3] = uint8_t(a);
+        for (int c = 0; c < 3; ++c) o[c] = uint8_t(acc[c] / (cnt * 255));
+        o[3] = uint8_t(acc[3] / cnt);
       }
+    }
     stbi_image_free(px);
   }
   std::lock_guard lock(*m);
   out->push_back(std::move(d));
 }
 
-void ImageCache::startLoad(const std::string& uri) {
+void ImageCache::startLoad(const std::string& uri, ImageTexture& e) {
   auto m = readyMutex_;
   auto out = ready_;
+  const uint64_t id = e.loadId = ++nextLoadId_;
+  const int bw = e.boxW, bh = e.boxH;
   if (uri.rfind("http://", 0) == 0 || uri.rfind("https://", 0) == 0) {
     static auto client = facebook::react::getHttpClientFactory()();
     auto body = std::make_shared<std::string>();
@@ -77,24 +113,28 @@ void ImageCache::startLoad(const std::string& uri) {
     cb.onBody = [body](std::unique_ptr<folly::IOBuf> buf) {
       for (auto& r : *buf) body->append(reinterpret_cast<const char*>(r.data()), r.size());
     };
-    cb.onResponseComplete = [m, out, uri, body, status](std::string error, bool) {
+    cb.onResponseComplete = [m, out, uri, body, status, id, bw, bh](std::string error, bool) {
       if (!error.empty() || *status >= 400) {
+        Decoded d;
+        d.uri = uri;
+        d.loadId = id;
+        d.error = error.empty() ? "HTTP " + std::to_string(*status) : error;
         std::lock_guard lock(*m);
-        out->push_back({uri, 0, 0, {}, error.empty() ? "HTTP " + std::to_string(*status) : error});
+        out->push_back(std::move(d));
         return;
       }
-      decode(m, out, uri, std::move(*body));
+      decode(m, out, uri, id, bw, bh, std::move(*body));
     };
     client->sendRequest(std::move(cb), "GET", uri, {}, {}, 30000, std::nullopt).release(); // token not needed
     return;
   }
   std::string path = uri.rfind("file://", 0) == 0 ? uri.substr(7) : uri;
   if (!path.empty() && path[0] != '/') path = appDir_ + "/" + path;
-  std::thread([m, out, uri, path] {
+  std::thread([m, out, uri, path, id, bw, bh] {
     std::ifstream f(path, std::ios::binary);
     std::stringstream ss;
     ss << f.rdbuf();
-    decode(m, out, uri, ss.str());
+    decode(m, out, uri, id, bw, bh, ss.str());
   }).detach();
 }
 
@@ -106,8 +146,15 @@ bool ImageCache::uploadReady() {
   }
   for (auto& d : batch) {
     auto it = entries_.find(d.uri);
-    if (it == entries_.end()) continue;
+    if (it == entries_.end() || it->second.loadId != d.loadId) continue; // dropped, or a newer load
     auto& e = it->second;
+    if (e.reloading) { // a bigger decode of a Ready image: replace its texture, or keep it on failure
+      e.reloading = false;
+      if (!d.error.empty()) continue;
+      glDeleteTextures(1, &e.texture);
+      e.texture = 0;
+      bytes_ -= size_t(e.width) * e.height * 4;
+    }
     if (!d.error.empty()) {
       e.state = ImageTexture::State::Failed;
       e.error = d.error;
@@ -124,6 +171,8 @@ bool ImageCache::uploadReady() {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     e.width = d.width;
     e.height = d.height;
+    e.sourceWidth = d.sourceWidth;
+    e.sourceHeight = d.sourceHeight;
     e.state = ImageTexture::State::Ready;
     bytes_ += size_t(d.width) * d.height * 4;
   }

@@ -28,6 +28,9 @@ using namespace facebook::react;
 
 namespace rnwebos {
 
+static int imageBoxW(const ShadowView& sv, const Mat4& m, const ImageProps& p, float scale);
+static int imageBoxH(const ShadowView& sv, const Mat4& m, const ImageProps& p, float scale);
+
 // Whether a line goes to the right edge: Right, or the paragraph's start/end side by its direction
 // (natural, start and justified follow the start side; end the other one).
 static bool alignsRight(TextAlignment a, bool rtl) {
@@ -235,7 +238,8 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
       // an image within a screen of the visible area starts loading, so it is ready when scrolled in
       if (std::strcmp(sv.componentName, "Image") == 0 && !outsideClip(model, box.width, box.height, float(fbWidth_))) {
         const auto& ip = static_cast<const ImageProps&>(*sv.props);
-        if (!ip.sources.empty() && !ip.sources.front().uri.empty()) images_.get(ip.sources.front().uri);
+        if (!ip.sources.empty() && !ip.sources.front().uri.empty())
+          images_.get(ip.sources.front().uri, imageBoxW(sv, model, ip, scale), imageBoxH(sv, model, ip, scale));
       }
       if (clips || node.children.empty()) return;
     }
@@ -494,12 +498,24 @@ void GLMountingManager::paintParagraph(const ShadowView& sv, const Mat4& model, 
 
 namespace rnwebos {
 
+// The pixels an Image covers on screen (its frame, scaled by its transforms), to decode it no
+// bigger; 0 (full size) for resize modes that draw the image at its own size.
+static float onScreenScale(const Mat4& m) { return std::max(std::hypot(m[0], m[1]), std::hypot(m[4], m[5])); }
+static int imageBoxW(const ShadowView& sv, const Mat4& m, const ImageProps& p, float scale) {
+  if (p.resizeMode == ImageResizeMode::Center || p.resizeMode == ImageResizeMode::None) return 0;
+  return std::max(1, int(std::ceil(sv.layoutMetrics.frame.size.width * scale * onScreenScale(m))));
+}
+static int imageBoxH(const ShadowView& sv, const Mat4& m, const ImageProps& p, float scale) {
+  if (p.resizeMode == ImageResizeMode::Center || p.resizeMode == ImageResizeMode::None) return 0;
+  return std::max(1, int(std::ceil(sv.layoutMetrics.frame.size.height * scale * onScreenScale(m))));
+}
+
 void GLMountingManager::paintImage(const ShadowView& sv, const Mat4& model, const float radii[4], float opacity,
                                    float scale) {
   const auto& props = static_cast<const ImageProps&>(*sv.props);
   if (props.sources.empty() || props.sources.front().uri.empty()) return;
   const std::string& uri = props.sources.front().uri;
-  const ImageTexture& tex = images_.get(uri);
+  const ImageTexture& tex = images_.get(uri, imageBoxW(sv, model, props, scale), imageBoxH(sv, model, props, scale));
 
   // onLoad / onError, once per (view, uri)
   if (tex.state != ImageTexture::State::Loading && sv.eventEmitter) {
@@ -509,7 +525,7 @@ void GLMountingManager::paintImage(const ShadowView& sv, const Mat4& model, cons
       auto emitter = std::static_pointer_cast<const ImageEventEmitter>(sv.eventEmitter);
       if (tex.state == ImageTexture::State::Ready) {
         ImageSource src = props.sources.front();
-        src.size = {Float(tex.width), Float(tex.height)};
+        src.size = {Float(tex.sourceWidth), Float(tex.sourceHeight)};
         emitter->onLoad(src);
       } else {
         emitter->onError(ImageErrorInfo{.error = tex.error});
@@ -520,7 +536,7 @@ void GLMountingManager::paintImage(const ShadowView& sv, const Mat4& model, cons
   if (tex.state != ImageTexture::State::Ready) return;
 
   const float bw = sv.layoutMetrics.frame.size.width * scale, bh = sv.layoutMetrics.frame.size.height * scale;
-  const float iw = float(tex.width), ih = float(tex.height);
+  const float iw = float(tex.sourceWidth), ih = float(tex.sourceHeight); // the texture may be smaller
   float dest[4] = {0, 0, bw, bh};
   switch (props.resizeMode) {
     case ImageResizeMode::Cover:

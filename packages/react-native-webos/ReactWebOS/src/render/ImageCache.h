@@ -16,15 +16,22 @@ namespace rnwebos {
 struct ImageTexture {
   enum class State { Loading, Ready, Failed } state = State::Loading;
   GLuint texture = 0;
-  int width = 0, height = 0;
+  int width = 0, height = 0;             // the texture (decoded at the size it is drawn)
+  int sourceWidth = 0, sourceHeight = 0; // the image file
   std::string error;
+  // the box the current/last load was decoded for (0x0 = full size); a load in flight, its id
+  int boxW = 0, boxH = 0;
+  bool reloading = false;
+  uint64_t loadId = 0;
 };
 
 class ImageCache {
  public:
   void setAppDir(const std::string& dir) { appDir_ = dir; }
-  // UI thread. Starts a load on first use.
-  const ImageTexture& get(const std::string& uri);
+  // UI thread. Starts a load on first use. boxW x boxH: the pixels it is drawn in (0x0: full
+  // size); the image is decoded no larger than needed to cover it, and loaded again, bigger, when a
+  // larger box is asked for later (the smaller texture is drawn meanwhile).
+  const ImageTexture& get(const std::string& uri, int boxW = 0, int boxH = 0);
   // UI thread: uploads decoded images; returns true if any became ready/failed (repaint).
   bool uploadReady();
   // UI thread: drop textures not used for a while when over budget.
@@ -36,13 +43,15 @@ class ImageCache {
  private:
   struct Decoded {
     std::string uri;
-    int width = 0, height = 0;
+    uint64_t loadId = 0;
+    int width = 0, height = 0, sourceWidth = 0, sourceHeight = 0;
     std::vector<uint8_t> rgba;
     std::string error;
   };
-  void startLoad(const std::string& uri);
+  void startLoad(const std::string& uri, ImageTexture& e);
   static void decode(std::shared_ptr<std::mutex> m, std::shared_ptr<std::vector<Decoded>> out,
-                     std::string uri, std::string bytes);
+                     std::string uri, uint64_t loadId, int boxW, int boxH, std::string bytes);
+  uint64_t nextLoadId_ = 0;
 
   std::string appDir_;
   std::unordered_map<std::string, ImageTexture> entries_;
