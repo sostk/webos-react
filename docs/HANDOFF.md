@@ -132,7 +132,7 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 | Remote focus, BackHandler, Magic Remote pointer/click/wheel | ✅ |
 | ScrollView/FlatList, Image, fetch/XHR, WebSocket, Animated (native driver) | ✅ |
 | Luna bus (`Luna.call/subscribe`, media calls via a `com.webos.media.client.*` name) | ✅ |
-| TextInput (single line, TV keyboard), Alert | ✅ |
+| TextInput (single line and `multiline`, `numberOfLines`, `submitBehavior`, TV keyboard), Alert, `Alert.prompt` | ✅ on the TV |
 | CLI (run/dev/log/bundle/package/install, --release, init + template), Metro, Fast Refresh | ✅ |
 | `<Video>` (LG NDL URL player) | ✅ picture seen on the TV (webOS 6.5). Plays on VMs webOS 1, 2, 3, 3.5, 4 (LK), 4.5 (UM7500), 5, 6-k7lp, 22–26 |
 | `<Video>`: `resizeMode` contain/cover/stretch, `volume`/`muted`, `rate`, seek, repeat, HLS | ✅ on webOS 24 VM; resizeMode and rate checked on the TV with vtgrab (volume heard: **untested**) |
@@ -178,8 +178,11 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
    - `NDL_MediaSelectTrack` on webOS < 5 and on the VMs: looked up optionally, only tried on the TV.
    - DRM is out of scope for now.
    - Multiple simultaneous `<Video>` on webOS 5+ (slots exist; untested).
-3. **Multiline TextInput and `Alert.prompt`.** The editor in `GLMountingManager` is single-line.
-   TextInput already has a native component and the TV keyboard.
+3. **TextInput follow-ups** (multiline and `Alert.prompt` are done; demo: `{"screen":"input"}`):
+   - The TV keyboard covers an input in the bottom ~40% of the screen. Scroll the focused input
+     above the panel while editing (as Android's adjustResize does); the prompt dialog already moves up.
+   - The caret is always at the end: no moving it inside the text, no selection (`setSelection`
+     is a no-op). `Alert.prompt` 'login-password' has one (password) field.
 4. **Performance and memory:**
    - Partial redraw: the renderer repaints the whole frame each tick.
    - Texture/glyph-atlas budgets for 1–1.5 GB TVs.
@@ -211,5 +214,9 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
   while playing, paused around it, with a seek to un-stick it. Works for MP4 embedded tracks.
   `Video.js` skips it for HLS/DASH with a warning.
 - The runtime logs only every 20th `currentTime` event: count them accordingly.
+- The TV keyboard only rises when the window has input focus. Right after launch it may not
+  have it yet (autoFocus, a prompt at launch): `SDLWindow` shows it again on FOCUS_GAINED.
+- Mounting commands (focus, scrollTo) run after the same batch's mutations, so they reach views
+  mounted in that batch (autoFocus used to be dropped as "unsupported").
 - `package-webos` bundles before packaging. If you script around the CLI, bundle first, or you
   ship stale JS.

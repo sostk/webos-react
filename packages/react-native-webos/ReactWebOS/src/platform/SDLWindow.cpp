@@ -82,6 +82,7 @@ void SDLWindow::destroy() {
 }
 
 void SDLWindow::showKeyboard(bool show) {
+  keyboardWanted_ = show;
   if (show) {
     // The panel only rises when the window holds keyboard focus (SDL_WINDOW_INPUT_FOCUS); if it
     // doesn't, SDL enables text events and silently skips the panel. Log it, and ask for focus.
@@ -118,6 +119,15 @@ bool SDLWindow::pump(int timeoutMs, const std::function<void(const RemoteKey&)>&
         if (onKey) onKey(k);
         break;
       }
+      case SDL_WINDOWEVENT:
+        // asked for before the window had focus (an autoFocus input or a prompt at launch): the
+        // panel was skipped, so ask again now
+        if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED && keyboardWanted_) {
+          std::printf("[keyboard] window focused: showing the keyboard\n");
+          SDL_StopTextInput();
+          SDL_StartTextInput();
+        }
+        break;
       case SDL_TEXTINPUT: {
         // LG's fork inserts `Uint32 inputSource` before text[] (text at +16, not stock +12).
         // inputSource is a small integer, so a printable byte at +12 means a stock layout.

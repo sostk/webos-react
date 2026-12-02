@@ -79,5 +79,5 @@ Decisions:
 | M8 breadth | Beanjar matrix webOS 1→26 (see docs/MATRIX.md), video, perf/memory | in progress |
 
 Next: video playback (per-release media APIs: exported video window on webOS 5+, older paths
-per Native Jelly/Moonlight), Unicode bidi, multiline TextInput, Alert.prompt, partial redraw
+per Native Jelly/Moonlight), Unicode bidi, multiline TextInput, Alert.prompt (done), partial redraw
 and memory budget, an app template (`init`).

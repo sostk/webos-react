@@ -2,6 +2,7 @@
 #include "../text/TextLayout.h"
 #include <react/renderer/graphics/Color.h>
 #include <algorithm>
+#include <limits>
 
 using namespace facebook::react;
 
@@ -22,26 +23,74 @@ bool DialogOverlay::adoptPending() {
   if (!open_ && !queue_.empty()) {
     open_ = true;
     const auto& s = queue_.front().first;
-    // start on the last non-cancel button (the affirmative one, by RN/iOS convention)
-    focused_ = int(s.buttons.size()) - 1;
-    if (focused_ == s.cancelIndex && focused_ > 0) focused_--;
+    focused_ = affirmative(); // the affirmative button, by RN/iOS convention
+    text_ = s.text;
+    fieldFocused_ = s.prompt;
+    if (s.prompt) setEditing(true); // a prompt opens ready to type
     return true;
   }
   return false;
 }
 
+int DialogOverlay::affirmative() const {
+  const auto& s = queue_.front().first;
+  int i = int(s.buttons.size()) - 1;
+  if (i == s.cancelIndex && i > 0) i--;
+  return i;
+}
+
+void DialogOverlay::setEditing(bool on) {
+  if (editing_ == on) return;
+  editing_ = on;
+  if (keyboard_) keyboard_(on);
+}
+
 void DialogOverlay::finish(int index) {
+  setEditing(false);
   auto [spec, result] = std::move(queue_.front());
   queue_.erase(queue_.begin());
   open_ = false;
-  if (result) result(index);
+  std::string text = spec.prompt ? std::move(text_) : std::string();
+  text_.clear();
+  if (result) result(index, text);
   adoptPending(); // next queued alert, if any
+}
+
+bool DialogOverlay::onText(const std::string& utf8) {
+  if (!isEditing()) return false;
+  for (char c : utf8)
+    if (c != '\n' && c != '\r') text_ += c;
+  return true;
 }
 
 bool DialogOverlay::onKey(uint32_t code) {
   if (!open_) return false;
   const auto& s = queue_.front().first;
   int n = int(s.buttons.size());
+  if (editing_) { // the keyboard panel owns the remote
+    switch (code) {
+      case 8: // backspace: a whole UTF-8 code point
+        if (!text_.empty()) {
+          size_t i = text_.size() - 1;
+          while (i > 0 && (static_cast<unsigned char>(text_[i]) & 0xC0) == 0x80) --i;
+          text_.erase(i);
+        }
+        break;
+      case 13: finish(affirmative()); break; // Enter: confirm
+      case 461: setEditing(false); break;    // BACK: keyboard down, the dialog stays
+      default: break;
+    }
+    return true;
+  }
+  if (s.prompt) {
+    if (code == 38 && !fieldFocused_) { fieldFocused_ = true; return true; }   // up: the field
+    if (code == 40 && fieldFocused_) { fieldFocused_ = false; return true; }   // down: the buttons
+    if (fieldFocused_) {
+      if (code == 13) setEditing(true);
+      else if (code == 461) { if (s.cancelIndex >= 0) finish(s.cancelIndex); else if (s.cancelable) finish(-1); }
+      return true;
+    }
+  }
   switch (code) {
     case 37: focused_ = std::max(0, focused_ - 1); break;          // left
     case 39: focused_ = std::min(n - 1, focused_ + 1); break;      // right
@@ -92,8 +141,11 @@ void DialogOverlay::paint(GLPainter& painter, int fbW, int fbH, float scale) {
     buttonsW += labels.back().width + 2 * bPadX;
   }
   buttonsW += gap * float(s.buttons.size() - 1);
-  const float H = pad + title.height + (s.message.empty() ? 0 : 16 + msg.height) + 40 + bH + pad;
-  const float x0 = (1920 - W) / 2, y0 = (1080 - H) / 2;
+  const float fieldH = 72, fieldGap = 28;
+  const float H = pad + title.height + (s.message.empty() ? 0 : 16 + msg.height) + (s.prompt ? fieldGap + fieldH : 0) +
+                  40 + bH + pad;
+  // centred; above the TV keyboard panel (the bottom ~40% of the screen) while it is up
+  const float x0 = (1920 - W) / 2, y0 = editing_ ? std::max(40.0f, std::min((1080 - H) / 2, 620 - H)) : (1080 - H) / 2;
 
   BoxStyle panel;
   panel.width = W * scale;
@@ -121,10 +173,58 @@ void DialogOverlay::paint(GLPainter& painter, int fbW, int fbH, float scale) {
     drawText(msg, styled(s.message, 28, FontWeight::Regular, colorFromRGBA(200, 210, 222, 255)), x0 + pad, y);
     y += msg.height;
   }
+  if (s.prompt) {
+    y += fieldGap;
+    const float fw = W - 2 * pad, fx = x0 + pad, inset = 20;
+    BoxStyle field;
+    field.width = fw * scale;
+    field.height = fieldH * scale;
+    field.fill = rgba(16, 22, 30);
+    for (float& r : field.radii) r = 12 * scale;
+    for (float& w : field.borderWidths) w = 3 * scale;
+    field.border = fieldFocused_ ? rgba(97, 218, 251) : rgba(45, 58, 74);
+    painter.drawBox(mat4Translate(fx * scale, y * scale), field);
+    // the text and, while editing, a caret after it (a sentinel fragment marks where)
+    std::string shown;
+    if (s.secure) { for (unsigned char c : text_) if ((c & 0xC0) != 0x80) shown += "\xE2\x80\xA2"; }
+    else shown = text_;
+    AttributedString str = styled(shown, 30, FontWeight::Regular, colorFromRGBA(232, 238, 245, 255));
+    AttributedString::Fragment mark;
+    mark.string = "|";
+    mark.textAttributes = str.getFragments().empty() ? TextAttributes::defaultTextAttributes() : str.getFragments().front().textAttributes;
+    mark.textAttributes.fontSize = 30;
+    const int sentinel = int(str.getFragments().size());
+    str.appendFragment(std::move(mark));
+    ParagraphAttributes one;
+    one.maximumNumberOfLines = 1;
+    auto t = layoutParagraph(str, one, std::numeric_limits<float>::infinity(), scale);
+    float caretX = 0, lineH = t.lines.empty() ? 36 : t.lines[0].height;
+    std::vector<GLPainter::GlyphQuad> q;
+    for (const auto& line : t.lines)
+      for (const auto& g : line.glyphs) if (g.fragment == sentinel) caretX = g.x;
+    float room = fw - 2 * inset, sx = caretX > room ? room - caretX : 0; // keep the caret in view
+    float ty = y + (fieldH - lineH) / 2;
+    for (const auto& line : t.lines)
+      for (const auto& g : line.glyphs) {
+        if (g.fragment == sentinel) continue;
+        float gx = fx + inset + sx + g.x + g.dx;
+        if (gx < fx + inset - 1) continue; // scrolled out on the left
+        q.push_back({g.face, g.glyph, g.pixelSize, gx * scale, (ty + line.baseline - g.dy) * scale, {0.91f, 0.93f, 0.96f, 1}});
+      }
+    painter.drawGlyphs(mat4Identity(), q, 1);
+    if (editing_) {
+      BoxStyle caret;
+      caret.width = std::max(2.0f, 2 * scale);
+      caret.height = lineH * 0.8f * scale;
+      caret.fill = rgba(97, 218, 251);
+      painter.drawBox(mat4Translate((fx + inset + sx + caretX) * scale, (ty + lineH * 0.1f) * scale), caret);
+    }
+    y += fieldH;
+  }
   y += 40;
   float bx = x0 + W - pad - buttonsW; // right-aligned row
   for (size_t i = 0; i < s.buttons.size(); ++i) {
-    bool focused = int(i) == focused_;
+    bool focused = int(i) == focused_ && !fieldFocused_;
     bool destructive = std::find(s.destructive.begin(), s.destructive.end(), int(i)) != s.destructive.end();
     float bw = labels[i].width + 2 * bPadX;
     BoxStyle btn;

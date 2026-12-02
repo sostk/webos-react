@@ -41,6 +41,7 @@ class SDLWindow {
   SDL_Window* window_{nullptr};
   SDL_GLContext gl_{nullptr};
   void* wlSurface_{nullptr};
+  bool keyboardWanted_{false}; // shown again when the window gains focus (it rises only with focus)
   void grabWaylandSurface();
   int width_{1920}, height_{1080};
 };

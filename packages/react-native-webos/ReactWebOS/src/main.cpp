@@ -258,18 +258,20 @@ int main(int argc, char** argv) {
       if (!k.pressed) return;
       if (gl->dialog().isOpen()) { // a modal Alert owns the remote
         uint32_t code = k.webosCode ? k.webosCode
-            : k.sym == SDLK_LEFT ? 37 : k.sym == SDLK_RIGHT ? 39 : k.sym == SDLK_RETURN ? 13
+            : k.sym == SDLK_LEFT ? 37 : k.sym == SDLK_RIGHT ? 39 : k.sym == SDLK_UP ? 38 : k.sym == SDLK_DOWN ? 40
+            : k.sym == SDLK_RETURN ? 13 : k.sym == SDLK_BACKSPACE ? 8
             : (k.sym == SDLK_ESCAPE || k.sym == SDLK_AC_BACK) ? 461 : 0;
+        if (k.repeat && code != 8) return; // held keys repeat only backspace
         if (gl->dialog().onKey(code)) dirty = true;
         return;
       }
       using D = rnwebos::FocusDirection;
       auto& focus = gl->focus();
       // While a TextInput is being edited the keyboard panel owns the remote: backspace edits,
-      // Enter/OK submits, BACK ends editing.
+      // Enter/OK submits (or starts a new line: submitBehavior), BACK ends editing.
       if (gl->isEditing()) {
         if (k.webosCode == 8 || k.sym == SDLK_BACKSPACE) gl->backspace();
-        else if (!k.repeat && (k.webosCode == 13 || k.sym == SDLK_RETURN)) gl->endEditing(true);
+        else if (k.webosCode == 13 || k.sym == SDLK_RETURN) { if (!k.repeat) gl->enter(); }
         else if (!k.repeat && (k.webosCode == 461 || k.sym == SDLK_ESCAPE || k.sym == SDLK_AC_BACK)) gl->endEditing(false);
         return;
       }
@@ -306,7 +308,11 @@ int main(int argc, char** argv) {
       }
     };
     gl->setKeyboardHandler([&window](bool show) { window.showKeyboard(show); });
-    auto onText = [&](const std::string& t) { gl->insertText(t); };
+    gl->dialog().setKeyboardHandler([&window](bool show) { window.showKeyboard(show); });
+    auto onText = [&](const std::string& t) {
+      if (gl->dialog().onText(t)) dirty = true; // a prompt's field
+      else gl->insertText(t);
+    };
     rnwebos::DevKeyFifo devKeys;
     devKeys.open("/tmp/" + std::string(std::strrchr(argv[0], '/') ? std::strrchr(argv[0], '/') + 1 : argv[0]) + "-dev/keys");
     while (window.pump(dirty ? 0 : 8, onKey, onPointer, onText)) {

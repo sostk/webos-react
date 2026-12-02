@@ -1,5 +1,8 @@
-// Native modal dialog for Alert.alert on webOS: drawn above every surface, owns the remote while
-// open (Left/Right choose, OK confirms, BACK cancels when cancelable).
+// Native modal dialog for Alert.alert / Alert.prompt on webOS: drawn above every surface, owns the
+// remote while open (Left/Right choose, OK confirms, BACK cancels when cancelable). A prompt has a
+// text field above the buttons: it opens with the field focused and the TV keyboard up; Enter on
+// the keyboard confirms with the affirmative button, BACK closes the keyboard, Up/Down move between
+// the field (OK edits it again) and the buttons.
 #pragma once
 #include "GLPainter.h"
 #include <functional>
@@ -15,10 +18,13 @@ struct DialogSpec {
   int cancelIndex = -1;               // button chosen by BACK, -1 = none
   std::vector<int> destructive;       // indices drawn in red
   bool cancelable = true;             // BACK dismisses even without a cancel button
+  bool prompt = false;                // a text field (Alert.prompt)
+  bool secure = false;                // shown as bullets
+  std::string text;                   // the field's initial text
 };
 
-// result: button index, or -1 when dismissed without one
-using DialogResult = std::function<void(int)>;
+// result: button index, or -1 when dismissed without one; the prompt's text ("" for an alert)
+using DialogResult = std::function<void(int, const std::string&)>;
 
 class DialogOverlay {
  public:
@@ -26,10 +32,19 @@ class DialogOverlay {
   bool adoptPending();                                // UI thread: returns true if one opened
   bool isOpen() const { return open_; }
   bool onKey(uint32_t webosCode);                     // UI thread; true = consumed, repaint
+  bool onText(const std::string& utf8);               // UI thread: typed text, while the field is edited
+  bool isEditing() const { return open_ && editing_; }
+  void setKeyboardHandler(std::function<void(bool)> h) { keyboard_ = std::move(h); }
   void paint(GLPainter& painter, int fbWidth, int fbHeight, float scale);
 
  private:
   void finish(int index);
+  int affirmative() const;    // the button Enter confirms with: the last non-cancel one
+  void setEditing(bool on);
+  std::function<void(bool)> keyboard_;
+  bool editing_ = false;      // the TV keyboard is up for the field
+  bool fieldFocused_ = false; // focus on the field (else on button focused_)
+  std::string text_;
   std::mutex mutex_;
   std::vector<std::pair<DialogSpec, DialogResult>> pending_;
   std::vector<std::pair<DialogSpec, DialogResult>> queue_; // shown one after another

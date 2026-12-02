@@ -47,12 +47,12 @@ webOS projects (Native Jelly/PlxNative, Moonlight, Kodi, Flutter).
 | Animated with `useNativeDriver` (RN's C++ animated) | ✅ |
 | Magic Remote: hover focus, click, wheel scroll | ✅ |
 | Luna service bus from JS (`react-native-webos` `Luna.call/subscribe`) | ✅ |
-| TextInput: native component + the TV's on-screen keyboard | ✅ |
-| Alert: native modal dialog driven by the remote | ✅ |
+| TextInput: native component + the TV's on-screen keyboard; single-line and `multiline` (wraps, grows or `numberOfLines`), `submitBehavior` | ✅ |
+| Alert: native modal dialog driven by the remote; `Alert.prompt` (plain/secure text field, TV keyboard) | ✅ |
 | CLI: `run-webos` / `dev-webos` / `log-webos` / ..., `--release`, `init` + template | ✅ |
 | Developer Mode (ares) transport | written, not yet verified on a non-rooted TV |
 | `<Video>`: LG NDL media player (webOS 1-26), MP4 and HLS, `resizeMode`, `volume`/`muted`, `rate`, seek + `onSeek`, repeat, reopen, audio tracks (`audioTracks`, `selectedAudioTrack`), `onBuffer`, `loadTimeout`; HTTPS on webOS 1 via a loopback bridge | ✅ picture verified on a webOS 6.5 TV; playback on Beanjar webOS 1-26 (see docs/MATRIX.md) |
-| Alert.prompt, multiline TextInput, partial redraw | ⏳ next |
+| Partial redraw, subtitles | ⏳ next |
 
 Verified on a real LG TV (webOS 6.5.3, Mali-G51) and on Beanjar VMs (see `docs/MATRIX.md`).
 

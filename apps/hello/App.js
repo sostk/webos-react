@@ -75,6 +75,62 @@ function BidiScreen() {
 
 // launch with {"audioLanguage":"de"} (audio track), {"seekTo":30} (seek 3 s after load, onSeek),
 // {"audioLanguageLater":"fr"} (switch 8 s after load), {"loadTimeout":ms} (onError when the media never loads)
+// launch with {"screen":"input"} ({"prompt":"name"|"pin"|"later"} opens an Alert.prompt): multiline TextInput (grows / fixed numberOfLines), single line,
+// submitBehavior, and the events they send
+function InputScreen({prompt}) {
+  const [log, setLog] = useState([]);
+  const note = line => { console.log('input', line); setLog(l => [...l.slice(-7), line]); };
+  const [name, setName] = useState('Living room TV');
+  const askName = () => Alert.prompt('Rename', 'A name for this TV', [
+    {text: 'Cancel', style: 'cancel', onPress: t => note(`prompt cancel: ${JSON.stringify(t)}`)},
+    {text: 'Save', onPress: t => { setName(t); note(`prompt save: ${JSON.stringify(t)}`); }},
+  ], 'plain-text', name);
+  const askPin = () => Alert.prompt('PIN', 'Enter the parental PIN', pin => note(`pin: ${JSON.stringify(pin)}`), 'secure-text');
+  useEffect(() => { // "later": while the notes field is being edited
+    if (prompt === 'name') askName();
+    else if (prompt === 'pin') askPin();
+    else if (prompt === 'later') setTimeout(askName, 4000);
+  }, []); // eslint-disable-line
+  const [notes, setNotes] = useState('');
+  const field = {color: '#e8eef5', fontSize: 30, backgroundColor: '#1b2836', borderRadius: 10, width: 760,
+                 paddingHorizontal: 16, paddingVertical: 10, marginBottom: 8};
+  const label = {color: '#7f93a8', fontSize: 22, marginTop: 18, marginBottom: 6};
+  return (
+    <View style={{flex: 1, backgroundColor: '#101820', padding: 60, flexDirection: 'row'}}>
+      <View>
+        <Text style={label}>multiline, grows with its text (Enter = new line, BACK = done)</Text>
+        <TextInput style={field} multiline placeholder="Notes…" placeholderTextColor="#6b7c8f" value={notes}
+          onChangeText={t => { setNotes(t); note(`notes: ${JSON.stringify(t)}`); }}
+          onEndEditing={e => note(`notes end: ${e.nativeEvent.text.split('\n').length} lines`)} autoFocus={!prompt || prompt === 'later'} />
+        <Text style={label}>multiline, numberOfLines 4 (scrolls to the caret)</Text>
+        <TextInput style={field} multiline numberOfLines={4} defaultValue={'one\ntwo\nthree'}
+          onEndEditing={e => note(`fixed end: ${JSON.stringify(e.nativeEvent.text)}`)} />
+        <Text style={label}>multiline, submitBehavior "submit"</Text>
+        <TextInput style={field} multiline submitBehavior="submit"
+          onSubmitEditing={e => note(`submit: ${JSON.stringify(e.nativeEvent.text)}`)} />
+        <Text style={label}>single line (Enter submits and closes)</Text>
+        <TextInput style={field} placeholder="Search" placeholderTextColor="#6b7c8f"
+          onSubmitEditing={e => note(`single submit: ${JSON.stringify(e.nativeEvent.text)}`)} />
+      </View>
+      <View style={{marginLeft: 60, flex: 1}}>
+        <Text style={label}>Alert.prompt</Text>
+        <View style={{flexDirection: 'row', marginBottom: 20}}>
+          <Pressable onPress={askName} style={({focused}) => [{padding: 14, borderRadius: 10, marginRight: 16,
+            backgroundColor: focused ? '#2d5f74' : '#1b2836'}]}>
+            <Text style={{color: '#e8eef5', fontSize: 26}}>Rename: {name}</Text>
+          </Pressable>
+          <Pressable onPress={askPin} style={({focused}) => [{padding: 14, borderRadius: 10,
+            backgroundColor: focused ? '#2d5f74' : '#1b2836'}]}>
+            <Text style={{color: '#e8eef5', fontSize: 26}}>PIN…</Text>
+          </Pressable>
+        </View>
+        <Text style={label}>events</Text>
+        {log.map((l, i) => <Text key={i} style={{color: '#e8eef5', fontSize: 24}}>{l}</Text>)}
+      </View>
+    </View>
+  );
+}
+
 // launch with {"cycle":true}: the player steps through resizeMode / volume / mute / rate, 8 s each
 const VIDEO_STEPS = [
   {name: 'contain', resizeMode: 'contain'},
@@ -103,6 +159,7 @@ function useVideoSteps(enabled) {
 
 export default function App({launchParams = {}}) {
   if (launchParams.screen === 'bidi') return <BidiScreen />;
+  if (launchParams.screen === 'input') return <InputScreen prompt={launchParams.prompt} />;
   const videoUri = launchParams.video || DEFAULT_VIDEO; // launch with {"video": URL} to try another file
   const [selected, setSelected] = useState(null);
   const [query, setQuery] = useState('');

@@ -33,6 +33,11 @@ class WebOSTextInputProps final : public ViewProps, public BaseTextProps {
   int maxLength{0}; // 0 = unlimited
   int mostRecentEventCount{0};
   bool autoFocus{false};
+  bool multiline{false};
+  int numberOfLines{0};            // multiline: height of this many lines (0: grows with the text)
+  // What Enter does while editing: "blurAndSubmit" (single-line default), "submit" (keyboard stays
+  // up), "newline" (multiline default). Resolved by TextInput.webos.js.
+  std::string submitBehavior;
 };
 
 class WebOSTextInputEventEmitter : public ViewEventEmitter {
@@ -53,7 +58,8 @@ class WebOSTextInputShadowNode final
     traits.set(ShadowNodeTraits::Trait::MeasurableYogaNode);
     return traits;
   }
-  // Single line: content width of the text (or placeholder), height of one line.
+  // Single line: content width of the text (or placeholder), height of one line. Multiline: the
+  // text wrapped to the available width; numberOfLines lines high when set.
   Size measureContent(const LayoutContext& layoutContext, const LayoutConstraints& layoutConstraints) const override;
 };
 
@@ -62,5 +68,9 @@ using WebOSTextInputComponentDescriptor = ConcreteComponentDescriptor<WebOSTextI
 // Shared by measurement and painting: the attributed string a WebOSTextInput shows.
 AttributedString webosTextInputDisplayString(const WebOSTextInputProps& props, const std::string& text,
                                              bool forMeasure);
+// The text as shown (bullets when secure, no placeholder) followed by a one-character sentinel
+// fragment, the last one: laid out, the sentinel's glyph marks where the caret goes (after
+// trailing spaces, on the new line after a trailing newline, at the logical end in RTL text).
+AttributedString webosTextInputCaretString(const WebOSTextInputProps& props, const std::string& text);
 
 } // namespace facebook::react

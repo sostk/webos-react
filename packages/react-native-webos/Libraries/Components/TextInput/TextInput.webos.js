@@ -1,8 +1,10 @@
 // <TextInput> for webOS.
 //
-// A single-line input rendered natively. On a TV it is a focusable item like any other: the D-pad
-// focuses it (onFocus/onBlur), OK opens the TV's on-screen keyboard, Enter submits
-// (onSubmitEditing), BACK closes the keyboard (onEndEditing).
+// An input rendered natively, single-line or `multiline` (wrapped; grows with its text, or
+// `numberOfLines` high and scrolled to the caret). On a TV it is a focusable item like any other:
+// the D-pad focuses it (onFocus/onBlur), OK opens the TV's on-screen keyboard, BACK closes it
+// (onEndEditing). Enter follows `submitBehavior` as on the other platforms: single-line
+// 'blurAndSubmit' by default (onSubmitEditing, keyboard closes), multiline 'newline'.
 //
 // `value` makes it controlled, with React Native's usual protocol: native reports each change with
 // an event count, and the `text` it receives back with mostRecentEventCount >= that count wins.
@@ -11,6 +13,13 @@ import {useCallback, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import StyleSheet from '../../StyleSheet/StyleSheet';
 import TextInputState from './TextInputState';
 import WebOSTextInputNativeComponent, {Commands} from './WebOSTextInputNativeComponent';
+
+// as React Native resolves it: submitBehavior, else the older blurOnSubmit, else by multiline
+function resolveSubmitBehavior(submitBehavior, blurOnSubmit, multiline) {
+  if (submitBehavior != null) return submitBehavior;
+  if (blurOnSubmit != null) return blurOnSubmit ? 'blurAndSubmit' : multiline ? 'newline' : 'submit';
+  return multiline ? 'newline' : 'blurAndSubmit';
+}
 
 function TextInputImpl(props, forwardedRef) {
   const {
@@ -31,7 +40,11 @@ function TextInputImpl(props, forwardedRef) {
     maxLength,
     autoFocus = false,
     focusable = true,
-    multiline,
+    multiline = false,
+    numberOfLines,
+    rows,
+    submitBehavior,
+    blurOnSubmit,
     ...rest
   } = props;
 
@@ -110,6 +123,9 @@ function TextInputImpl(props, forwardedRef) {
       selectionColor={selectionColor}
       secureTextEntry={secureTextEntry}
       maxLength={maxLength}
+      multiline={multiline}
+      numberOfLines={multiline ? rows ?? numberOfLines ?? 0 : 0}
+      submitBehavior={resolveSubmitBehavior(submitBehavior, blurOnSubmit, multiline)}
       onChange={handleChange}
       onSubmitEditing={onSubmitEditing}
       onEndEditing={onEndEditing}

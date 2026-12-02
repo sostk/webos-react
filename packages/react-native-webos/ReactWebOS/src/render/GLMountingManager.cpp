@@ -6,6 +6,7 @@
 #include "../modules/MediaPlayerModule.h"
 #include "../platform/VideoPlane.h"
 #include "../text/TextLayout.h"
+#include <optional>
 #include <react/renderer/components/image/ImageEventEmitter.h>
 #include <react/renderer/components/image/ImageProps.h>
 #include <react/renderer/components/scrollview/ScrollViewEventEmitter.h>
@@ -100,6 +101,18 @@ bool GLMountingManager::drainPending() {
     batch.swap(pending_);
     commands.swap(pendingCommands_);
   }
+  for (auto& p : batch) {
+    auto& tree = trees_[p.surfaceId];
+    if (!tree) tree = std::make_unique<ViewTree>(p.surfaceId); // root view tag == surface id
+    tree->apply(p.mutations);
+    if (onMounted_) onMounted_(p.surfaceId);
+  }
+  if (!batch.empty()) { // before the commands: they may address a view mounted in this batch (autoFocus)
+    syncEditors();
+    syncVideos();
+    refreshScrollers();
+  }
+  bool commandsChanged = !commands.empty();
   for (auto& c : commands) {
     if (auto ed = editors_.find(c.tag); ed != editors_.end()) {
       if (c.name == "focus") beginEditing(c.tag);
@@ -121,22 +134,15 @@ bool GLMountingManager::drainPending() {
     if (c.name == "scrollTo") setScrollTarget(sc, {Float(num(0, 0)), Float(num(1, 0))}, flag(2));
     else if (c.name == "scrollToEnd") setScrollTarget(sc, {sc.content.width, sc.content.height}, flag(0));
   }
-  for (auto& p : batch) {
-    auto& tree = trees_[p.surfaceId];
-    if (!tree) tree = std::make_unique<ViewTree>(p.surfaceId); // root view tag == surface id
-    tree->apply(p.mutations);
-    if (onMounted_) onMounted_(p.surfaceId);
-  }
   bool dialogOpened = dialog_.adoptPending();
+  if (dialogOpened && editing_ >= 0) { // the dialog takes the remote and the keyboard
+    endEditing(false);                  // (which hides the keyboard: a prompt wants it back)
+    if (dialog_.isEditing() && keyboard_) keyboard_(true);
+  }
   bool imagesChanged = images_.uploadReady() || dialogOpened;
   images_.trim(96u << 20); // texture budget: TVs have 1-3 GB shared with the GPU
-  if (imagesChanged && batch.empty()) return true;
-  if (!batch.empty()) {
-    syncEditors();
-    syncVideos();
-    refreshScrollers();
-    focus_.update(trees_, targetOffsets());
-  }
+  if ((imagesChanged || commandsChanged) && batch.empty()) return true;
+  if (!batch.empty()) focus_.update(trees_, targetOffsets());
   return !batch.empty();
 }
 
@@ -569,6 +575,7 @@ void GLMountingManager::insertText(const std::string& utf8) {
   const HostView* v = findView(editing_);
   auto& ed = editors_[editing_];
   int maxLength = v && v->view.props ? static_cast<const WebOSTextInputProps&>(*v->view.props).maxLength : 0;
+  bool multiline = v && v->view.props && static_cast<const WebOSTextInputProps&>(*v->view.props).multiline;
   std::string add;
   size_t count = 0;
   for (unsigned char ch : ed.text) count += (ch & 0xC0) != 0x80;
@@ -577,6 +584,7 @@ void GLMountingManager::insertText(const std::string& utf8) {
     unsigned char c = utf8[i];
     if (c >= 0xF0) len = 4; else if (c >= 0xE0) len = 3; else if (c >= 0xC0) len = 2;
     if (maxLength > 0 && int(count) >= maxLength) break;
+    if (c == '\r' || (c == '\n' && !multiline)) { i += len; continue; } // one line, or \n only
     add.append(utf8, i, len);
     i += len;
     count++;
@@ -596,6 +604,23 @@ void GLMountingManager::backspace() {
   ed.text.erase(i);
   caretEpoch_ = lastTick_;
   emitChange(editing_);
+}
+
+void GLMountingManager::enter() {
+  if (editing_ < 0) return;
+  const HostView* v = findView(editing_);
+  const auto* props = v && v->view.props ? &static_cast<const WebOSTextInputProps&>(*v->view.props) : nullptr;
+  const std::string behavior = props ? props->submitBehavior : std::string();
+  if (behavior == "newline" || (behavior.empty() && props && props->multiline)) {
+    insertText("\n");
+  } else if (behavior == "submit") { // the keyboard stays up
+    if (v && v->view.eventEmitter) {
+      const auto& ed = editors_[editing_];
+      std::static_pointer_cast<const WebOSTextInputEventEmitter>(v->view.eventEmitter)->onSubmitEditing(ed.text, ed.eventCount);
+    }
+  } else {
+    endEditing(true);
+  }
 }
 
 void GLMountingManager::endEditing(bool submit) {
@@ -620,45 +645,86 @@ void GLMountingManager::paintTextInput(const ShadowView& sv, const Mat4& model, 
   const auto& lm = sv.layoutMetrics;
   const auto& in = lm.contentInsets;
   float cw = lm.frame.size.width - in.left - in.right, ch = lm.frame.size.height - in.top - in.bottom;
+  const bool multiline = props.multiline, editing = editing_ == sv.tag;
   ParagraphAttributes para;
-  para.maximumNumberOfLines = 1;
-  AttributedString shown = webosTextInputDisplayString(props, text, false);
-  auto layout = layoutParagraph(shown, para, std::numeric_limits<float>::infinity(), scale);
-  bool editing = editing_ == sv.tag;
-  // keep the caret (end of text) visible: scroll the line left when it is wider than the field
-  float textW = text.empty() ? 0 : layout.width;
-  float dx = (editing && textW > cw - 2) ? cw - 2 - textW : 0;
-  const auto& frags = shown.getFragments();
+  para.maximumNumberOfLines = multiline ? 0 : 1;
+  const float wrap = multiline ? cw : std::numeric_limits<float>::infinity();
   TextAlignment align = props.textAttributes.alignment.value_or(TextAlignment::Natural);
-  if (dx == 0 && align == TextAlignment::Center) dx = (cw - layout.width) / 2;
-  else if (dx == 0 && alignsRight(align, !layout.lines.empty() && layout.lines[0].rtl)) dx = cw - layout.width;
-  float dy = (ch - layout.height) / 2; // vertically centred, like single-line inputs everywhere
+
+  // While editing, the text is laid out with the caret sentinel after it (its last fragment), and
+  // painted from that layout without the sentinel; an empty field shows its placeholder as well.
+  AttributedString body = editing ? webosTextInputCaretString(props, text) : webosTextInputDisplayString(props, text, false);
+  const int sentinel = editing ? int(body.getFragments().size()) - 1 : -1;
+  auto layout = layoutParagraph(body, para, wrap, scale);
+  std::optional<AttributedString> placeholder;
+  std::optional<TextLayoutResult> placeholderLayout;
+  if (editing && text.empty() && !props.placeholder.empty()) {
+    placeholder = webosTextInputDisplayString(props, text, false);
+    placeholderLayout = layoutParagraph(*placeholder, para, wrap, scale);
+  }
+
+  // the caret: where the sentinel landed
+  const TextLine* caretLine = nullptr;
+  float caretX = 0;
+  for (const auto& line : layout.lines)
+    for (const auto& g : line.glyphs)
+      if (g.fragment == sentinel) { caretLine = &line; caretX = g.x; }
+  auto lineWidth = [&](const TextLine& line) { // without the sentinel
+    float w = line.width;
+    for (const auto& g : line.glyphs)
+      if (g.fragment == sentinel) w -= g.advance;
+    return std::max(0.0f, w);
+  };
+  auto lineDx = [&](const TextLine& line, float w) {
+    if (align == TextAlignment::Center) return (cw - w) / 2;
+    if (alignsRight(align, line.rtl)) return cw - w;
+    return 0.0f;
+  };
+
+  // offsets: single line, vertically centred and scrolled left to keep the caret in view; multiline,
+  // from the top and scrolled up to keep the caret's line in view
+  float sx = 0, dy = 0;
+  if (!multiline) {
+    dy = (ch - layout.height) / 2;
+    if (caretLine) {
+      float cx = lineDx(*caretLine, lineWidth(*caretLine)) + caretX;
+      if (cx > cw - 2) sx = cw - 2 - cx;
+      else if (cx < 0) sx = -cx;
+    }
+  } else if (caretLine && caretLine->top + caretLine->height > ch) {
+    dy = ch - (caretLine->top + caretLine->height);
+  }
 
   pushClip(model[12] + in.left * scale, model[13] + in.top * scale, cw * scale, ch * scale);
   std::vector<GLPainter::GlyphQuad> quads;
-  float baseline = 0, lineH = 0;
-  for (const auto& line : layout.lines) {
-    baseline = line.baseline;
-    lineH = line.height;
-    for (const auto& g : line.glyphs) {
-      const auto& a = frags[g.fragment].textAttributes;
-      RGBA c = a.foregroundColor ? toRGBA(a.foregroundColor) : RGBA{0, 0, 0, 1};
-      quads.push_back({g.face, g.glyph, g.pixelSize, (in.left + dx + g.x + g.dx) * scale, (in.top + dy + line.baseline - g.dy) * scale, c});
+  auto addGlyphs = [&](const TextLayoutResult& l, const AttributedString& s, int skip) {
+    const auto& frags = s.getFragments();
+    for (const auto& line : l.lines) {
+      float dx = sx + lineDx(line, skip >= 0 ? lineWidth(line) : line.width);
+      for (const auto& g : line.glyphs) {
+        if (g.fragment == skip) continue;
+        const auto& a = frags[g.fragment].textAttributes;
+        RGBA c = a.foregroundColor ? toRGBA(a.foregroundColor) : RGBA{0, 0, 0, 1};
+        quads.push_back({g.face, g.glyph, g.pixelSize, (in.left + dx + g.x + g.dx) * scale,
+                         (in.top + dy + line.baseline - g.dy) * scale, c});
+      }
     }
-  }
+  };
+  if (placeholderLayout) addGlyphs(*placeholderLayout, *placeholder, -1);
+  addGlyphs(layout, body, sentinel);
   painter_.drawGlyphs(model, quads, opacity);
-  if (editing && caretOn_) {
+  if (editing && caretOn_ && caretLine) {
     auto attrs = TextAttributes::defaultTextAttributes();
     attrs.apply(props.textAttributes);
-    float size = std::isnan(attrs.fontSize) ? 14 : attrs.fontSize;
-    float h = lineH > 0 ? lineH : size * 1.2f;
+    float h = caretLine->height;
     BoxStyle caret;
     caret.width = std::max(2.0f, scale * 2);
     caret.height = h * 0.8f * scale;
     caret.fill = toRGBA(props.selectionColor ? props.selectionColor
                         : (attrs.foregroundColor ? attrs.foregroundColor : colorFromRGBA(0, 0, 0, 255)));
     caret.opacity = opacity;
-    float cx = in.left + dx + textW + 1, cy = in.top + dy + (baseline > 0 ? baseline - h * 0.8f * 0.85f : h * 0.1f);
+    float cx = in.left + sx + lineDx(*caretLine, lineWidth(*caretLine)) + caretX;
+    float cy = in.top + dy + caretLine->top + h * 0.1f;
     painter_.drawBox(mat4Mul(model, mat4Translate(cx * scale, cy * scale)), caret);
   }
   popClip();

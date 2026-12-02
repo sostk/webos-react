@@ -59,6 +59,7 @@ class GLMountingManager : public facebook::react::IMountingManager {
   bool hasVideo() const { return !videos_.empty(); }
   void insertText(const std::string& utf8);
   void backspace();
+  void enter();                           // Enter while editing: newline, submit or submit + end (submitBehavior)
   void endEditing(bool submit);
 
  private:
