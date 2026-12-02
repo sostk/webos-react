@@ -1,0 +1,181 @@
+#include "HttpsBridge.h"
+#include "../CurlApi.h"
+
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <cstdio>
+#include <cstring>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace rnwebos::HttpsBridge {
+namespace {
+
+std::mutex g_mutex;
+std::vector<std::string> g_urls; // /m/<index>
+int g_port = 0;
+
+bool sendAll(int fd, const char* p, size_t n) {
+  while (n > 0) {
+    ssize_t w = ::send(fd, p, n, MSG_NOSIGNAL);
+    if (w <= 0) return false;
+    p += w;
+    n -= size_t(w);
+  }
+  return true;
+}
+
+bool startsWithNoCase(const std::string& s, const char* prefix) {
+  return strncasecmp(s.c_str(), prefix, std::strlen(prefix)) == 0;
+}
+
+struct Exchange {
+  int fd = -1;
+  bool head = false;            // HEAD request: no body to forward
+  std::string status;           // last "HTTP/x y reason" seen (redirects reset it)
+  std::vector<std::string> keep; // response headers passed to the player
+  bool headSent = false;
+  bool clientGone = false;
+
+  bool sendHead() {
+    if (headSent) return true;
+    headSent = true;
+    int code = 502;
+    if (status.size() > 9) code = std::atoi(status.c_str() + 9);
+    std::string h = "HTTP/1.1 " + std::to_string(code) + (code < 300 ? " OK" : " Error") + "\r\n";
+    for (auto& k : keep) h += k + "\r\n";
+    h += "Connection: close\r\n\r\n";
+    return sendAll(fd, h.data(), h.size());
+  }
+
+  static size_t onHeader(char* data, size_t size, size_t n, void* user) {
+    auto* x = static_cast<Exchange*>(user);
+    std::string line(data, size * n);
+    while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.pop_back();
+    if (startsWithNoCase(line, "HTTP/")) { // a new response (first, or after a redirect)
+      x->status = line;
+      x->keep.clear();
+    } else if (startsWithNoCase(line, "content-length:") || startsWithNoCase(line, "content-range:") ||
+               startsWithNoCase(line, "content-type:") || startsWithNoCase(line, "accept-ranges:") ||
+               startsWithNoCase(line, "last-modified:") || startsWithNoCase(line, "etag:")) {
+      x->keep.push_back(line);
+    }
+    return size * n;
+  }
+
+  static size_t onData(char* data, size_t size, size_t n, void* user) {
+    auto* x = static_cast<Exchange*>(user);
+    if (!x->sendHead() || !sendAll(x->fd, data, size * n)) {
+      x->clientGone = true; // the player closed the connection (e.g. it seeks): stop the transfer
+      return 0;
+    }
+    return size * n;
+  }
+};
+
+void serve(int fd) {
+  // read the request head
+  std::string req;
+  char buf[2048];
+  while (req.find("\r\n\r\n") == std::string::npos && req.size() < 16384) {
+    ssize_t r = ::recv(fd, buf, sizeof buf, 0);
+    if (r <= 0) break;
+    req.append(buf, size_t(r));
+  }
+  std::string method = req.substr(0, req.find(' '));
+  size_t p1 = req.find(' '), p2 = req.find(' ', p1 + 1);
+  std::string path = p1 == std::string::npos || p2 == std::string::npos ? "" : req.substr(p1 + 1, p2 - p1 - 1);
+  std::string range;
+  for (size_t at = req.find("\r\n"); at != std::string::npos && at + 2 < req.size(); at = req.find("\r\n", at + 2)) {
+    std::string line = req.substr(at + 2, req.find("\r\n", at + 2) - (at + 2));
+    if (startsWithNoCase(line, "range:")) {
+      range = line.substr(6);
+      range.erase(0, range.find_first_not_of(' '));
+      if (startsWithNoCase(range, "bytes=")) range = range.substr(6);
+    }
+  }
+  std::string url;
+  if (path.rfind("/m/", 0) == 0) {
+    size_t i = std::strtoul(path.c_str() + 3, nullptr, 10);
+    std::lock_guard lock(g_mutex);
+    if (i < g_urls.size()) url = g_urls[i];
+  }
+  const CurlApi& api = CurlApi::get();
+  if (url.empty() || !api.ok || (method != "GET" && method != "HEAD")) {
+    const char* e = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    sendAll(fd, e, std::strlen(e));
+    ::close(fd);
+    return;
+  }
+  Exchange x;
+  x.fd = fd;
+  x.head = method == "HEAD";
+  CURL* e = api.easy_init();
+  api.easy_setopt(e, CURLOPT_URL, url.c_str());
+  api.easy_setopt(e, CURLOPT_FOLLOWLOCATION, 1L);
+  api.easy_setopt(e, CURLOPT_NOSIGNAL, 1L);
+  api.easy_setopt(e, CURLOPT_CONNECTTIMEOUT, 30L);
+  api.easy_setopt(e, CURLOPT_LOW_SPEED_LIMIT, 1L); // give up on a stalled server
+  api.easy_setopt(e, CURLOPT_LOW_SPEED_TIME, 60L);
+  if (!range.empty()) api.easy_setopt(e, CURLOPT_RANGE, range.c_str());
+  if (x.head) api.easy_setopt(e, CURLOPT_NOBODY, 1L);
+  api.easy_setopt(e, CURLOPT_HEADERFUNCTION, &Exchange::onHeader);
+  api.easy_setopt(e, CURLOPT_HEADERDATA, &x);
+  api.easy_setopt(e, CURLOPT_WRITEFUNCTION, &Exchange::onData);
+  api.easy_setopt(e, CURLOPT_WRITEDATA, &x);
+  CURLcode rc = api.easy_perform(e);
+  if (rc != CURLE_OK && !x.clientGone && !x.headSent) {
+    std::printf("[https-bridge] %s: %s\n", url.c_str(), api.easy_strerror(rc));
+    x.status = "HTTP/1.1 502";
+    x.keep = {"Content-Length: 0"};
+  }
+  x.sendHead(); // HEAD requests and empty bodies
+  api.easy_cleanup(e);
+  ::close(fd);
+}
+
+bool start() {
+  int s = ::socket(AF_INET, SOCK_STREAM, 0);
+  if (s < 0) return false;
+  int one = 1;
+  setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+  sockaddr_in a{};
+  a.sin_family = AF_INET;
+  a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  a.sin_port = 0; // any free port
+  socklen_t len = sizeof a;
+  if (::bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0 || ::listen(s, 16) != 0 ||
+      ::getsockname(s, reinterpret_cast<sockaddr*>(&a), &len) != 0) {
+    ::close(s);
+    return false;
+  }
+  g_port = ntohs(a.sin_port);
+  std::thread([s] {
+    for (;;) {
+      int c = ::accept(s, nullptr, nullptr);
+      if (c < 0) continue;
+      std::thread(serve, c).detach(); // one per connection: the player opens a new one to seek
+    }
+  }).detach();
+  std::printf("[https-bridge] listening on 127.0.0.1:%d\n", g_port);
+  return true;
+}
+
+} // namespace
+
+std::string localUrl(const std::string& httpsUrl) {
+  static bool started = start();
+  if (!started) return {};
+  std::lock_guard lock(g_mutex);
+  size_t i = 0;
+  while (i < g_urls.size() && g_urls[i] != httpsUrl) ++i;
+  if (i == g_urls.size()) g_urls.push_back(httpsUrl);
+  return "http://127.0.0.1:" + std::to_string(g_port) + "/m/" + std::to_string(i);
+}
+
+} // namespace rnwebos::HttpsBridge

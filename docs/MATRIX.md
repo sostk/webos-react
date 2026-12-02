@@ -36,11 +36,11 @@ Found and fixed by the matrix:
 
 | webOS | Result |
 |---|---|
-| 1 | ✅ plays a local file, placed in the view (NDL → `com.webos.service.tv.display/setDisplayWindow`). Its NDL takes `file://`, `file:` and `http:` only, no HTTPS; no `playing` event (the position advances). |
+| 1 | ✅ plays, placed in the view (NDL → `com.webos.service.tv.display/setDisplayWindow`). Its NDL fetches `file://`, `file:` and `http:` only: HTTPS goes through the runtime's loopback bridge (`platform/HttpsBridge`, the TV's libcurl, Range passed through; the loop's seek back works). |
 | 2 | ✅ plays, placed in the view (NDL binds through ACB itself: `tv.display` gets 320,150 1280x720) |
 | 3, 3.5 | ✅ plays, placed in the view |
 | 4 | not run: the app did not get its window (the splash stayed; surface-manager "client doesn't have enough permission"), before any media code. Intermittent on this image, also seen before the video work. |
-| 4.5 | the load reaches the pipeline, which fails in `source` ("Internal data stream error"), like the webOS 6 W21O image: an emulator limit. `onError` reaches JS. |
+| 4.5 | emulator limit: the image's hardware decoder (`omx_lxvideodec`, LG LX) fails to open the VM's `/dev/vdec` (`lxvdec_open() Failed!!` in a bare `gst-launch`), so qtdemux has nowhere to send the streams. `onError` reaches JS. Same symptom on the webOS 6 W21O image. |
 | 5 | ✅ plays: videoInfo, sourceInfo, loadCompleted, playing, position |
 | 6 (W21O image) | the load reaches starfish-media-pipeline, which reads the tracks, then fails in `qtdemux` (also from a local file): an emulator limit. `onError` reaches JS (NDL 100 "Playing error"). |
 | 6 (K7LP board) | ✅ plays |

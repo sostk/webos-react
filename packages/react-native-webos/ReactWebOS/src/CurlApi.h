@@ -1,0 +1,23 @@
+// The TV's libcurl, dlopen'd (its SONAME differs between webOS releases), shared by fetch() and
+// the media HTTPS bridge. get() loads it once and installs OpenSSL 1.0.x thread locks.
+#pragma once
+#include <curl/curl.h>
+
+namespace rnwebos {
+
+struct CurlApi {
+  decltype(&curl_global_init) global_init{};
+  decltype(&curl_easy_init) easy_init{};
+  decltype(&curl_easy_setopt) easy_setopt{};
+  decltype(&curl_easy_perform) easy_perform{};
+  decltype(&curl_easy_getinfo) easy_getinfo{};
+  decltype(&curl_easy_cleanup) easy_cleanup{};
+  decltype(&curl_easy_strerror) easy_strerror{};
+  decltype(&curl_slist_append) slist_append{};
+  decltype(&curl_slist_free_all) slist_free_all{};
+  bool ok = false;
+
+  static const CurlApi& get();
+};
+
+} // namespace rnwebos

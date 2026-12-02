@@ -1,4 +1,5 @@
 #include "MediaPlayerModule.h"
+#include "../platform/HttpsBridge.h"
 #include "../platform/VideoPlane.h"
 #include <dlfcn.h>
 #include <jsi/jsi.h>
@@ -164,6 +165,14 @@ MediaPlayerModule::MediaPlayerModule(std::shared_ptr<react::CallInvoker> jsInvok
   }};
   methodMap_["load"] = MethodMetadata{3, [](jsi::Runtime& rt, TurboModule&, const jsi::Value* a, size_t c) -> jsi::Value {
     std::string uri = strArg(rt, a, c, 1), payload = strArg(rt, a, c, 2);
+    // webOS 1's NDL (Stop, no Unload) fetches http: only: give it HTTPS through the loopback bridge
+    if (ndl().stop && !ndl().unload && uri.rfind("https://", 0) == 0) {
+      std::string local = HttpsBridge::localUrl(uri);
+      if (!local.empty()) {
+        std::printf("[media] %s via %s\n", uri.c_str(), local.c_str());
+        uri = local;
+      }
+    }
     std::printf("[media] load slot %d %s %s\n", int(numArg(a, c, 0)), uri.c_str(), payload.c_str());
     // the window this player plays in (older NDL may ask SDL again when it loads)
     auto w = payload.find("\"windowId\":\"");
