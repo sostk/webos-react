@@ -27,6 +27,8 @@ class GLPainter {
   bool init();
   void beginFrame(int width, int height, RGBA clear);
   void drawBox(const Mat4& model, const BoxStyle& style);
+  // Writes transparent pixels (no blending) so the TV's video plane shows through.
+  void punchHole(const Mat4& model, float width, float height, const float radii[4]);
   // Axis-aligned clip in framebuffer pixels (top-left origin); pass w<0 to disable.
   void setScissor(int x, int y, int w, int h);
 

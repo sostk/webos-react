@@ -30,6 +30,9 @@ class SDLWindow {
             const std::function<void(const std::string&)>& onText = nullptr);
   // The TV's on-screen keyboard (LG's SDL fork drives it through its Wayland text_model client).
   void showKeyboard(bool show);
+  // Video plane: the compositor treats the UI surface as opaque unless its opaque region is
+  // cleared; call before each swap while video is on screen (Wayland set_opaque_region(NULL)).
+  void clearOpaqueRegion();
   void swap();
   int width() const { return width_; }
   int height() const { return height_; }
@@ -37,6 +40,8 @@ class SDLWindow {
  private:
   SDL_Window* window_{nullptr};
   SDL_GLContext gl_{nullptr};
+  void* wlSurface_{nullptr};
+  void grabWaylandSurface();
   int width_{1920}, height_{1080};
 };
 

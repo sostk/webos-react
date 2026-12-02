@@ -11,6 +11,8 @@ using namespace facebook;
 namespace rnwebos {
 namespace {
 
+std::string g_appId;
+
 folly::dynamic readJson(const char* path) {
   std::ifstream f(path);
   if (!f) return folly::dynamic::object();
@@ -41,10 +43,13 @@ folly::dynamic constants() {
       ("osVersion", str(os, "webos_release"))                 // "6.5.3"
       ("firmwareVersion", str(os, "webos_manufacturing_version"))
       ("buildId", str(os, "webos_build_id"))
-      ("board", str(dev, "device_name"));                     // e.g. "o20n"
+      ("board", str(dev, "device_name"))                      // e.g. "o20n"
+      ("appId", g_appId);
 }
 
 } // namespace
+
+void setLaunchedAppId(std::string appId) { g_appId = std::move(appId); }
 
 PlatformConstantsModule::PlatformConstantsModule(std::shared_ptr<react::CallInvoker> jsInvoker)
     : TurboModule(kModuleName, std::move(jsInvoker)) {

@@ -2,6 +2,8 @@
 #include "../ComponentRegistry.h"
 
 #include "../components/textinput/WebOSTextInput.h"
+#include "../components/video/WebOSVideoSurface.h"
+#include "../platform/VideoPlane.h"
 #include "../text/TextLayout.h"
 #include <react/renderer/components/image/ImageEventEmitter.h>
 #include <react/renderer/components/image/ImageProps.h>
@@ -122,6 +124,7 @@ bool GLMountingManager::drainPending() {
   if (imagesChanged && batch.empty()) return true;
   if (!batch.empty()) {
     syncEditors();
+    syncVideos();
     refreshScrollers();
     focus_.update(trees_, targetOffsets());
   }
@@ -130,7 +133,8 @@ bool GLMountingManager::drainPending() {
 
 void GLMountingManager::render(int fbWidth, int fbHeight, float scale) {
   parseDirectProps();
-  painter_.beginFrame(fbWidth, fbHeight, {0, 0, 0, 1});
+  // with video on screen the UI layer must be see-through where nothing is drawn
+  painter_.beginFrame(fbWidth, fbHeight, videos_.empty() ? RGBA{0, 0, 0, 1} : RGBA{0, 0, 0, 0});
   for (auto& [sid, tree] : trees_) {
     if (const HostView* root = tree->find(tree->rootTag())) {
       paint(*tree, *root, mat4Identity(), 1.0f, scale);
@@ -185,6 +189,19 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
     if (sv.state && std::strcmp(sv.componentName, "Paragraph") == 0) paintParagraph(sv, model, opacity, scale);
     else if (std::strcmp(sv.componentName, "Image") == 0) paintImage(sv, model, box.radii, opacity, scale);
     else if (std::strcmp(sv.componentName, "WebOSTextInput") == 0) paintTextInput(sv, model, opacity, scale);
+    else if (std::strcmp(sv.componentName, "WebOSVideoSurface") == 0) {
+      // the video plane shows through here; keep its window over this view
+      painter_.punchHole(model, box.width, box.height, box.radii);
+      if (auto it = videos_.find(sv.tag); it != videos_.end()) {
+        auto& v = it->second;
+        int x = int(std::lround(model[12] / scale)), y = int(std::lround(model[13] / scale));
+        int w = int(std::lround(frame.size.width)), h = int(std::lround(frame.size.height));
+        if (x != v.x || y != v.y || w != v.w || h != v.h) {
+          v.x = x; v.y = y; v.w = w; v.h = h;
+          VideoPlane::setWindow(v.windowId, x, y, w, h);
+        }
+      }
+    }
   }
 
   Mat4 childModel = model;
@@ -610,6 +627,34 @@ void GLMountingManager::paintTextInput(const ShadowView& sv, const Mat4& model, 
     painter_.drawBox(mat4Mul(model, mat4Translate(cx * scale, cy * scale)), caret);
   }
   popClip();
+}
+
+} // namespace rnwebos
+
+namespace rnwebos {
+
+// One exported video window per mounted WebOSVideoSurface; JS learns its id via onVideoWindow.
+void GLMountingManager::syncVideos() {
+  std::unordered_map<Tag, const HostView*> seen;
+  std::function<void(const ViewTree&, const HostView&)> walk = [&](const ViewTree& tree, const HostView& n) {
+    if (n.view.componentName && std::strcmp(n.view.componentName, "WebOSVideoSurface") == 0) seen[n.view.tag] = &n;
+    for (Tag c : n.children)
+      if (const HostView* ch = tree.find(c)) walk(tree, *ch);
+  };
+  for (auto& [sid, tree] : trees_)
+    if (const HostView* root = tree->find(tree->rootTag())) walk(*tree, *root);
+  for (auto it = videos_.begin(); it != videos_.end();) {
+    if (seen.count(it->first)) { ++it; continue; }
+    VideoPlane::destroyWindow(it->second.windowId);
+    it = videos_.erase(it);
+  }
+  for (auto& [tag, view] : seen) {
+    if (videos_.count(tag)) continue;
+    auto& v = videos_[tag];
+    v.windowId = VideoPlane::createWindow();
+    if (view->view.eventEmitter)
+      std::static_pointer_cast<const WebOSVideoSurfaceEventEmitter>(view->view.eventEmitter)->onVideoWindow(v.windowId);
+  }
 }
 
 } // namespace rnwebos

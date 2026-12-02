@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <mutex>
 #include <thread>
+#include <unistd.h>
 #include <unordered_map>
 
 using namespace facebook;
@@ -20,15 +21,35 @@ class LunaBus {
  public:
   using Reply = std::function<void(std::string payload)>;
 
+  // General calls: an anonymous client (the app id's name is held by the app's own registration).
   static std::shared_ptr<LunaBus> shared() {
-    static std::shared_ptr<LunaBus> bus = std::shared_ptr<LunaBus>(new LunaBus());
+    static std::shared_ptr<LunaBus> bus = std::shared_ptr<LunaBus>(new LunaBus(""));
     return bus;
+  }
+  // The media server: the role appinstalld generates for every app allows the names
+  // com.webos.media.client.* with outbound permission to com.webos.media (the identity of LG's
+  // media client library), so media calls go through a handle registered under that name.
+  static std::shared_ptr<LunaBus> media() {
+    static std::shared_ptr<LunaBus> bus =
+        std::shared_ptr<LunaBus>(new LunaBus("com.webos.media.client.rn" + std::to_string(getpid())));
+    return bus;
+  }
+  static std::shared_ptr<LunaBus> forUri(const std::string& uri) {
+    return uri.rfind("luna://com.webos.media/", 0) == 0 ? media() : shared();
+  }
+  // which bus issued a token (tokens are unique across buses)
+  static std::shared_ptr<LunaBus> owning(unsigned id) {
+    for (auto& b : {shared(), media()}) {
+      std::lock_guard lock(b->mutex_);
+      if (b->pending_.count(id)) return b;
+    }
+    return shared();
   }
 
   // Returns a token (>0) or 0 on failure. One-shot calls are cancelled after the first reply.
   unsigned call(const std::string& uri, const std::string& payload, bool subscribe, Reply onReply) {
     if (!handle_) return 0;
-    unsigned id = ++nextId_;
+    unsigned id = ++nextId();
     {
       std::lock_guard lock(mutex_);
       pending_[id] = {std::move(onReply), subscribe, 0};
@@ -47,12 +68,13 @@ class LunaBus {
   struct Pending { Reply reply; bool subscription; LSMessageToken token; };
   struct Request { LunaBus* bus; unsigned id; std::string uri, payload; bool subscribe; };
 
-  LunaBus() {
+  explicit LunaBus(const std::string& name) {
     context_ = g_main_context_new();
     loop_ = g_main_loop_new(context_, FALSE);
     LSError err;
     LSErrorInit(&err);
-    if (!LSRegister(nullptr, &handle_, &err) || !LSGmainContextAttach(handle_, context_, &err)) {
+    if (!LSRegister(name.empty() ? nullptr : name.c_str(), &handle_, &err) ||
+        !LSGmainContextAttach(handle_, context_, &err)) {
       std::fprintf(stderr, "[luna] LS2 registration failed: %s\n", err.message ? err.message : "?");
       LSErrorFree(&err);
       handle_ = nullptr;
@@ -102,7 +124,7 @@ class LunaBus {
   static bool onReply(LSHandle*, LSMessage* msg, void* ctx) {
     unsigned id = static_cast<unsigned>(reinterpret_cast<uintptr_t>(ctx));
     const char* payload = LSMessageGetPayload(msg);
-    shared()->deliver(id, payload ? payload : "{}", false);
+    owning(id)->deliver(id, payload ? payload : "{}", false);
     return true;
   }
 
@@ -124,7 +146,7 @@ class LunaBus {
   std::thread thread_;
   std::mutex mutex_;
   std::unordered_map<unsigned, Pending> pending_;
-  std::atomic<unsigned> nextId_{0};
+  static std::atomic<unsigned>& nextId() { static std::atomic<unsigned> n{0}; return n; }
 };
 
 namespace {
@@ -154,7 +176,7 @@ LunaServiceModule::LunaServiceModule(std::shared_ptr<react::CallInvoker> jsInvok
     auto& self = static_cast<LunaServiceModule&>(tm);
     std::string uri = count > 0 && args[0].isString() ? args[0].getString(rt).utf8(rt) : "";
     std::string payload = count > 1 ? argToJson(rt, args[1]) : "{}";
-    auto bus = self.bus_;
+    auto bus = LunaBus::forUri(uri);
     auto invoker = self.jsInvoker_;
     auto promiseCtor = rt.global().getPropertyAsFunction(rt, "Promise");
     return promiseCtor.callAsConstructor(rt, jsi::Function::createFromHostFunction(
@@ -195,13 +217,13 @@ LunaServiceModule::LunaServiceModule(std::shared_ptr<react::CallInvoker> jsInvok
       payload = payload.size() == 2 ? "{\"subscribe\":true}" : "{\"subscribe\":true," + payload.substr(1);
     auto emit = self.emit_;
     auto token = std::make_shared<unsigned>(0);
-    *token = self.bus_->call(uri, payload, true, [emit, token](std::string reply) {
+    *token = LunaBus::forUri(uri)->call(uri, payload, true, [emit, token](std::string reply) {
       emit("webosLunaReply", "{\"token\":" + std::to_string(*token) + ",\"payload\":" + reply + "}");
     });
     return jsi::Value(static_cast<double>(*token));
   }};
   methodMap_["cancel"] = MethodMetadata{1, [](jsi::Runtime& rt, TurboModule& tm, const jsi::Value* args, size_t count) -> jsi::Value {
-    if (count > 0 && args[0].isNumber()) static_cast<LunaServiceModule&>(tm).bus_->cancel(unsigned(args[0].getNumber()));
+    if (count > 0 && args[0].isNumber()) { unsigned t = unsigned(args[0].getNumber()); LunaBus::owning(t)->cancel(t); }
     return jsi::Value::undefined();
   }};
 }

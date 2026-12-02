@@ -76,6 +76,7 @@ Options parse(int argc, char** argv) {
       try {
         auto launch = folly::parseJson(argv[i]);
         if (auto* p = launch.get_ptr("parameters"); p && p->isObject()) o.launchParams = *p;
+        if (auto* id = launch.get_ptr("appId"); id && id->isString()) rnwebos::setLaunchedAppId(id->asString());
       } catch (...) {
       }
     }
@@ -295,6 +296,7 @@ int main(int argc, char** argv) {
       dirty |= animating;
       if (dirty) {
         gl->render(window.width(), window.height(), scale);
+        if (gl->hasVideo()) window.clearOpaqueRegion(); // let the video plane show through
         window.swap();
         dirty = false;
         if (++frames == 1) std::printf("[host] first frame\n");

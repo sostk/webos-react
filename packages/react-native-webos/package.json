@@ -18,7 +18,9 @@
     "src",
     "ReactWebOS",
     "runtime",
-    "README.md"
+    "README.md",
+    "luna.js",
+    "Video.js"
   ],
   "dependencies": {
     "@react-native-webos/cli": "0.1.0"

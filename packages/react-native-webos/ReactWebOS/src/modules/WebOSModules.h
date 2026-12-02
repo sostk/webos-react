@@ -5,8 +5,12 @@
 #pragma once
 #include <ReactCommon/TurboModule.h>
 #include <functional>
+#include <string>
 
 namespace rnwebos {
+
+// The app id the app manager launched us as (also exposed as PlatformConstants.appId).
+void setLaunchedAppId(std::string appId);
 
 class PlatformConstantsModule : public facebook::react::TurboModule {
  public:

@@ -1,6 +1,7 @@
 #include "SDLWindow.h"
 #include <GLES2/gl2.h>
 #include <dlfcn.h>
+#include <SDL2/SDL_syswm.h>
 #include <cstdio>
 #include <cstring>
 
@@ -43,9 +44,32 @@ bool SDLWindow::create(const char* title) {
   using DrawableSizeFn = void (*)(SDL_Window*, int*, int*);
   if (auto fn = reinterpret_cast<DrawableSizeFn>(dlsym(RTLD_DEFAULT, "SDL_GL_GetDrawableSize"))) fn(window_, &width_, &height_);
   if (width_ <= 0 || height_ <= 0) SDL_GetWindowSize(window_, &width_, &height_);
-  std::printf("[gl] %s / %s, drawable %dx%d\n", (const char*)glGetString(GL_RENDERER),
-              (const char*)glGetString(GL_VERSION), width_, height_);
+  GLint alphaBits = -1;
+  glGetIntegerv(GL_ALPHA_BITS, &alphaBits);
+  std::printf("[gl] %s / %s, drawable %dx%d, alpha bits %d\n", (const char*)glGetString(GL_RENDERER),
+              (const char*)glGetString(GL_VERSION), width_, height_, alphaBits);
+  grabWaylandSurface();
   return true;
+}
+
+// SDL_SysWMinfo (32-bit): version u8[3]@0, subsystem int@4, union@8 {wl_display*, wl_surface*}.
+// LG's fork writes a larger struct than the 2.0.4 headers declare, so over-allocate; and the
+// version must be the library's own (from 2.0.6 SDL rejects a mismatched one silently).
+void SDLWindow::grabWaylandSurface() {
+  alignas(8) unsigned char info[512] = {0};
+  SDL_GetVersion(reinterpret_cast<SDL_version*>(info));
+  int ok = SDL_GetWindowWMInfo(window_, reinterpret_cast<SDL_SysWMinfo*>(info));
+  int subsystem;
+  std::memcpy(&subsystem, info + 4, sizeof subsystem);
+  if (ok && subsystem == 6 /* SDL_SYSWM_WAYLAND */) std::memcpy(&wlSurface_, info + 8 + sizeof(void*), sizeof(void*));
+  std::printf("[sdl] wm subsystem=%d wl_surface=%p\n", subsystem, wlSurface_);
+}
+
+void SDLWindow::clearOpaqueRegion() {
+  using MarshalFn = void (*)(void*, uint32_t, ...);
+  static auto marshal = reinterpret_cast<MarshalFn>(dlsym(RTLD_DEFAULT, "wl_proxy_marshal"));
+  // wl_surface opcode 4 = set_opaque_region; the commit comes with the next swap
+  if (wlSurface_ && marshal) marshal(wlSurface_, 4, static_cast<void*>(nullptr));
 }
 
 void SDLWindow::destroy() {

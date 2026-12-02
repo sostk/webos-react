@@ -1,6 +1,6 @@
 import React, {useEffect, useState, memo} from 'react';
 import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, Platform, Animated, Easing, TextInput, Alert, StyleSheet} from 'react-native';
-import {Luna} from 'react-native-webos';
+import {Luna, Video} from 'react-native-webos';
 
 const DOT = require('./assets/dot.png');
 const PALETTE = ['#e63946', '#f4a261', '#2a9d8f', '#457b9d', '#8338ec', '#d4a20b', '#06d6a0', '#ef476f'];
@@ -53,7 +53,7 @@ export default function App() {
   const confirmPlay = label =>
     Alert.alert(`Play “${label}”?`, 'This opens the player. Use the remote to choose.', [
       {text: 'Cancel', style: 'cancel', onPress: () => console.log('alert: cancel')},
-      {text: 'Play', onPress: () => { console.log('alert: play', label); setSelected(label); }},
+      {text: 'Play', onPress: () => { console.log('alert: play', label); setSelected(label); setPlaying(label); }},
     ]);
   const [searchFocused, setSearchFocused] = useState(false);
   const [model, setModel] = useState('');
@@ -62,13 +62,16 @@ export default function App() {
       .then(r => { console.log('luna reply', JSON.stringify(r)); setModel(`${r.modelName} · fw ${r.firmwareVersion}`); })
       .catch(e => { console.log('luna error', e.message); setModel('luna: ' + e.message.slice(0, 60)); });
   }, []);
+  const [playing, setPlaying] = useState(null);
+  const [videoStatus, setVideoStatus] = useState('');
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (playing) { setPlaying(null); return true; }
       if (selected) { setSelected(null); return true; }
       return false;
     });
     return () => sub.remove();
-  }, [selected]);
+  }, [selected, playing]);
   return (
     <View style={styles.root}>
       <View style={styles.header}>
@@ -97,6 +100,20 @@ export default function App() {
         {ROWS.filter(row => row.title.toLowerCase().includes(query.trim().toLowerCase())).map((row, i) =>
           <Row key={row.title} row={row} rowIndex={i} onSelect={confirmPlay} />)}
       </ScrollView>
+      {playing && (
+        <View style={styles.player}>
+          <Video
+            style={styles.video}
+            repeat
+            source={{uri: 'https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4'}}
+            onLoad={e => { console.log('video load', JSON.stringify(e)); setVideoStatus(`loaded ${e.duration.toFixed(1)}s`); }}
+            onProgress={e => setVideoStatus(`${e.currentTime.toFixed(1)} / ${e.duration.toFixed(1)} s`)}
+            onEnd={() => { console.log('video end'); setVideoStatus('ended'); }}
+            onError={e => { console.log('video error', JSON.stringify(e)); setVideoStatus('error'); }}
+          />
+          <Text style={styles.playerTitle}>{playing} · {videoStatus || 'loading…'} · BACK to close</Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -111,6 +128,10 @@ const styles = StyleSheet.create({
   live: {position: 'absolute', left: 96, top: 12, backgroundColor: '#e63946', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 2},
   liveText: {color: '#fff', fontSize: 20, fontWeight: 'bold'},
   scroll: {flex: 1},
+  player: {position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.85)',
+           alignItems: 'center', justifyContent: 'center'},
+  video: {width: 1280, height: 720, borderRadius: 16},
+  playerTitle: {color: '#fff', fontSize: 30, marginTop: 24},
   searchRow: {paddingHorizontal: 96, marginBottom: 20},
   search: {width: 640, fontSize: 30, color: '#ffffff', backgroundColor: '#18222e', borderRadius: 12,
            paddingHorizontal: 20, paddingVertical: 12, borderWidth: 3, borderColor: 'transparent'},

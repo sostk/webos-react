@@ -297,6 +297,19 @@ void GLPainter::drawImage(const Mat4& model, float w, float h, const float radii
   glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
+void GLPainter::punchHole(const Mat4& model, float w, float h, const float radii[4]) {
+  useBoxProgram();
+  glBlendFunc(GL_ONE, GL_ZERO); // replace, don't blend: alpha 0 reaches the framebuffer
+  glUniformMatrix4fv(uModel_, 1, GL_FALSE, model.data());
+  glUniform2f(uSize_, w, h);
+  glUniform4f(uFill_, 0, 0, 0, 0);
+  glUniform4f(uBorder_, 0, 0, 0, 0);
+  glUniform4f(uRadii_, radii[0], radii[1], radii[2], radii[3]);
+  glUniform4f(uWidths_, 0, 0, 0, 0);
+  glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+}
+
 Mat4 mat4Identity() { return {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}; }
 
 Mat4 mat4Mul(const Mat4& a, const Mat4& b) {

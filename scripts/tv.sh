@@ -4,7 +4,8 @@
 #   tv.sh launch  <appId>          launch through the app manager (like the launcher tile)
 #   tv.sh close   <appId>
 #   tv.sh log     <main-binary>    show /tmp/<main>.log written by the runtime
-#   tv.sh shot    file.png         screenshot (webOS 4.5+: luna capture API)
+#   tv.sh shot    file.png [M]     screenshot of the panel output; M = DISPLAY (UI + video plane,
+#                                  default) | VIDEO | GRAPHIC
 #   tv.sh sh      'cmd'            run a shell command
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -27,7 +28,8 @@ case "$cmd" in
   close)  luna "-n 1 luna://com.webos.applicationManager/closeByAppId '{\\\"id\\\":\\\"$1\\\"}'" | tr -d '\r' ;;
   log)    "${SSH[@]}" "cat /tmp/$1.log" ;;
   shot)
-    luna "-n 1 luna://com.webos.service.capture/executeOneShot '{\\\"path\\\":\\\"/tmp/rnw-shot.png\\\",\\\"method\\\":\\\"DISPLAY\\\",\\\"format\\\":\\\"PNG\\\"}'" >/dev/null
+    m=${2:-DISPLAY}
+    "${SSH[@]}" "rm -f /tmp/rnw-shot.png; script -qc \"luna-send -n 1 luna://com.webos.service.capture/executeOneShot '{\\\"path\\\":\\\"/tmp/rnw-shot.png\\\",\\\"method\\\":\\\"$m\\\",\\\"format\\\":\\\"PNG\\\"}'\" /dev/null" >/dev/null
     scp -q -o LogLevel=ERROR -i "$KEY" "root@$TV:/tmp/rnw-shot.png" "$1" ;;
   sh)     "${SSH[@]}" "$@" ;;
   *) sed -n 2,9p "$0"; exit 1 ;;

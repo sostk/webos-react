@@ -8,3 +8,19 @@ export declare const Luna: {
   subscribe<T = Record<string, unknown>>(uri: string, params: object | undefined, onReply: (payload: T) => void): () => void;
 };
 export declare function useLunaSubscription<T = Record<string, unknown>>(uri: string, params?: object): T | null;
+import type {ComponentType, Ref} from 'react';
+import type {ViewProps} from 'react-native';
+export interface VideoRef { seek(seconds: number): Promise<unknown>; play(): Promise<unknown>; pause(): Promise<unknown>; }
+export interface VideoProps extends ViewProps {
+  source: {uri: string};
+  paused?: boolean;
+  repeat?: boolean;
+  onLoad?: (e: {duration: number; naturalSize: {width: number; height: number}}) => void;
+  onProgress?: (e: {currentTime: number; duration: number}) => void;
+  onEnd?: () => void;
+  onError?: (e: {error: unknown}) => void;
+  onBuffer?: (e: {isBuffering: boolean}) => void;
+  onMediaEvent?: (event: Record<string, unknown>) => void;
+  ref?: Ref<VideoRef>;
+}
+export declare const Video: ComponentType<VideoProps>;

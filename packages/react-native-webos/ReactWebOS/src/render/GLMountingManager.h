@@ -55,6 +55,7 @@ class GLMountingManager : public facebook::react::IMountingManager {
   void setKeyboardHandler(std::function<void(bool show)> h) { keyboard_ = std::move(h); }
   bool beginEditingFocused();             // OK on a focused TextInput; false if it isn't one
   bool isEditing() const { return editing_ >= 0; }
+  bool hasVideo() const { return !videos_.empty(); }
   void insertText(const std::string& utf8);
   void backspace();
   void endEditing(bool submit);
@@ -68,6 +69,7 @@ class GLMountingManager : public facebook::react::IMountingManager {
   void paintTextInput(const facebook::react::ShadowView& sv, const Mat4& model, float opacity, float scale);
   const HostView* findView(facebook::react::Tag tag) const;
   void syncEditors();
+  void syncVideos();
   void beginEditing(facebook::react::Tag tag);
   void emitChange(facebook::react::Tag tag);
   void paintParagraph(const facebook::react::ShadowView& sv, const Mat4& model, float opacity, float scale);
@@ -106,6 +108,11 @@ class GLMountingManager : public facebook::react::IMountingManager {
     bool initialized = false;
   };
   std::unordered_map<facebook::react::Tag, Editor> editors_;
+  struct VideoSurface {
+    std::string windowId;
+    int x = -1, y = -1, w = -1, h = -1; // last rect given to the video plane
+  };
+  std::unordered_map<facebook::react::Tag, VideoSurface> videos_;
   facebook::react::Tag editing_{-1};
   double caretEpoch_{0};
   bool caretOn_{true};
