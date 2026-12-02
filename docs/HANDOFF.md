@@ -210,8 +210,10 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
      else `libjpeg.so.8`. `render/JpegDecoder*.cpp` compile `third_party/jpeg` (libjpeg-turbo 3.2
      headers, our `jconfig.h`) once per ABI; libjpeg's version/struct-size check turns a
      mismatch into an error. Uses libjpeg's 1/2–1/8 scaling toward the drawn size. Tested on the
-     TV: that card shows; truncated files decode partially; no-image and CMYK files fail cleanly.
-     Not yet checked which libjpeg the older webOS images (1–5) ship.
+     TV: that card shows; truncated files decode partially; no-image and CMYK files fail cleanly
+     (stb_image decodes CMYK first anyway). On all 16 Beanjar VMs (test binary,
+     `~/beanjar-lab/home/jpeg-matrix.sh`): webOS 1, 2, 3, 3.5 ship `libjpeg.so.8`, webOS 4 to 26
+     `libjpeg.so.62`; every one gives the same results as the TV.
    - Frame-rate counter at the top right in dev builds: frames put on screen in the last second
      and their CPU ms (the frame that only updates it isn't counted). `RNW_HIDE_FPS` hides it.
    Measured on the C1 (home screen, per frame, glFinish timing since removed):
