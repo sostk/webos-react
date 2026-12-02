@@ -4,6 +4,7 @@
 #pragma once
 #include <GLES2/gl2.h>
 #include <array>
+#include <cstdint>
 #include <unordered_map>
 #include <vector>
 
@@ -22,10 +23,22 @@ struct BoxStyle {
   float opacity{1};
 };
 
+// Partial redraw: the draw calls of a frame are recorded, each with the screen rect it can touch
+// (cut to its clip) and a hash of everything that decides its pixels. endFrame() compares them
+// with the previous frame's: the rects of calls added, removed or changed are the damage. Only the
+// calls touching the damage are replayed, scissored to it, into a retained framebuffer texture,
+// which is then copied to the window (the TV's EGL has neither buffer age nor swap-with-damage,
+// so the window's back buffer can't be updated in part). With no damage nothing is drawn or
+// presented. Draw order changes among otherwise identical calls are not seen (no such case yet).
 class GLPainter {
  public:
   bool init();
   void beginFrame(int width, int height, RGBA clear);
+  // Draws the frame's damage; false if nothing changed (don't present).
+  bool endFrame();
+  void setFullRedraw(bool on) { forceFull_ = on; } // debugging: always draw everything
+  void setShowDamage(bool on) { showDamage_ = on; } // debugging: outline the damage in red
+  float lastDamage() const { return lastDamage_; }  // fraction of the screen drawn by the last frame
   void drawBox(const Mat4& model, const BoxStyle& style);
   // Writes transparent pixels (no blending) so the TV's video plane shows through.
   void punchHole(const Mat4& model, float width, float height, const float radii[4]);
@@ -41,10 +54,44 @@ class GLPainter {
 
   // Image: a box of `width x height` (with corner radii) showing `texture` placed at `dest`
   // (box-local rect: x, y, w, h; may exceed the box for cover/center, which crops).
+  // `version` changes whenever the texture's pixels do (a recycled texture id is otherwise unseen).
   void drawImage(const Mat4& model, float width, float height, const float radii[4], GLuint texture,
-                 const float dest[4], float opacity);
+                 const float dest[4], float opacity, uint64_t version = 0);
 
  private:
+  enum class Kind : uint8_t { Box, Hole, Glyphs, Image };
+  struct Cmd {
+    Kind kind;
+    Mat4 model;
+    BoxStyle box;          // Box; Hole and Image: width, height, radii
+    GLuint texture = 0;    // Image
+    float dest[4]{};       // Image
+    float opacity = 1;     // Glyphs, Image
+    uint32_t glyphs = 0;   // Glyphs: index into glyphPool_
+    int clip[4]{0, 0, -1, -1}; // scissor when drawn (x, y, w, h; top-left origin), w < 0: none
+    int bbox[4]{};         // x0, y0, x1, y1: pixels it may touch (inside clip and framebuffer)
+    uint64_t hash = 0;
+  };
+  bool record(Cmd& c, float x0, float y0, float x1, float y1); // local rect -> bbox; false if empty
+  void execBox(const Mat4& model, const BoxStyle& style);
+  void execHole(const Mat4& model, float width, float height, const float radii[4]);
+  void execGlyphs(const Mat4& model, const std::vector<GlyphQuad>& glyphs, float opacity);
+  void execImage(const Mat4& model, float width, float height, const float radii[4], GLuint texture,
+                 const float dest[4], float opacity);
+  void glScissorTopLeft(int x, int y, int w, int h);
+  bool ensureTarget();
+  std::vector<Cmd> cmds_, prevCmds_;
+  std::vector<std::vector<GlyphQuad>> glyphPool_;
+  size_t glyphsUsed_ = 0;
+  int clip_[4]{0, 0, -1, -1};
+  RGBA clear_{}, prevClear_{-1, -1, -1, -1};
+  int fbWidth_{0};
+  bool forceFull_{false}, showDamage_{false}, needFull_{true};
+  float lastDamage_{0};
+  GLuint fbo_{0}, fboTex_{0}, blitProgram_{0};
+  int fboW_{0}, fboH_{0};
+  bool fboFailed_{false};
+  GLint bTex_{-1};
   GLuint program_{0}, vbo_{0};
   GLint uProj_{-1}, uModel_{-1}, uSize_{-1}, uFill_{-1}, uBorder_{-1}, uRadii_{-1}, uWidths_{-1};
   GLint aPos_{-1};

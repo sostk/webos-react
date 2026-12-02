@@ -195,10 +195,21 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
      rounded to 64 px), area-averaged, and decoded again when later drawn bigger; `center` and
      `none` keep full size. `onLoad` still reports the file's size. 1280×720 posters on the
      home screen: 34 cards in 14 MB (~125 MB at full size).
+   - Partial redraw (`GLPainter`): draw calls are recorded with their screen rect and a hash;
+     the rects of calls added/removed/changed since the last frame are redrawn (scissored) into
+     a retained 1920×1080 texture (8 MB), which is copied to the window; with no change nothing
+     is presented. The C1's Mali-G51 EGL has neither buffer age nor swap-with-damage, so the
+     window's own back buffer can't be updated in part. A full redraw cost ~9 ms of GPU time; the
+     home screen idle now redraws <1% of the screen a frame (the LIVE dot), ~20% while moving
+     focus. Checked: screenshots with and without match except the pulsing badge; video hole OK.
+     Debug (dev builds; env var or a file of that name in `/tmp/rnwebos-dev/`):
+     `RNW_FULL_REDRAW`, `RNW_SHOW_DAMAGE` (red outlines).
+   - Frame-rate counter at the top right in dev builds: frames put on screen in the last second
+     and their CPU ms (the frame that only updates it isn't counted). `RNW_HIDE_FPS` hides it.
    Still open:
-   - Partial redraw (scissor to the damaged rect + EGL_KHR_swap_buffers_with_damage or buffer
-     age). Render is now ~5 ms, so this mostly saves GPU/power; the home screen redraws at 60 fps
-     while anything animates (the LIVE dot).
+   - Partial redraw still walks the whole tree and records every call on the CPU (~5 ms on
+     the home screen); a view-level dirty check could skip unchanged subtrees.
+   - Measure the GPU time with partial redraw (glFinish timing, removed again).
    - Glyph atlas: one 1024² alpha texture, reset when full; 9% used by the home screen.
    - Some JPEGs fail in stb_image v2.34 (latest) with "bad huffman code", e.g.
      `https://picsum.photos/seed/4-3/480/270` (the Kids 4 card stays its placeholder colour).

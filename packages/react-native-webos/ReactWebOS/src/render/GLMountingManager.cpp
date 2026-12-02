@@ -20,6 +20,7 @@
 #include <react/renderer/graphics/Color.h>
 #include <algorithm>
 #include <cstdio>
+#include <limits>
 #include <cmath>
 #include <cstring>
 #include <functional>
@@ -166,7 +167,47 @@ size_t GLMountingManager::imageBudget() {
   return budget;
 }
 
-void GLMountingManager::render(int fbWidth, int fbHeight, float scale) {
+static AttributedString fpsString(const std::string& text) {
+  auto attrs = TextAttributes::defaultTextAttributes();
+  attrs.fontSize = 22;
+  attrs.fontWeight = FontWeight::Weight600;
+  attrs.foregroundColor = colorFromRGBA(120, 255, 140, 255);
+  AttributedString str;
+  AttributedString::Fragment f;
+  f.string = text;
+  f.textAttributes = attrs;
+  str.appendFragment(std::move(f));
+  return str;
+}
+
+void GLMountingManager::setFpsText(const std::string& text) {
+  if (text == fpsText_) return;
+  fpsText_ = text;
+  fpsLayout_.reset();
+}
+
+void GLMountingManager::paintFps(float scale) {
+  if (fpsText_.empty()) return;
+  const auto str = fpsString(fpsText_);
+  if (!fpsLayout_) fpsLayout_ = layoutParagraph(str, ParagraphAttributes{}, std::numeric_limits<float>::infinity(), scale);
+  const float pad = 8, margin = 12;
+  float w = fpsLayout_->width + 2 * pad, h = fpsLayout_->height + 2 * pad;
+  float x = fbWidth_ / scale - margin - w, y = margin;
+  BoxStyle bg;
+  bg.width = w * scale;
+  bg.height = h * scale;
+  bg.fill = {0, 0, 0, 0.7f};
+  for (float& r : bg.radii) r = 6 * scale;
+  painter_.drawBox(mat4Translate(x * scale, y * scale), bg);
+  std::vector<GLPainter::GlyphQuad> q;
+  for (const auto& line : fpsLayout_->lines)
+    for (const auto& g : line.glyphs)
+      q.push_back({g.face, g.glyph, g.pixelSize, (x + pad + g.x + g.dx) * scale, (y + pad + line.baseline - g.dy) * scale,
+                   {120 / 255.f, 1, 140 / 255.f, 1}});
+  painter_.drawGlyphs(mat4Identity(), q, 1);
+}
+
+bool GLMountingManager::render(int fbWidth, int fbHeight, float scale) {
   parseDirectProps();
   fbWidth_ = fbWidth;
   fbHeight_ = fbHeight;
@@ -186,6 +227,8 @@ void GLMountingManager::render(int fbWidth, int fbHeight, float scale) {
   painter_.setScissor(0, 0, -1, -1);
   dialog_.paint(painter_, fbWidth, fbHeight, scale); // modal, above every surface
   painter_.setScissor(0, 0, -1, -1);
+  paintFps(scale);
+  return painter_.endFrame();
 }
 
 void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const Mat4& parent,
@@ -558,7 +601,7 @@ void GLMountingManager::paintImage(const ShadowView& sv, const Mat4& model, cons
     default: // Stretch, Repeat (repeat drawn stretched for now)
       break;
   }
-  painter_.drawImage(model, bw, bh, radii, tex.texture, dest, opacity);
+  painter_.drawImage(model, bw, bh, radii, tex.texture, dest, opacity, tex.version);
 }
 
 } // namespace rnwebos

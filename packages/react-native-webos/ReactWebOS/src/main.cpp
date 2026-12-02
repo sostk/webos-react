@@ -5,6 +5,7 @@
 // Launched by the webOS app manager it gets no arguments: the bundle is <app dir>/index.hbc and
 // output goes to /tmp/<binary>.log.
 #include "LoggingMountingManager.h"
+#include <GLES2/gl2.h>
 #include "platform/DevKeyFifo.h"
 #include "platform/SDLWindow.h"
 #include "modules/AlertModule.h"
@@ -324,11 +325,12 @@ int main(int argc, char** argv) {
     // Frame statistics: a [perf] line every 5 s while frames are drawn (dev builds). render = CPU
     // time building the frame (GL calls queued), swap = eglSwapBuffers (waits for the GPU and vsync).
     struct Perf {
-      int n = 0;
-      double render = 0, renderMax = 0, swap = 0, swapMax = 0;
+      int n = 0, presented = 0;
+      double render = 0, renderMax = 0, swap = 0, swapMax = 0, damage = 0;
       Uint32 since = 0;
-      void frame(double r, double s) {
+      void frame(double r, double s, bool shown, float damaged) {
         n++; render += r; swap += s;
+        if (shown) { presented++; damage += damaged; }
         renderMax = std::max(renderMax, r); swapMax = std::max(swapMax, s);
       }
       void report(Uint32 now, rnwebos::GLMountingManager& g) {
@@ -337,8 +339,8 @@ int main(int argc, char** argv) {
         if (n > 0) {
           long rssPages = 0;
           if (FILE* f = std::fopen("/proc/self/statm", "r")) { long size; if (std::fscanf(f, "%ld %ld", &size, &rssPages) != 2) rssPages = 0; std::fclose(f); }
-          std::printf("[perf] %d frames in %.1f s: render %.1f ms avg %.1f max, swap %.1f avg %.1f max, text layout %.1f ms/frame (%ld calls), %d views culled | rss %ld MB, images %zu (%zu MB, %zu loading), glyph atlas %.0f%% (%d resets)\n",
-                      n, (now - since) / 1000.0, render / n, renderMax, swap / n, swapMax,
+          std::printf("[perf] %d frames in %.1f s (%d presented, %.0f%% of the screen drawn each): render %.1f ms avg %.1f max, swap %.1f avg %.1f max, text layout %.1f ms/frame (%ld calls), %d views culled | rss %ld MB, images %zu (%zu MB, %zu loading), glyph atlas %.0f%% (%d resets)\n",
+                      n, (now - since) / 1000.0, presented, presented ? damage * 100 / presented : 0.0, render / n, renderMax, swap / n, swapMax,
                       rnwebos::g_layoutStats.ms / n, rnwebos::g_layoutStats.calls / n,
                       g.culledLastFrame(),
                       rssPages * 4 / 1024, g.images().count(), g.images().bytes() >> 20, g.images().loading(),
@@ -350,8 +352,24 @@ int main(int argc, char** argv) {
         since = now;
       }
     } perf;
+#ifdef RNW_DEV_TOOLS
+    bool showFps = false; // dev builds: on unless RNW_HIDE_FPS
+    Uint32 fpsSince = 0;
+    int fpsFrames = 0;
+    double fpsMs = 0;
+    std::string fpsShown;
+#endif
     rnwebos::DevKeyFifo devKeys;
     devKeys.open("/tmp/" + std::string(std::strrchr(argv[0], '/') ? std::strrchr(argv[0], '/') + 1 : argv[0]) + "-dev/keys");
+#ifdef RNW_DEV_TOOLS
+    { // partial-redraw debugging: RNW_FULL_REDRAW / RNW_SHOW_DAMAGE, or files of those names next to the key FIFO
+      std::string devDir = "/tmp/" + std::string(std::strrchr(argv[0], '/') ? std::strrchr(argv[0], '/') + 1 : argv[0]) + "-dev/";
+      auto flag = [&](const char* name) { return std::getenv(name) || access((devDir + name).c_str(), F_OK) == 0; };
+      if (flag("RNW_FULL_REDRAW")) { gl->painter().setFullRedraw(true); std::printf("[gl] full redraws (RNW_FULL_REDRAW)\n"); }
+      showFps = !flag("RNW_HIDE_FPS");
+      if (flag("RNW_SHOW_DAMAGE")) { gl->painter().setShowDamage(true); std::printf("[gl] damage outlined (RNW_SHOW_DAMAGE)\n"); }
+    }
+#endif
     while (window.pump(dirty ? 0 : 8, onKey, onPointer, onText)) {
       for (const auto& ev : devKeys.pollEvents()) { // injected input, in order (dev builds)
         using K = rnwebos::PointerEvent::Kind;
@@ -375,14 +393,43 @@ int main(int argc, char** argv) {
         animating = true;
       }
       dirty |= animating;
+#ifdef RNW_DEV_TOOLS
+      // Frame-rate counter (top right): frames put on screen in the last second and their average
+      // CPU time. Updated once a second; the frame that only redraws it isn't counted.
+      bool fpsOnly = false;
+      if (showFps) {
+        Uint32 now = SDL_GetTicks();
+        if (!fpsSince) fpsSince = now;
+        if (now - fpsSince >= 1000) {
+          char t[64];
+          if (fpsFrames) std::snprintf(t, sizeof t, "%d fps  %.1f ms", int(fpsFrames * 1000 / (now - fpsSince)), fpsMs / fpsFrames);
+          else std::snprintf(t, sizeof t, "0 fps (idle)");
+          fpsFrames = 0;
+          fpsMs = 0;
+          fpsSince = now;
+          if (t != fpsShown) {
+            fpsShown = t;
+            gl->setFpsText(t);
+            fpsOnly = !dirty;
+            dirty = true;
+          }
+        }
+      }
+#endif
       if (dirty) {
         uint64_t t0 = SDL_GetPerformanceCounter();
-        gl->render(window.width(), window.height(), scale);
-        if (gl->hasVideo()) window.clearOpaqueRegion(); // let the video plane show through
+        bool changed = gl->render(window.width(), window.height(), scale);
         uint64_t t1 = SDL_GetPerformanceCounter();
-        window.swap();
+        if (changed) { // else the screen already shows this frame
+          if (gl->hasVideo()) window.clearOpaqueRegion(); // let the video plane show through
+          window.swap();
+        }
         uint64_t t2 = SDL_GetPerformanceCounter();
-        perf.frame(double(t1 - t0) * 1000 / SDL_GetPerformanceFrequency(), double(t2 - t1) * 1000 / SDL_GetPerformanceFrequency());
+        perf.frame(double(t1 - t0) * 1000 / SDL_GetPerformanceFrequency(), double(t2 - t1) * 1000 / SDL_GetPerformanceFrequency(),
+                   changed, gl->painter().lastDamage());
+#ifdef RNW_DEV_TOOLS
+        if (changed && !fpsOnly) { fpsFrames++; fpsMs += double(t1 - t0) * 1000 / SDL_GetPerformanceFrequency(); }
+#endif
         dirty = false;
         if (++frames == 1) std::printf("[host] first frame\n");
       }

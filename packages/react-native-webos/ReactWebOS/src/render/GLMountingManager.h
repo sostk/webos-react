@@ -43,10 +43,13 @@ class GLMountingManager : public facebook::react::IMountingManager {
   bool initGL();
   // Applies pending transactions; returns true if anything changed (needs a repaint).
   bool drainPending();
-  void render(int fbWidth, int fbHeight, float scale);
+  // Paints the trees; false if the frame is the same as the last one (nothing to present).
+  bool render(int fbWidth, int fbHeight, float scale);
   FocusEngine& focus() { return focus_; }
   ImageCache& images() { return images_; }
   GLPainter& painter() { return painter_; }
+  // Dev overlay at the top right (frame rate); empty: none. Repaint after changing it.
+  void setFpsText(const std::string& text);
   int culledLastFrame() const { return cullCount_; }
   DialogOverlay& dialog() { return dialog_; }
   // Advances scroll animations; returns true while something still moves (keep rendering).
@@ -92,6 +95,9 @@ class GLMountingManager : public facebook::react::IMountingManager {
   };
   std::unordered_map<facebook::react::Tag, CachedLayout> layouts_;
   uint64_t frameNo_ = 0;
+  std::string fpsText_;
+  std::optional<TextLayoutResult> fpsLayout_;
+  void paintFps(float scale);
   int fbWidth_ = 1920, fbHeight_ = 1080;
   int cullCount_ = 0; // views skipped by the last frame (outside the clip)
   bool outsideClip(const Mat4& model, float w, float h, float margin = 0) const;

@@ -173,6 +173,7 @@ bool ImageCache::uploadReady() {
     e.height = d.height;
     e.sourceWidth = d.sourceWidth;
     e.sourceHeight = d.sourceHeight;
+    e.version = ++nextLoadId_;
     e.state = ImageTexture::State::Ready;
     bytes_ += size_t(d.width) * d.height * 4;
   }

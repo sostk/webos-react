@@ -2,8 +2,10 @@
 // compositor and registers the app with the system app manager, on every webOS release.
 #pragma once
 #include <SDL2/SDL.h>
+#include <array>
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace rnwebos {
 
@@ -35,7 +37,11 @@ class SDLWindow {
   // Video plane: the compositor treats the UI surface as opaque unless its opaque region is
   // cleared; call before each swap while video is on screen (Wayland set_opaque_region(NULL)).
   void clearOpaqueRegion();
-  void swap();
+  // Present. damage: the rects (GL coordinates: x, y from the bottom-left, w, h) that changed since
+  // the last frame, when the driver can be told (EGL swap with damage); empty: all of it.
+  void swap(const std::vector<std::array<int, 4>>& damage = {});
+  // How many frames old the back buffer's content is (EGL_EXT_buffer_age): 0 = unknown, redraw all.
+  int bufferAge();
   int width() const { return width_; }
   int height() const { return height_; }
 
@@ -52,6 +58,14 @@ class SDLWindow {
   Uint32 keyboardShownAt_{0}, keyboardCheckedAt_{0};
   std::function<void()> onKeyboardClosed_;
   void grabWaylandSurface();
+  void initEgl();
+  struct Egl { // EGL types as void*/int: EGLDisplay/EGLSurface are pointers, EGLint/EGLBoolean 32-bit
+    void* display = nullptr;
+    void* surface = nullptr;
+    bool bufferAge = false;
+    unsigned (*querySurface)(void*, void*, int, int*) = nullptr;
+    unsigned (*swapWithDamage)(void*, void*, const int*, int) = nullptr;
+  } egl_;
   int width_{1920}, height_{1080};
 };
 

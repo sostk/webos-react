@@ -1,6 +1,8 @@
 #include "SDLWindow.h"
 #include <GLES2/gl2.h>
 #include <dlfcn.h>
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
 #include <SDL2/SDL_syswm.h>
 #include <cstdio>
 #include <cstring>
@@ -53,7 +55,43 @@ bool SDLWindow::create(const char* title) {
   std::printf("[gl] %s / %s, drawable %dx%d, alpha bits %d\n", (const char*)glGetString(GL_RENDERER),
               (const char*)glGetString(GL_VERSION), width_, height_, alphaBits);
   grabWaylandSurface();
+  initEgl();
   return true;
+}
+
+// EGL, found at runtime (SDL loaded libEGL): buffer age and swap with damage, for partial redraw.
+void SDLWindow::initEgl() {
+  auto sym = [](const char* n) { return dlsym(RTLD_DEFAULT, n); };
+  auto getDisplay = reinterpret_cast<EGLDisplay (*)()>(sym("eglGetCurrentDisplay"));
+  auto getSurface = reinterpret_cast<EGLSurface (*)(EGLint)>(sym("eglGetCurrentSurface"));
+  auto queryString = reinterpret_cast<const char* (*)(EGLDisplay, EGLint)>(sym("eglQueryString"));
+  auto getProc = reinterpret_cast<void* (*)(const char*)>(sym("eglGetProcAddress"));
+  egl_.querySurface = reinterpret_cast<decltype(egl_.querySurface)>(sym("eglQuerySurface"));
+  if (!getDisplay || !getSurface || !queryString || !egl_.querySurface) {
+    std::printf("[egl] not found: full redraws\n");
+    return;
+  }
+  egl_.display = getDisplay();
+  egl_.surface = getSurface(EGL_DRAW);
+  const char* ext = queryString(egl_.display, EGL_EXTENSIONS);
+  std::string e = ext ? ext : "";
+  auto has = [&](const char* n) { return (" " + e + " ").find(std::string(" ") + n + " ") != std::string::npos; };
+  egl_.bufferAge = has("EGL_EXT_buffer_age");
+  if (getProc) {
+    if (has("EGL_KHR_swap_buffers_with_damage"))
+      egl_.swapWithDamage = reinterpret_cast<decltype(egl_.swapWithDamage)>(getProc("eglSwapBuffersWithDamageKHR"));
+    else if (has("EGL_EXT_swap_buffers_with_damage"))
+      egl_.swapWithDamage = reinterpret_cast<decltype(egl_.swapWithDamage)>(getProc("eglSwapBuffersWithDamageEXT"));
+  }
+  std::printf("[egl] buffer age %s, swap with damage %s\n[egl] %s\n", egl_.bufferAge ? "yes" : "no",
+              egl_.swapWithDamage ? "yes" : "no", e.c_str());
+}
+
+int SDLWindow::bufferAge() {
+  if (!egl_.bufferAge) return 0;
+  int age = 0;
+  if (!egl_.querySurface(egl_.display, egl_.surface, EGL_BUFFER_AGE_EXT, &age)) return 0;
+  return age;
 }
 
 // SDL_SysWMinfo (32-bit): version u8[3]@0, subsystem int@4, union@8 {wl_display*, wl_surface*}.
@@ -190,6 +228,14 @@ bool SDLWindow::pump(int timeoutMs, const std::function<void(const RemoteKey&)>&
   return true;
 }
 
-void SDLWindow::swap() { SDL_GL_SwapWindow(window_); }
+void SDLWindow::swap(const std::vector<std::array<int, 4>>& damage) {
+  // GL coordinates: rects are x, y from the bottom-left, w, h
+  if (egl_.swapWithDamage && !damage.empty()) {
+    std::vector<int> r;
+    for (const auto& d : damage) r.insert(r.end(), {d[0], d[1], d[2], d[3]});
+    if (egl_.swapWithDamage(egl_.display, egl_.surface, r.data(), int(damage.size()))) return;
+  }
+  SDL_GL_SwapWindow(window_);
+}
 
 } // namespace rnwebos

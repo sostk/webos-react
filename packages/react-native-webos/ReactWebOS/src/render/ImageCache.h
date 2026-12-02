@@ -23,6 +23,7 @@ struct ImageTexture {
   int boxW = 0, boxH = 0;
   bool reloading = false;
   uint64_t loadId = 0;
+  uint64_t version = 0; // new for every texture upload (GL may hand out a deleted texture's id again)
 };
 
 class ImageCache {

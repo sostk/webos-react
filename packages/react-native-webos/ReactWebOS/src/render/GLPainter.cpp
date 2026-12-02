@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 namespace rnwebos {
 
@@ -90,6 +91,19 @@ void main() {
   gl_FragColor = texture2D(uTex, t) * (mask * inside * uOpacity);
 })";
 
+
+static const char* kBlitVS = R"(
+attribute vec2 aPos;
+varying vec2 vUV;
+void main() { vUV = aPos; gl_Position = vec4(aPos * 2.0 - 1.0, 0.0, 1.0); }
+)";
+static const char* kBlitFS = R"(
+precision mediump float;
+varying vec2 vUV;
+uniform sampler2D uTex;
+void main() { gl_FragColor = texture2D(uTex, vUV); }
+)";
+
 static GLuint compile(GLenum type, const char* src) {
   GLuint s = glCreateShader(type);
   glShaderSource(s, 1, &src, nullptr);
@@ -159,6 +173,15 @@ bool GLPainter::init() {
   iOpacity_ = glGetUniformLocation(imageProgram_, "uOpacity");
   iTex_ = glGetUniformLocation(imageProgram_, "uTex");
 
+  blitProgram_ = glCreateProgram();
+  glAttachShader(blitProgram_, compile(GL_VERTEX_SHADER, kBlitVS));
+  glAttachShader(blitProgram_, compile(GL_FRAGMENT_SHADER, kBlitFS));
+  glBindAttribLocation(blitProgram_, 0, "aPos");
+  glLinkProgram(blitProgram_);
+  glGetProgramiv(blitProgram_, GL_LINK_STATUS, &ok);
+  if (!ok) { std::fprintf(stderr, "[gl] blit program link failed\n"); blitProgram_ = 0; }
+  bTex_ = blitProgram_ ? glGetUniformLocation(blitProgram_, "uTex") : -1;
+
   glGenTextures(1, &atlas_);
   glBindTexture(GL_TEXTURE_2D, atlas_);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
@@ -208,7 +231,7 @@ const GLPainter::AtlasEntry* GLPainter::atlasLookup(int face, uint32_t glyph, fl
   return &(atlasMap_[key] = e);
 }
 
-void GLPainter::drawGlyphs(const Mat4& model, const std::vector<GlyphQuad>& glyphs, float opacity) {
+void GLPainter::execGlyphs(const Mat4& model, const std::vector<GlyphQuad>& glyphs, float opacity) {
   textVerts_.clear();
   for (const auto& g : glyphs) {
     const AtlasEntry* e = atlasLookup(g.face, g.glyph, g.pixelSize);
@@ -241,27 +264,11 @@ void GLPainter::drawGlyphs(const Mat4& model, const std::vector<GlyphQuad>& glyp
   glDrawArrays(GL_TRIANGLES, 0, GLsizei(textVerts_.size() / 8));
 }
 
-void GLPainter::beginFrame(int w, int h, RGBA clear) {
-  fbHeight_ = h;
-  glViewport(0, 0, w, h);
-  glDisable(GL_SCISSOR_TEST);
-  glClearColor(clear.r, clear.g, clear.b, clear.a);
-  glClear(GL_COLOR_BUFFER_BIT);
-  glEnable(GL_BLEND);
-  glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); // premultiplied alpha
-  // pixels (top-left origin) -> clip space
-  proj_ = {2.0f / w, 0, 0, 0, 0, -2.0f / h, 0, 0, 0, 0, -1.0f / 4096.0f, 0, -1, 1, 0, 1};
-  boxActive_ = false;
-  useBoxProgram();
+void GLPainter::glScissorTopLeft(int x, int y, int w, int h) {
+  glScissor(x, fbHeight_ - (y + h), std::max(0, w), std::max(0, h));
 }
 
-void GLPainter::setScissor(int x, int y, int w, int h) {
-  if (w < 0) { glDisable(GL_SCISSOR_TEST); return; }
-  glEnable(GL_SCISSOR_TEST);
-  glScissor(x, fbHeight_ - (y + h), w < 0 ? 0 : w, h < 0 ? 0 : h);
-}
-
-void GLPainter::drawBox(const Mat4& model, const BoxStyle& s) {
+void GLPainter::execBox(const Mat4& model, const BoxStyle& s) {
   const float o = s.opacity;
   auto pm = [o](const RGBA& c) { float a = c.a * o; return RGBA{c.r * a, c.g * a, c.b * a, a}; };
   RGBA f = pm(s.fill), b = pm(s.border);
@@ -276,7 +283,7 @@ void GLPainter::drawBox(const Mat4& model, const BoxStyle& s) {
   glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
-void GLPainter::drawImage(const Mat4& model, float w, float h, const float radii[4], GLuint texture,
+void GLPainter::execImage(const Mat4& model, float w, float h, const float radii[4], GLuint texture,
                           const float dest[4], float opacity) {
   if (!texture || opacity <= 0.001f || dest[2] <= 0 || dest[3] <= 0) return;
   boxActive_ = false;
@@ -298,7 +305,7 @@ void GLPainter::drawImage(const Mat4& model, float w, float h, const float radii
   glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
-void GLPainter::punchHole(const Mat4& model, float w, float h, const float radii[4]) {
+void GLPainter::execHole(const Mat4& model, float w, float h, const float radii[4]) {
   useBoxProgram();
   glBlendFunc(GL_ONE, GL_ZERO); // replace, don't blend: alpha 0 reaches the framebuffer
   glUniformMatrix4fv(uModel_, 1, GL_FALSE, model.data());
@@ -309,6 +316,263 @@ void GLPainter::punchHole(const Mat4& model, float w, float h, const float radii
   glUniform4f(uWidths_, 0, 0, 0, 0);
   glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
   glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+}
+
+
+// ---- recording ----
+
+static uint64_t mix(uint64_t h, const void* p, size_t n) { // FNV-1a
+  auto* b = static_cast<const unsigned char*>(p);
+  for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 1099511628211ull;
+  return h;
+}
+template <class T> static uint64_t mixv(uint64_t h, const T& v) { return mix(h, &v, sizeof v); }
+
+void GLPainter::beginFrame(int w, int h, RGBA clear) {
+  if (w != fbWidth_ || h != fbHeight_) needFull_ = true;
+  fbWidth_ = w;
+  fbHeight_ = h;
+  clear_ = clear;
+  cmds_.clear();
+  glyphsUsed_ = 0;
+  clip_[0] = clip_[1] = 0;
+  clip_[2] = clip_[3] = -1;
+}
+
+void GLPainter::setScissor(int x, int y, int w, int h) {
+  clip_[0] = x; clip_[1] = y; clip_[2] = w; clip_[3] = h;
+}
+
+// The local rect [x0,x1] x [y0,y1] under c.model, in framebuffer pixels (+1 for anti-aliasing),
+// cut to the clip and the framebuffer; the hash gets everything else in c.
+bool GLPainter::record(Cmd& c, float x0, float y0, float x1, float y1) {
+  const Mat4& m = c.model;
+  float xs[4] = {x0, x1, x0, x1}, ys[4] = {y0, y0, y1, y1};
+  float bx0 = 1e9f, by0 = 1e9f, bx1 = -1e9f, by1 = -1e9f;
+  for (int i = 0; i < 4; ++i) {
+    float w = m[3] * xs[i] + m[7] * ys[i] + m[15];
+    if (w <= 0) w = 1;
+    float x = (m[0] * xs[i] + m[4] * ys[i] + m[12]) / w, y = (m[1] * xs[i] + m[5] * ys[i] + m[13]) / w;
+    bx0 = std::min(bx0, x); bx1 = std::max(bx1, x); by0 = std::min(by0, y); by1 = std::max(by1, y);
+  }
+  int b[4] = {int(std::floor(bx0)) - 1, int(std::floor(by0)) - 1, int(std::ceil(bx1)) + 1, int(std::ceil(by1)) + 1};
+  int cx0 = 0, cy0 = 0, cx1 = fbWidth_, cy1 = fbHeight_;
+  std::copy(clip_, clip_ + 4, c.clip);
+  if (clip_[2] >= 0) {
+    cx0 = std::max(cx0, clip_[0]); cy0 = std::max(cy0, clip_[1]);
+    cx1 = std::min(cx1, clip_[0] + clip_[2]); cy1 = std::min(cy1, clip_[1] + clip_[3]);
+  }
+  b[0] = std::max(b[0], cx0); b[1] = std::max(b[1], cy0); b[2] = std::min(b[2], cx1); b[3] = std::min(b[3], cy1);
+  if (b[0] >= b[2] || b[1] >= b[3]) return false;
+  std::copy(b, b + 4, c.bbox);
+  uint64_t h = 1469598103934665603ull;
+  h = mixv(h, c.kind);
+  h = mix(h, c.model.data(), sizeof(float) * 16);
+  h = mix(h, &c.box, sizeof c.box);
+  h = mixv(h, c.texture);
+  h = mix(h, c.dest, sizeof c.dest);
+  h = mixv(h, c.opacity);
+  h = mix(h, c.bbox, sizeof c.bbox);
+  c.hash = mixv(h, c.hash); // the caller's extra content hash (glyphs, image version)
+  cmds_.push_back(c);
+  return true;
+}
+
+void GLPainter::drawBox(const Mat4& model, const BoxStyle& s) {
+  if ((s.fill.a <= 0.001f && s.border.a <= 0.001f) || s.opacity <= 0.001f) return;
+  Cmd c{Kind::Box, model, s};
+  record(c, 0, 0, s.width, s.height);
+}
+
+void GLPainter::punchHole(const Mat4& model, float w, float h, const float radii[4]) {
+  Cmd c{Kind::Hole, model, {}};
+  c.box.width = w;
+  c.box.height = h;
+  std::copy(radii, radii + 4, c.box.radii);
+  record(c, 0, 0, w, h);
+}
+
+void GLPainter::drawImage(const Mat4& model, float w, float h, const float radii[4], GLuint texture,
+                          const float dest[4], float opacity, uint64_t version) {
+  if (!texture || opacity <= 0.001f || dest[2] <= 0 || dest[3] <= 0) return;
+  Cmd c{Kind::Image, model, {}};
+  c.box.width = w;
+  c.box.height = h;
+  std::copy(radii, radii + 4, c.box.radii);
+  c.texture = texture;
+  std::copy(dest, dest + 4, c.dest);
+  c.opacity = opacity;
+  c.hash = version;
+  record(c, 0, 0, w, h); // the image is cut to the box
+}
+
+void GLPainter::drawGlyphs(const Mat4& model, const std::vector<GlyphQuad>& glyphs, float opacity) {
+  if (glyphs.empty() || opacity <= 0.001f) return;
+  float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+  uint64_t h = 1469598103934665603ull;
+  for (const auto& g : glyphs) {
+    h = mix(h, &g, sizeof g);
+    const AtlasEntry* e = atlasLookup(g.face, g.glyph, g.pixelSize); // cached; rasterised once
+    if (!e || e->w == 0) continue;
+    float gx = std::round(g.x) + e->left, gy = std::round(g.y) - e->top;
+    x0 = std::min(x0, gx); y0 = std::min(y0, gy); x1 = std::max(x1, gx + e->w); y1 = std::max(y1, gy + e->h);
+  }
+  if (x0 > x1) return;
+  if (glyphsUsed_ == glyphPool_.size()) glyphPool_.emplace_back();
+  glyphPool_[glyphsUsed_] = glyphs;
+  Cmd c{Kind::Glyphs, model, {}};
+  c.opacity = opacity;
+  c.glyphs = uint32_t(glyphsUsed_);
+  c.hash = h;
+  if (record(c, x0, y0, x1, y1)) glyphsUsed_++;
+}
+
+// ---- drawing ----
+
+bool GLPainter::ensureTarget() {
+  if (fboFailed_ || !blitProgram_) return false;
+  if (fbo_ && fboW_ == fbWidth_ && fboH_ == fbHeight_) return true;
+  if (fbo_) { glDeleteFramebuffers(1, &fbo_); glDeleteTextures(1, &fboTex_); fbo_ = fboTex_ = 0; }
+  glGenTextures(1, &fboTex_);
+  glBindTexture(GL_TEXTURE_2D, fboTex_);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, fbWidth_, fbHeight_, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glGenFramebuffers(1, &fbo_);
+  glBindFramebuffer(GL_FRAMEBUFFER, fbo_);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fboTex_, 0);
+  GLenum st = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  if (st != GL_FRAMEBUFFER_COMPLETE) {
+    std::fprintf(stderr, "[gl] retained framebuffer incomplete (0x%x): full redraws\n", st);
+    glDeleteFramebuffers(1, &fbo_);
+    glDeleteTextures(1, &fboTex_);
+    fbo_ = fboTex_ = 0;
+    fboFailed_ = true;
+    return false;
+  }
+  fboW_ = fbWidth_;
+  fboH_ = fbHeight_;
+  needFull_ = true;
+  std::printf("[gl] partial redraw: retained %dx%d framebuffer (%d MB)\n", fboW_, fboH_, fboW_ * fboH_ * 4 >> 20);
+  return true;
+}
+
+using Rect = std::array<int, 4>; // x0, y0, x1, y1
+static long area(const Rect& r) { return long(r[2] - r[0]) * (r[3] - r[1]); }
+static Rect unite(const Rect& a, const Rect& b) {
+  return {std::min(a[0], b[0]), std::min(a[1], b[1]), std::max(a[2], b[2]), std::max(a[3], b[3])};
+}
+// Adds r to a few rects: merged into the one it grows least, unless a separate rect is cheaper.
+static void addDamage(std::vector<Rect>& rs, const Rect& r) {
+  constexpr size_t kMax = 4;
+  int best = -1;
+  long bestGrow = 0;
+  for (size_t i = 0; i < rs.size(); ++i) {
+    long grow = area(unite(rs[i], r)) - area(rs[i]);
+    if (best < 0 || grow < bestGrow) { best = int(i); bestGrow = grow; }
+  }
+  if (best >= 0 && (bestGrow <= area(r) / 2 || rs.size() >= kMax)) {
+    rs[best] = unite(rs[best], r);
+    for (size_t i = 0; i < rs.size(); ++i) // the grown rect may now overlap another
+      if (int(i) != best && !(rs[i][2] <= rs[best][0] || rs[i][0] >= rs[best][2] || rs[i][3] <= rs[best][1] || rs[i][1] >= rs[best][3])) {
+        Rect u = unite(rs[best], rs[i]);
+        rs.erase(rs.begin() + i);
+        if (int(i) < best) best--;
+        rs[best] = u;
+        i = size_t(-1);
+      }
+  } else {
+    rs.push_back(r);
+  }
+}
+
+bool GLPainter::endFrame() {
+  const bool retained = ensureTarget();
+  const Rect screen{0, 0, fbWidth_, fbHeight_};
+  std::vector<Rect> damage;
+  bool full = needFull_ || forceFull_ || !retained ||
+              std::memcmp(&clear_, &prevClear_, sizeof clear_) != 0;
+  if (!full) {
+    // calls in one frame and not the other (as multisets of hashes)
+    std::unordered_map<uint64_t, int> prev, cur;
+    for (const auto& c : prevCmds_) prev[c.hash]++;
+    for (const auto& c : cmds_) cur[c.hash]++;
+    for (const auto& c : prevCmds_)
+      if (auto it = cur.find(c.hash); it != cur.end() && it->second > 0) it->second--;
+      else addDamage(damage, {c.bbox[0], c.bbox[1], c.bbox[2], c.bbox[3]});
+    for (const auto& c : cmds_)
+      if (auto it = prev.find(c.hash); it != prev.end() && it->second > 0) it->second--;
+      else addDamage(damage, {c.bbox[0], c.bbox[1], c.bbox[2], c.bbox[3]});
+    long sum = 0;
+    for (const auto& r : damage) sum += area(r);
+    if (sum > area(screen) * 6 / 10) full = true; // most of the screen: one pass is cheaper
+  }
+  if (full) damage = {screen};
+  prevCmds_.swap(cmds_);
+  prevClear_ = clear_;
+  needFull_ = false;
+  long sum = 0;
+  for (const auto& r : damage) sum += area(r);
+  lastDamage_ = float(sum) / float(std::max(1L, area(screen)));
+  if (damage.empty()) return false; // nothing changed: keep showing the last frame
+
+  glBindFramebuffer(GL_FRAMEBUFFER, retained ? fbo_ : 0);
+  glViewport(0, 0, fbWidth_, fbHeight_);
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); // premultiplied alpha
+  // pixels (top-left origin) -> clip space
+  proj_ = {2.0f / fbWidth_, 0, 0, 0, 0, -2.0f / fbHeight_, 0, 0, 0, 0, -1.0f / 4096.0f, 0, -1, 1, 0, 1};
+  boxActive_ = false;
+  glEnable(GL_SCISSOR_TEST);
+  glClearColor(clear_.r, clear_.g, clear_.b, clear_.a);
+  for (const Rect& d : damage) {
+    glScissorTopLeft(d[0], d[1], d[2] - d[0], d[3] - d[1]);
+    glClear(GL_COLOR_BUFFER_BIT);
+    for (const Cmd& c : prevCmds_) { // (this frame's, swapped above)
+      int x0 = std::max(c.bbox[0], d[0]), y0 = std::max(c.bbox[1], d[1]);
+      int x1 = std::min(c.bbox[2], d[2]), y1 = std::min(c.bbox[3], d[3]);
+      if (x0 >= x1 || y0 >= y1) continue;
+      glScissorTopLeft(x0, y0, x1 - x0, y1 - y0); // = clip ∩ damage, as bbox is inside the clip
+      switch (c.kind) {
+        case Kind::Box: execBox(c.model, c.box); break;
+        case Kind::Hole: execHole(c.model, c.box.width, c.box.height, c.box.radii); break;
+        case Kind::Glyphs: execGlyphs(c.model, glyphPool_[c.glyphs], c.opacity); break;
+        case Kind::Image: execImage(c.model, c.box.width, c.box.height, c.box.radii, c.texture, c.dest, c.opacity); break;
+      }
+    }
+  }
+  glDisable(GL_SCISSOR_TEST);
+  if (retained) { // copy the retained frame to the window, alpha included (the video plane)
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glDisable(GL_BLEND);
+    glUseProgram(blitProgram_);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, fboTex_);
+    glUniform1i(bTex_, 0);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo_);
+    glDisableVertexAttribArray(1);
+    glDisableVertexAttribArray(2);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glEnable(GL_BLEND);
+    boxActive_ = false;
+  }
+  if (showDamage_) { // red outlines (on the window only, so they don't stay)
+    proj_ = {2.0f / fbWidth_, 0, 0, 0, 0, -2.0f / fbHeight_, 0, 0, 0, 0, -1.0f / 4096.0f, 0, -1, 1, 0, 1};
+    for (const Rect& d : damage) {
+      BoxStyle b;
+      b.width = float(d[2] - d[0]);
+      b.height = float(d[3] - d[1]);
+      b.border = {1, 0, 0, 1};
+      for (float& w : b.borderWidths) w = 3;
+      execBox(mat4Translate(float(d[0]), float(d[1])), b);
+    }
+  }
+  return true;
 }
 
 Mat4 mat4Identity() { return {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}; }
