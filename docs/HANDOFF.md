@@ -1,0 +1,198 @@
+# Handoff: React Native for LG webOS
+
+Read this first if you are picking the project up. It covers the goal, the ground rules, where
+things are, how to build and test, what works, what does not, and what to do next. Background and
+design are in [ARCHITECTURE.md](ARCHITECTURE.md). Per-release results are in [MATRIX.md](MATRIX.md).
+
+## 1. Goal
+
+`webos` as a real React Native platform. An app ships as a **native** LG webOS app
+(`"type": "native"` IPK, an ELF binary with Hermes, Fabric, Yoga, TurboModules and our own GLES2
+renderer). It is **not** a web app and not a WebView. It should cover every webOS TV release
+(1 → 26/"webOS 11"), structured like the other out-of-tree platforms (react-native-windows/-macos).
+
+## 2. Ground rules (from the owner)
+
+- **No Android identity or APIs.** `Platform.OS === 'webos'`, `*.webos.js` files, webOS-named
+  modules (`PlatformConstants`, `WebOSApp`, `WebOSLuna`, `WebOSAlert`, `WebOSMediaPlayer`,
+  `WebOSTextInput`, `WebOSVideoSurface`).
+- **Commits:** use the repository's configured git identity (`git config user.name/email`, the
+  owner). **Never add `Co-Authored-By`, `Claude-Session` or any other AI-attribution trailer.**
+  History has already been rewritten once to remove them.
+- Commit on `main` in small, described steps (see `git log` for the style: a subject, then what
+  changed, then how it was verified).
+- Follow upstream where it exists: RN's `ReactCxxPlatform` (`ReactHost`); LG's Flutter
+  `video_player` plugin for media (NDL). Keep upstream patches minimal, in `patches/react-native/`.
+- Don't change the TV's system configuration (LS2 roles, etc.) by hand. Get permissions the
+  normal way (an installed app or service gets its role from appinstalld).
+
+## 3. Repository map
+
+```
+packages/react-native-webos/          the platform package
+  Libraries/.../*.webos.js            webOS variants of RN per-platform modules (Metro serves them)
+  index.js, index.d.ts, luna.js, Video.js, metro.js (withWebOS), react-native.config.js
+  ReactWebOS/                         C++ runtime -> the `rnwebos` binary
+    CMakeLists.txt, cmake/ReactNative.cmake  (builds RN's C++ + Hermes linkage + SheenBidi)
+    src/main.cpp                      launch args, ReactHost, main loop
+    src/platform/                     SDLWindow, DevKeyFifo (dev key injection), VideoPlane
+                                      (SDL exported video windows + NDL interposers), HttpsBridge
+    src/render/                       GLMountingManager (mounting, focus, scroll, images, text,
+                                      TextInput editor, dialogs, video surfaces), GLPainter, ...
+    src/text/                         FontManager (FreeType, HarfBuzz dlopen), TextLayout (wrap,
+                                      ellipsis, UAX#9 bidi), TextLayoutManager
+    src/modules/                      TurboModules: WebOSModules, LunaServiceModule, AlertModule,
+                                      MediaPlayerModule (NDL media)
+    src/components/{textinput,video}/ host components
+    src/HttpClient.cpp, src/CurlApi.*  fetch/XHR over the TV's dlopen'd libcurl
+packages/@react-native-webos/cli/     run-webos, dev-webos, log-webos, bundle-webos,
+                                      package-webos, install-webos; `react-native-webos init`
+packages/@react-native-webos/template/ app template
+apps/hello/                           demo/test app (catalogue, TextInput, Alert, Luna, <Video>)
+scripts/                              fetch-deps, build-hermes, codegen, build-runtime, mkipk.py, tv.sh
+tools/vtgrab/                         dev tool: grab a frame of the TV's video output (webOS 5+)
+third_party/                          fetched (gitignored): react-native, hermes, deps, sheenbidi,
+                                      tv-native-apis, webos-userland; vendored: webos-headers, stb
+docs/                                 ARCHITECTURE.md, MATRIX.md, HANDOFF.md
+```
+
+## 4. Build
+
+Toolchain: webosbrew buildroot NDK at `~/webos-ndk/arm-webos-linux-gnueabi_sdk-buildroot`
+(GCC 16, glibc 2.12 sysroot, armv7 softfp NEON). Everything C++ is static. Only stable SONAMEs
+are linked (SDL2, GLESv2, EGL, wayland, glib, luna-service2). curl, HarfBuzz and NDL are dlopen'd.
+
+```sh
+./scripts/fetch-deps.sh        # RN 0.88.1, Hermes, boost/folly/..., SheenBidi, LG headers (pinned)
+./scripts/build-hermes.sh
+./scripts/codegen.sh
+./scripts/build-runtime.sh     # build/runtime-webos (dev, RNW_DEV_TOOLS) + build/runtime-webos-release
+npm install                    # workspaces
+# incremental:  cmake --build build/runtime-webos && cmake --build build/runtime-webos-release
+cd apps/hello
+npx react-native package-webos # bundles the JS, then writes build/webos/<id>_<ver>_arm.ipk
+npx react-native run-webos     # bundle + package + install + launch on .webos-device
+```
+
+## 5. Test setup
+
+### Real TV
+- LG OLED65C1, webOS 6.5.3, rooted, at `192.168.50.33` (`apps/hello/.webos-device`). SSH key
+  `~/.ssh/lg_webos` (`export RNW_SSH_KEY=~/.ssh/lg_webos`). It is often switched off: check with
+  `ssh -o ConnectTimeout=6 -i ~/.ssh/lg_webos root@192.168.50.33 true`.
+- `scripts/tv.sh`: `install IPK`, `launch APPID ['{"params"}']`, `close`, `log rnwebos`,
+  `sh 'cmd'`, `shot file [DISPLAY|VIDEO|GRAPHIC]` (the screenshot service has no video plane).
+- Remote keys in dev builds: `echo ok > /tmp/rnwebos-dev/keys` (also `up/down/left/right/back`,
+  `text …`, `backspace`, `pointer x y`, `click`, `wheel n`).
+- Runtime log: `/tmp/rnwebos.log` (`npx react-native log-webos`).
+- `vtgrab` (installed as dev app `org.reactnative.webos.vtgrab`) grabs a decoded video frame:
+  `/media/developer/apps/usr/palm/applications/org.reactnative.webos.vtgrab/vtgrab display /tmp/f.ppm`.
+
+### Beanjar VMs (webOS firmware in QEMU)
+- Runs in the rootless podman container `beanjar`. Use `podman exec beanjar bash -lc '…'`.
+  `~/beanjar-lab/home` is the container's `$HOME`.
+- VMs are x86-64 KVM guests. The TV's ARM userland runs under `qemu-arm`. Good for
+  compatibility, **not** for CPU timings.
+- VMs: `webos1 webos2 webos3 webos3-5 webos4-lk webos4-5-um webos5 webos6 webos6-k7lp webos22
+  webos23 webos24 webos25 webos26`, plus the older `webos4` (SK8000) and `webos4-5` (OLED C9).
+  **For webOS 4/4.5 use `webos4-lk` (W18R) and `webos4-5-um` (UM7500 W19P)**: the maintainer's
+  tested boards.
+- Scripts in `~/beanjar-lab/home`:
+  - `rn-matrix.sh IPK APPID VM...` boots, installs, launches and reports. With `VIDEO=1` it also
+    opens the demo player and reports media events. It writes to `~/rnresults/<vm>/`, which is
+    wiped on each run.
+  - `rn-vm-helper.sh` holds the in-VM actions: `ready install launch launchj(PARAMS) launchp(VIDEO_URL) close play report`.
+  - `video-case.sh VM 'PARAMS' [secs]` relaunches with params, opens the player and summarises.
+  - `video-try.sh`, `launch-loop.sh`, `install-loop.sh`, `media-probe.sh`.
+- Copy an IPK in with `cp …ipk ~/beanjar-lab/home/x.ipk`, then use `~/x.ipk` inside.
+- Firmware comes from the tv.slada.sk archive (index `processed_fw.json`).
+  `~/beanjar-lab/downloads/fetch2.py pick.json` downloads and SHA-checks it.
+- Beanjar limits (report to its maintainer, don't work around):
+  1. Its media helper does not decode the **video** of NDL URL playback (no decoder, no
+     packets; audio decodes). VM screenshots show a black video box. Judge playback by events
+     and the advancing `currentTime`.
+  2. After one playback it keeps that pipeline's decoder sessions open. **A second video in the
+     same VM boot never starts**, so test one playback per fresh boot.
+  3. The `webos4-5` (OLED C9) image has no emulated LX decoder. The `webos6` (W21O) image also
+     fails to decode.
+  4. The `webos4` (SK8000) image misses the app window in ~1 of 3 cold boots.
+
+## 6. Status (all committed on `main`)
+
+Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (details in MATRIX.md).
+
+| Area | State |
+|---|---|
+| Hermes V1, Fabric, Yoga, TurboModules (RN 0.88.1, upstream unmodified) | ✅ |
+| One binary for webOS 1–26 | ✅ all VMs start and draw |
+| Views: backgrounds, borders, radii, opacity, transforms, clipping | ✅ |
+| Text: FreeType, LG fonts, weights/italic, wrap, numberOfLines, script fallback, HarfBuzz | ✅ |
+| **Bidi (UAX #9 via SheenBidi)**: RTL, mixed direction, writingDirection, start/end align | ✅ checked on webOS 24 VM; **not yet on the TV** |
+| Remote focus, BackHandler, Magic Remote pointer/click/wheel | ✅ |
+| ScrollView/FlatList, Image, fetch/XHR, WebSocket, Animated (native driver) | ✅ |
+| Luna bus (`Luna.call/subscribe`, media calls via a `com.webos.media.client.*` name) | ✅ |
+| TextInput (single line, TV keyboard), Alert | ✅ |
+| CLI (run/dev/log/bundle/package/install, --release, init + template), Metro, Fast Refresh | ✅ |
+| `<Video>` (LG NDL URL player) | ✅ picture seen on the TV (webOS 6.5). Plays on VMs webOS 1, 2, 3, 3.5, 4 (LK), 4.5 (UM7500), 5, 6-k7lp, 22–26 |
+| `<Video>`: `resizeMode` contain/cover/stretch, `volume`/`muted`, `rate`, seek, repeat, HLS | ✅ on webOS 24 VM (volume heard: **untested**) |
+| `<Video>` reopen after close | fixed in code (pooled windows; no more NDL error 104). **Replay untested** (Beanjar limit 2) |
+| HTTPS video on webOS 1 (NDL is http-only there) | ✅ loopback bridge `platform/HttpsBridge` |
+| Developer Mode (ares) transport, non-rooted TV | written, **never verified** |
+
+### How video works (short)
+- `Video.js` → `WebOSVideoSurface` host view. The runtime creates an SDL exported window per
+  surface (webOS 5+), sends its id to JS, places it over the view, and punches a transparent hole
+  in the UI.
+- `MediaPlayerModule` drives `libNDL_media.so.1`:
+  - webOS 26: `InitWithWindowId`. webOS ≤25: `NDL_MediaInit`, which asks SDL for the window; our
+    binary exports `SDL_webOS*` interposers that hand NDL our window.
+  - Load with `option.windowId` and `appId`. Events come back as the `webosMediaEvent` device event.
+- **Before webOS 5:** no `NDL_MediaSetPlayer` (one global player).
+  `NDL_MediaSetDisplayWindow(x,y,w,h,mode)` takes mode 1 (window) or 2 (full screen) and binds
+  through ACB itself. webOS 1–2 have `NDL_MediaLoad(uri)`. webOS 1 has `NDL_MediaStop`, not
+  `Unload`, and http/file only.
+- Volume and rate go through `luna://com.webos.media/setVolume|setPlayRate` by `mediaId`.
+- A slot's NDL init is kept for the app's lifetime (Quit is unsafe), so video windows are pooled
+  and never destroyed.
+
+## 7. Remaining tasks (suggested order)
+
+1. **Verify on the real TV** (owner's TV, when it is on):
+   - Open the player, BACK, open again. Expect a replay.
+   - Launch with `{"screen":"bidi"}` and check the RTL rendering.
+   - Launch with `{"cycle":true}` and listen for volume 0.3, then mute.
+   - Check `resizeMode` visually: launch with `{"videoBox":{"width":1280,"height":540},"resizeMode":"cover"}`.
+2. **`<Video>` gaps:**
+   - A load timeout → `onError` if NDL never answers.
+   - `onBuffer` and seek-done events.
+   - Audio/subtitle track selection (`NDL_MediaSelectTrack`, subtitle API).
+   - DRM is out of scope for now.
+   - Multiple simultaneous `<Video>` on webOS 5+ (slots exist; untested).
+3. **Multiline TextInput and `Alert.prompt`.** The editor in `GLMountingManager` is single-line.
+   TextInput already has a native component and the TV keyboard.
+4. **Performance and memory:**
+   - Partial redraw: the renderer repaints the whole frame each tick.
+   - Texture/glyph-atlas budgets for 1–1.5 GB TVs.
+   - Measure on the TV, not on Beanjar.
+5. **Developer Mode (ares) path:** verify `.webos-device` = `ares:<device>` install/launch/log on
+   a non-rooted TV (or a Beanjar VM through ares). Most users will develop this way.
+6. **Beanjar issues to report to its maintainer:** limits 1–2 in §5 above, with the logs. One is
+   saved at `~/beanjar-lab/home/rnresults/lk-media-helper.log`.
+7. Later:
+   - Publish the npm packages (`react-native-webos`, `@react-native-webos/cli`, `/template`).
+   - CI with the Beanjar matrix.
+   - Accessibility (LG audio guidance).
+   - A Skia backend behind the painter interface if vector drawing is needed.
+
+## 8. Gotchas learned
+
+- `luna-send` on the TV needs a tty (`script -qc`) and BusyBox `timeout -t`.
+- On webOS 7+, `fs.protected_fifos` stops root from writing an app's FIFO in `/tmp`, which is why
+  the dev key FIFO lives in `/tmp/rnwebos-dev/`.
+- webOS 1 passes launch params as the whole JSON argument with `nid` (no `parameters`/`appId`).
+  The runtime handles both forms and falls back to `appinfo.json` for the app id.
+- `pkill -f` matching its own shell kills the command. Use bracketed patterns or PIDs.
+- Never link an unstable SONAME (curl `.so.4`/`.so.5`, FFmpeg, HarfBuzz). dlopen it.
+- OpenSSL 1.0.x on webOS 1–5 needs app-installed thread locks (`CurlApi.cpp`).
+- `package-webos` bundles before packaging. If you script around the CLI, bundle first, or you
+  ship stale JS.
