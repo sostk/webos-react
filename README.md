@@ -51,7 +51,7 @@ webOS projects (Native Jelly/PlxNative, Moonlight, Kodi, Flutter).
 | Alert: native modal dialog driven by the remote | ✅ |
 | CLI: `run-webos` / `dev-webos` / `log-webos` / ..., `--release`, `init` + template | ✅ |
 | Developer Mode (ares) transport | written, not yet verified on a non-rooted TV |
-| `<Video>` (LG NDL media player, exported video window under a transparent UI) | ✅ webOS 6.5 TV; other releases not yet tested |
+| `<Video>`: LG NDL media player (webOS 1-26), MP4 and HLS, `resizeMode`, `volume`/`muted`, `rate`, seek, repeat, reopen; HTTPS on webOS 1 via a loopback bridge | ✅ picture verified on a webOS 6.5 TV; playback on Beanjar webOS 1-26 (see docs/MATRIX.md) |
 | Alert.prompt, multiline TextInput, partial redraw | ⏳ next |
 
 Verified on a real LG TV (webOS 6.5.3, Mali-G51) and on Beanjar VMs (see `docs/MATRIX.md`).
