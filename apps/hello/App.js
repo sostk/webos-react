@@ -49,7 +49,32 @@ function LiveBadge() {
 
 const DEFAULT_VIDEO = 'https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4';
 
+// launch with {"screen":"bidi"}: right-to-left and mixed-direction text
+const BIDI_SAMPLES = [
+  {label: 'Arabic + Latin + digits (natural)', text: 'تطبيق React Native على webOS، الإصدار 0.88 (تجريبي).'},
+  {label: 'Hebrew (natural)', text: 'שלום עולם! גרסה 2.5 של האפליקציה.'},
+  {label: 'English with an Arabic phrase', text: 'The title "مرحبا بالعالم" means hello world.'},
+  {label: 'Arabic, two lines (wraps right to left)', text: 'هذا نص عربي طويل يجب أن يلتف إلى سطر ثانٍ عندما لا يتسع العرض، ويبقى محاذياً إلى اليمين.', width: 700},
+  {label: 'textAlign: left on Arabic', text: 'محاذاة إلى اليسار', align: 'left'},
+  {label: 'writingDirection: rtl on Latin', text: 'abc 123 (rtl base)', dir: 'rtl'},
+];
+
+function BidiScreen() {
+  return (
+    <View style={{flex: 1, backgroundColor: '#101820', padding: 60}}>
+      {BIDI_SAMPLES.map(s => (
+        <View key={s.label} style={{marginBottom: 26}}>
+          <Text style={{color: '#7f93a8', fontSize: 22}}>{s.label}</Text>
+          <Text style={{color: '#e8eef5', fontSize: 38, width: s.width ?? 1500, backgroundColor: '#1b2836',
+                        textAlign: s.align, writingDirection: s.dir}}>{s.text}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 export default function App({launchParams = {}}) {
+  if (launchParams.screen === 'bidi') return <BidiScreen />;
   const videoUri = launchParams.video || DEFAULT_VIDEO; // launch with {"video": URL} to try another file
   const [selected, setSelected] = useState(null);
   const [query, setQuery] = useState('');

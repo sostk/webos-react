@@ -27,6 +27,14 @@ using namespace facebook::react;
 
 namespace rnwebos {
 
+// Whether a line goes to the right edge: Right, or the paragraph's start/end side by its direction
+// (natural, start and justified follow the start side; end the other one).
+static bool alignsRight(TextAlignment a, bool rtl) {
+  if (a == TextAlignment::Right) return true;
+  if (a == TextAlignment::Left || a == TextAlignment::Center) return false;
+  return a == TextAlignment::End ? !rtl : rtl;
+}
+
 static RGBA toRGBA(const SharedColor& c) {
   if (!c) return {};
   auto cc = colorComponentsFromColor(c);
@@ -380,7 +388,7 @@ void GLMountingManager::paintParagraph(const ShadowView& sv, const Mat4& model, 
   for (const auto& line : layout.lines) {
     float dx = 0;
     if (align == TextAlignment::Center) dx = (contentWidth - line.width) / 2;
-    else if (align == TextAlignment::Right || align == TextAlignment::End) dx = contentWidth - line.width;
+    else if (alignsRight(align, line.rtl)) dx = contentWidth - line.width;
     for (const auto& g : line.glyphs) {
       const auto& a = frags[g.fragment].textAttributes;
       RGBA c = a.foregroundColor ? toRGBA(a.foregroundColor) : RGBA{0, 0, 0, 1};
@@ -613,7 +621,7 @@ void GLMountingManager::paintTextInput(const ShadowView& sv, const Mat4& model, 
   const auto& frags = shown.getFragments();
   TextAlignment align = props.textAttributes.alignment.value_or(TextAlignment::Natural);
   if (dx == 0 && align == TextAlignment::Center) dx = (cw - layout.width) / 2;
-  else if (dx == 0 && (align == TextAlignment::Right || align == TextAlignment::End)) dx = cw - layout.width;
+  else if (dx == 0 && alignsRight(align, !layout.lines.empty() && layout.lines[0].rtl)) dx = cw - layout.width;
   float dy = (ch - layout.height) / 2; // vertically centred, like single-line inputs everywhere
 
   pushClip(model[12] + in.left * scale, model[13] + in.top * scale, cw * scale, ch * scale);

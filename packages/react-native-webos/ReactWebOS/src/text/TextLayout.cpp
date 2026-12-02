@@ -1,5 +1,7 @@
 #include "TextLayout.h"
 #include "FontManager.h"
+#include <SheenBidi/SheenBidi.h>
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -24,6 +26,7 @@ struct Item {         // one codepoint, measured
   float advance;      // points, incl. letterSpacing
   uint32_t cp;
   float ascent, descent, lineHeight; // points
+  uint8_t level = 0, base = 0;       // bidi level, and its paragraph's base level
 };
 
 FontRequest requestFor(const TextAttributes& a) {
@@ -34,6 +37,64 @@ FontRequest requestFor(const TextAttributes& a) {
   return r;
 }
 
+// Bidi levels per code point (UAX #9, rules P1-I2) and each paragraph's base level.
+void bidiLevels(const std::u32string& text, uint8_t baseRequest, std::vector<uint8_t>& levels,
+                std::vector<uint8_t>& bases) {
+  levels.assign(text.size(), 0);
+  bases.assign(text.size(), 0);
+  if (text.empty()) return;
+  SBCodepointSequence seq{SBStringEncodingUTF32, (void*)text.data(), text.size()};
+  SBAlgorithmRef alg = SBAlgorithmCreate(&seq);
+  if (!alg) return;
+  for (SBUInteger off = 0; off < text.size();) {
+    SBUInteger len = 0, sep = 0;
+    SBAlgorithmGetParagraphBoundary(alg, off, text.size() - off, &len, &sep);
+    if (len == 0) break;
+    SBParagraphRef par = SBAlgorithmCreateParagraph(alg, off, len, baseRequest);
+    if (par) {
+      const SBLevel* lv = SBParagraphGetLevelsPtr(par);
+      uint8_t base = SBParagraphGetBaseLevel(par);
+      for (SBUInteger i = 0; i < len; ++i) { levels[off + i] = lv[i]; bases[off + i] = base; }
+      SBParagraphRelease(par);
+    }
+    off += len;
+  }
+  SBAlgorithmRelease(alg);
+}
+
+// Rule L2: from the highest level down to the lowest odd one, reverse every run at that level or
+// above. Clusters move whole (their glyphs keep the shaper's order); then x follows display order.
+void reorderLine(TextLine& line) {
+  auto& gs = line.glyphs;
+  std::vector<std::pair<size_t, size_t>> units;
+  for (size_t i = 0; i < gs.size();) {
+    size_t j = i + 1;
+    while (j < gs.size() && !gs[j].clusterStart) ++j;
+    units.push_back({i, j});
+    i = j;
+  }
+  uint8_t maxL = 0, minL = 255;
+  for (auto& u : units) { maxL = std::max(maxL, gs[u.first].level); minL = std::min(minL, gs[u.first].level); }
+  if (maxL > 0) {
+    int lowestOdd = (minL & 1) ? minL : minL + 1;
+    for (int L = maxL; L >= lowestOdd; --L)
+      for (size_t i = 0; i < units.size();) {
+        if (gs[units[i].first].level < L) { ++i; continue; }
+        size_t j = i;
+        while (j < units.size() && gs[units[j].first].level >= L) ++j;
+        std::reverse(units.begin() + long(i), units.begin() + long(j));
+        i = j;
+      }
+    std::vector<PlacedGlyph> out;
+    out.reserve(gs.size());
+    for (auto& u : units)
+      for (size_t k = u.first; k < u.second; ++k) out.push_back(gs[k]);
+    gs.swap(out);
+  }
+  float x = 0;
+  for (auto& g : gs) { g.x = x; x += g.advance; }
+}
+
 } // namespace
 
 TextLayoutResult layoutParagraph(const AttributedString& text, const ParagraphAttributes& para,
@@ -41,13 +102,40 @@ TextLayoutResult layoutParagraph(const AttributedString& text, const ParagraphAt
   auto& fm = FontManager::shared();
   if (!(maxWidth > 0) || std::isinf(maxWidth)) maxWidth = std::numeric_limits<float>::max();
 
-  // 1. Shape (one glyph per codepoint; complex-script shaping via HarfBuzz is a later step).
-  std::vector<Item> items;
+  // 0. Code points of every fragment, and their bidi levels over the whole text.
   const auto& frags = text.getFragments();
+  std::vector<std::vector<uint32_t>> fragCps(frags.size());
+  std::vector<size_t> fragOffset(frags.size(), 0);
+  std::u32string all;
+  for (int fi = 0; fi < int(frags.size()); ++fi) {
+    const auto& f = frags[fi];
+    fragOffset[fi] = all.size();
+    if (f.isAttachment()) continue;
+    std::string s = f.string;
+    const auto& a = f.textAttributes;
+    if (a.textTransform == TextTransform::Uppercase)
+      for (auto& ch : s) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+    else if (a.textTransform == TextTransform::Lowercase)
+      for (auto& ch : s) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+    for (size_t i = 0; i < s.size();) fragCps[fi].push_back(nextCodepoint(s, i));
+    for (uint32_t cp : fragCps[fi]) all.push_back(char32_t(cp));
+  }
+  uint8_t baseRequest = SBLevelDefaultLTR; // natural: the first strong character decides (P2-P3)
+  if (!frags.empty() && frags.front().textAttributes.baseWritingDirection) {
+    auto d = *frags.front().textAttributes.baseWritingDirection;
+    if (d == WritingDirection::RightToLeft) baseRequest = 1;
+    else if (d == WritingDirection::LeftToRight) baseRequest = 0;
+  }
+  std::vector<uint8_t> levels, bases;
+  bidiLevels(all, baseRequest, levels, bases);
+
+  // 1. Shape runs of one face and one direction (HarfBuzz; FreeType glyphs and kerning without it).
+  std::vector<Item> items;
   for (int fi = 0; fi < int(frags.size()); ++fi) {
     const auto& f = frags[fi];
     if (f.isAttachment()) continue;
     const auto& a = f.textAttributes;
+    const size_t off = fragOffset[fi];
     float size = std::isnan(a.fontSize) ? kDefaultFontSize : a.fontSize;
     if (!std::isnan(a.fontSizeMultiplier)) size *= a.fontSizeMultiplier;
     float px = size * scale;
@@ -55,16 +143,12 @@ TextLayoutResult layoutParagraph(const AttributedString& text, const ParagraphAt
     FontMetrics m = fm.metrics(face, px);
     float lh = std::isnan(a.lineHeight) ? m.lineHeight / scale : a.lineHeight;
     float spacing = std::isnan(a.letterSpacing) ? 0 : a.letterSpacing;
-    std::string s = f.string;
-    if (a.textTransform == TextTransform::Uppercase)
-      for (auto& ch : s) ch = char(std::toupper(static_cast<unsigned char>(ch)));
-    else if (a.textTransform == TextTransform::Lowercase)
-      for (auto& ch : s) ch = char(std::tolower(static_cast<unsigned char>(ch)));
-    std::vector<uint32_t> cps;
-    for (size_t i = 0; i < s.size();) cps.push_back(nextCodepoint(s, i));
-    auto metricsItem = [&](uint32_t cp) {
+    const std::vector<uint32_t>& cps = fragCps[fi];
+    auto metricsItem = [&](uint32_t cp, size_t k) {
       Item it{};
       it.cp = cp;
+      it.level = levels[off + k];
+      it.base = bases[off + k];
       it.ascent = m.ascender / scale;
       it.descent = m.descender / scale;
       it.lineHeight = lh;
@@ -80,20 +164,27 @@ TextLayoutResult layoutParagraph(const AttributedString& text, const ParagraphAt
     uint32_t prevGlyph = 0;
     int prevFace = -1;
     for (size_t start = 0; start < cps.size();) {
-      if (cps[start] == '\n') { items.push_back(metricsItem('\n')); prevFace = -1; ++start; continue; }
+      if (cps[start] == '\n') { items.push_back(metricsItem('\n', start)); prevFace = -1; ++start; continue; }
       size_t end = start;
-      while (end < cps.size() && cps[end] != '\n' && faces[end] == faces[start]) ++end;
+      const uint8_t level = levels[off + start];
+      while (end < cps.size() && cps[end] != '\n' && faces[end] == faces[start] && levels[off + end] == level) ++end;
+      const bool rtl = level & 1;
       std::u32string run;
       for (size_t k = start; k < end; ++k) run.push_back(cps[k] == '\t' ? U' ' : char32_t(cps[k]));
       std::vector<ShapedGlyph> shaped;
-      if (fm.shape(faces[start], run, px, shaped)) {
+      if (fm.shape(faces[start], run, px, shaped, rtl)) {
+        // right-to-left glyphs come in display order: back to logical order, a cluster's glyphs
+        // kept together and in the shaper's order (lines break and reorder by cluster)
+        if (rtl) std::stable_sort(shaped.begin(), shaped.end(),
+                                  [](const ShapedGlyph& x, const ShapedGlyph& y) { return x.cluster < y.cluster; });
         uint32_t lastCluster = UINT32_MAX;
         for (const auto& sg : shaped) {
           bool clusterStart = sg.cluster != lastCluster;
           lastCluster = sg.cluster;
           // only a cluster's first glyph carries its code point: lines never break inside a cluster
-          uint32_t cp = cps[start + std::min<size_t>(sg.cluster, run.size() - 1)];
-          Item it = metricsItem(clusterStart ? cp : 0);
+          size_t k = start + std::min<size_t>(sg.cluster, run.size() - 1);
+          uint32_t cp = cps[k];
+          Item it = metricsItem(clusterStart ? cp : 0, k);
           it.advance = sg.xAdvance / scale + (clusterStart ? spacing : 0);
           it.g = {faces[start], sg.glyph, 0, px, fi, it.advance, sg.xOffset / scale, sg.yOffset / scale};
           if (sg.glyph == 0 && (cp == ' ' || cp == '\t' || cp == 0xA0)) {
@@ -106,7 +197,7 @@ TextLayoutResult layoutParagraph(const AttributedString& text, const ParagraphAt
         }
       } else { // no HarfBuzz: one glyph per code point, FreeType kerning
         for (size_t k = start; k < end; ++k) {
-          Item it = metricsItem(cps[k]);
+          Item it = metricsItem(cps[k], k);
           GlyphInfo gi = fm.glyph(face, cps[k] == '\t' ? ' ' : cps[k], px);
           float kern = (prevFace == gi.face && prevFace >= 0) ? fm.kerning(gi.face, prevGlyph, gi.glyph, px) : 0;
           if (!items.empty() && items.back().cp != '\n') items.back().advance += kern / scale;
@@ -150,6 +241,8 @@ TextLayoutResult layoutParagraph(const AttributedString& text, const ParagraphAt
     float x = 0;
     for (size_t k = start; k < end; ++k) {
       PlacedGlyph g = items[k].g;
+      g.level = items[k].level;
+      g.clusterStart = items[k].cp != 0;
       g.x = x;
       g.advance = items[k].advance;
       x += items[k].advance;
@@ -158,6 +251,7 @@ TextLayoutResult layoutParagraph(const AttributedString& text, const ParagraphAt
       desc = std::max(desc, items[k].descent);
       lh = std::max(lh, items[k].lineHeight);
     }
+    if (start < items.size()) line.rtl = items[start].base & 1;
     if (start == end) { // empty line: use the metrics of what's around it
       const Item& ref = items.empty() ? Item{{}, 0, 0, kDefaultFontSize * 0.8f, kDefaultFontSize * 0.2f, kDefaultFontSize * 1.2f}
                                        : items[std::min(start, items.size() - 1)];
@@ -185,10 +279,13 @@ TextLayoutResult layoutParagraph(const AttributedString& text, const ParagraphAt
     float limit = std::min(maxWidth, std::max(last.width + dw, dw));
     while (!last.glyphs.empty() && last.glyphs.back().x + last.glyphs.back().advance + dw > limit) last.glyphs.pop_back();
     float x = last.glyphs.empty() ? 0 : last.glyphs.back().x + last.glyphs.back().advance;
-    last.glyphs.push_back({dots.face, dots.glyph, x, ref.pixelSize, ref.fragment, dw});
+    PlacedGlyph ell{dots.face, dots.glyph, x, ref.pixelSize, ref.fragment, dw};
+    ell.level = last.rtl ? 1 : 0;
+    last.glyphs.push_back(ell);
     last.width = x + dw;
     out.width = std::max(out.width, last.width);
   }
+  for (auto& line : out.lines) reorderLine(line);
   out.height = y;
   return out;
 }

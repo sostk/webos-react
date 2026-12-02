@@ -93,10 +93,16 @@ add_library(react_renderer_textlayoutmanager OBJECT ${tlm_SRC}
 target_include_directories(react_renderer_textlayoutmanager PUBLIC
   ${REACT_COMMON_DIR}/react/renderer/textlayoutmanager ${REACT_COMMON_DIR} ${RNW_TEXT_DIR}/platform)
 target_include_directories(react_renderer_textlayoutmanager PRIVATE ${CMAKE_SYSROOT}/usr/include/freetype2)
+# Unicode bidi (UAX #9): SheenBidi as one unity source
+add_library(sheenbidi STATIC ${RNW_THIRD_PARTY_DIR}/sheenbidi/Source/SheenBidi.c)
+target_compile_definitions(sheenbidi PRIVATE SB_CONFIG_UNITY)
+target_include_directories(sheenbidi PUBLIC ${RNW_THIRD_PARTY_DIR}/sheenbidi/Headers)
+target_include_directories(sheenbidi PRIVATE ${RNW_THIRD_PARTY_DIR}/sheenbidi/Source)
+target_include_directories(react_renderer_textlayoutmanager PRIVATE ${RNW_THIRD_PARTY_DIR}/sheenbidi/Headers)
 target_link_libraries(react_renderer_textlayoutmanager glog folly_runtime react_debug
   react_renderer_attributedstring react_renderer_componentregistry react_renderer_core react_renderer_debug
   react_renderer_graphics react_renderer_mapbuffer react_renderer_mounting react_renderer_telemetry
-  react_utils yoga freetype)
+  react_utils yoga freetype sheenbidi)
 target_compile_reactnative_options(react_renderer_textlayoutmanager PRIVATE)
 list(REMOVE_ITEM RN_COMMON_MODULES react/renderer/textlayoutmanager)
 

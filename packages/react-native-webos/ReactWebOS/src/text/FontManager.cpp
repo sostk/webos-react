@@ -19,6 +19,7 @@ struct Api {
   void (*buffer_destroy)(void*);
   void (*buffer_add_utf32)(void*, const uint32_t*, int, unsigned, int);
   void (*buffer_guess_segment_properties)(void*);
+  void (*buffer_set_direction)(void*, int); // HB_DIRECTION_LTR 4, RTL 5
   void (*shape)(void*, void*, const void*, unsigned);
   GlyphInfo* (*buffer_get_glyph_infos)(void*, unsigned*);
   GlyphPosition* (*buffer_get_glyph_positions)(void*, unsigned*);
@@ -35,6 +36,7 @@ static const Api& api() {
     HB_SYM(buffer_create); HB_SYM(buffer_destroy); HB_SYM(buffer_add_utf32);
     HB_SYM(buffer_guess_segment_properties); HB_SYM(shape); HB_SYM(buffer_get_glyph_infos);
     HB_SYM(buffer_get_glyph_positions); HB_SYM(ft_font_create_referenced); HB_SYM(ft_font_changed);
+    HB_SYM(buffer_set_direction);
 #undef HB_SYM
     x.ok = x.buffer_create && x.buffer_destroy && x.buffer_add_utf32 && x.buffer_guess_segment_properties &&
            x.shape && x.buffer_get_glyph_infos && x.buffer_get_glyph_positions && x.ft_font_create_referenced &&
@@ -45,7 +47,7 @@ static const Api& api() {
 }
 } // namespace hb
 
-bool FontManager::shape(int face, const std::u32string& text, float px, std::vector<ShapedGlyph>& out) {
+bool FontManager::shape(int face, const std::u32string& text, float px, std::vector<ShapedGlyph>& out, bool rtl) {
   const auto& a = hb::api();
   if (!a.ok || face < 0 || text.empty()) return false;
   std::lock_guard lock(mutex_);
@@ -56,7 +58,8 @@ bool FontManager::shape(int face, const std::u32string& text, float px, std::vec
   if (!f.hbFont) return false;
   void* buf = a.buffer_create();
   a.buffer_add_utf32(buf, reinterpret_cast<const uint32_t*>(text.data()), int(text.size()), 0, int(text.size()));
-  a.buffer_guess_segment_properties(buf);
+  if (a.buffer_set_direction) a.buffer_set_direction(buf, rtl ? 5 : 4); // the bidi algorithm decides
+  a.buffer_guess_segment_properties(buf);                                // script and language
   a.shape(f.hbFont, buf, nullptr, 0);
   unsigned n = 0, m = 0;
   hb::GlyphInfo* info = a.buffer_get_glyph_infos(buf, &n);

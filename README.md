@@ -37,7 +37,7 @@ webOS projects (Native Jelly/PlxNative, Moonlight, Kodi, Flutter).
 | Fabric + Yoga + TurboModules (RN 0.88.1, upstream sources unmodified) | ✅ |
 | One binary for every webOS: glibc ≤ 2.12 symbols, static C++ runtime, only stable SONAMEs linked | ✅ |
 | Views: background, borders, per-corner radii, opacity, transforms, overflow clipping | ✅ |
-| Text: FreeType, LG Smart UI fonts, weights/italic, wrapping, `numberOfLines`, script fallback, HarfBuzz shaping | ✅ (no bidi reordering yet) |
+| Text: FreeType, LG Smart UI fonts, weights/italic, wrapping, `numberOfLines`, script fallback, HarfBuzz shaping, Unicode bidi (Arabic/Hebrew, mixed direction, `writingDirection`, start/end alignment) | ✅ |
 | Remote: D-pad spatial focus, `focusable`/`hasTVPreferredFocus`, onFocus/onBlur/onPress, BACK → `BackHandler` | ✅ |
 | ScrollView / FlatList: native scrolling, reveal-on-focus, `onScroll` (virtualisation), `scrollTo` | ✅ |
 | Image: http(s)/file, resizeMode, rounded corners, onLoad/onError | ✅ |
@@ -52,7 +52,7 @@ webOS projects (Native Jelly/PlxNative, Moonlight, Kodi, Flutter).
 | CLI: `run-webos` / `dev-webos` / `log-webos` / ..., `--release`, `init` + template | ✅ |
 | Developer Mode (ares) transport | written, not yet verified on a non-rooted TV |
 | `<Video>` (LG NDL media player, exported video window under a transparent UI) | ✅ webOS 6.5 TV; other releases not yet tested |
-| Bidi, Alert.prompt, multiline TextInput, partial redraw | ⏳ next |
+| Alert.prompt, multiline TextInput, partial redraw | ⏳ next |
 
 Verified on a real LG TV (webOS 6.5.3, Mali-G51) and on Beanjar VMs (see `docs/MATRIX.md`).
 

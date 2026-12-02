@@ -72,7 +72,7 @@ Decisions:
 |---|---|---|
 | M0 toolchain | deps fetch, CMake toolchain, Hermes cross-build | ✅ |
 | M1–M3 window + core + paint | SDL2/GLES window, ReactCommon/ReactCxxPlatform, view rendering | ✅ |
-| M4 text | FreeType TextLayoutManager, glyph atlas, synthetic weights, HarfBuzz shaping | ✅ (bidi ⏳) |
+| M4 text | FreeType TextLayoutManager, glyph atlas, synthetic weights, HarfBuzz shaping, UAX #9 bidi (SheenBidi) | ✅ |
 | M5 TV input | focus engine, Pressable, BackHandler, Magic Remote | ✅ |
 | M6 platform | Image, ScrollView/FlatList, fetch, Animated (native driver), Luna, TextInput, Alert | ✅ |
 | M7 tooling | `webos` Metro platform, CLI (bundle/package/install/run/dev/log, --release, ares), Fast Refresh | ✅ (ares path unverified) |

@@ -54,7 +54,8 @@ class FontManager {
   bool rasterize(int face, uint32_t glyph, float pixelSize, GlyphBitmap& out);
   // Complex-script shaping with the TV's HarfBuzz (dlopen'd: older releases may lack it).
   // Returns false when HarfBuzz is unavailable; callers then lay out one glyph per code point.
-  bool shape(int face, const std::u32string& text, float pixelSize, std::vector<ShapedGlyph>& out);
+  // rtl: shape right-to-left (glyphs come back in visual order, clusters descending)
+  bool shape(int face, const std::u32string& text, float pixelSize, std::vector<ShapedGlyph>& out, bool rtl = false);
 
  private:
   FontManager();

@@ -114,6 +114,8 @@ pin() { # name url commit
   git -C "$TP/$1" checkout -q "$3"
 }
 pin tv-native-apis https://github.com/webosbrew/tv-native-apis.git 052b449aceabe3aa0eb5e90d02f3b11b4608a000
+# Unicode bidi algorithm (UAX #9), Apache-2.0, compiled into the runtime
+pin sheenbidi https://github.com/Tehreer/SheenBidi.git 67b6f9d1489fb9222a9f46bba12649d4e7e3bfef
 pin webos-userland https://github.com/webosbrew/webos-userland.git 00a5f8721e15d5c10030b99b2f3e73e0c527bcce
 
 echo "deps ready: RN $RN_TAG, Hermes $HERMES_TAG, boost $BOOST folly $FOLLY fmt $FMT glog $GLOG"
