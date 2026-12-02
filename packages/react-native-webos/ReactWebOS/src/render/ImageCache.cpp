@@ -1,4 +1,5 @@
 #include "ImageCache.h"
+#include "JpegDecoder.h"
 #include <react/http/IHttpClient.h>
 #include <folly/io/IOBuf.h>
 
@@ -57,23 +58,40 @@ void ImageCache::decode(std::shared_ptr<std::mutex> m, std::shared_ptr<std::vect
   Decoded d;
   d.uri = std::move(uri);
   d.loadId = loadId;
-  int w = 0, h = 0, n = 0;
-  stbi_uc* px = bytes.empty() ? nullptr
-      : stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(bytes.data()), int(bytes.size()), &w, &h, &n, 4);
-  if (!px) {
-    d.error = bytes.empty() ? "empty response" : stbi_failure_reason();
-  } else {
-    bytes.clear();
-    bytes.shrink_to_fit();
-    // The smallest size that still covers the box (any resizeMode then draws it at most 1:1), and
-    // fits a texture; never larger than the image.
+  // The smallest size that still covers the box (any resizeMode then draws it at most 1:1), and
+  // fits a texture; never larger than the image.
+  auto target = [boxW, boxH](int w, int h, int& tw, int& th) {
     double s = 1.0;
     if (boxW > 0 && boxH > 0) s = std::min(1.0, std::max(double(boxW) / w, double(boxH) / h));
     s = std::min(s, double(kMaxTextureSide) / std::max(w, h));
-    d.sourceWidth = w;
-    d.sourceHeight = h;
-    d.width = std::max(1, int(std::ceil(w * s)));
-    d.height = std::max(1, int(std::ceil(h * s)));
+    tw = std::max(1, int(std::ceil(w * s)));
+    th = std::max(1, int(std::ceil(h * s)));
+  };
+  int w = 0, h = 0, n = 0;
+  stbi_uc* px = bytes.empty() ? nullptr
+      : stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(bytes.data()), int(bytes.size()), &w, &h, &n, 4);
+  JpegImage jpeg; // stb_image can't decode some JPEGs: the TV's libjpeg can
+  if (!px && bytes.size() > 2 && uint8_t(bytes[0]) == 0xFF && uint8_t(bytes[1]) == 0xD8) {
+    std::string stbError = stbi_failure_reason();
+    if (decodeJpegWithSystemLib(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size(), target, jpeg)) {
+      px = jpeg.rgba.data();
+      w = jpeg.width;
+      h = jpeg.height;
+    } else {
+      jpeg.error = stbError + "; " + jpeg.error;
+    }
+  }
+  if (!px) {
+    d.error = bytes.empty() ? "empty response" : !jpeg.error.empty() ? jpeg.error : stbi_failure_reason();
+  } else {
+    bytes.clear();
+    bytes.shrink_to_fit();
+    // px is w x h; the image itself may be bigger (libjpeg scaled it while decoding)
+    d.sourceWidth = jpeg.sourceWidth ? jpeg.sourceWidth : w;
+    d.sourceHeight = jpeg.sourceHeight ? jpeg.sourceHeight : h;
+    target(d.sourceWidth, d.sourceHeight, d.width, d.height);
+    d.width = std::min(d.width, w);
+    d.height = std::min(d.height, h);
     d.rgba.resize(size_t(d.width) * d.height * 4);
     // area average of the source pixels under each output pixel, premultiplied
     for (int y = 0; y < d.height; ++y) {
@@ -93,7 +111,7 @@ void ImageCache::decode(std::shared_ptr<std::mutex> m, std::shared_ptr<std::vect
         o[3] = uint8_t(acc[3] / cnt);
       }
     }
-    stbi_image_free(px);
+    if (jpeg.rgba.empty()) stbi_image_free(px);
   }
   std::lock_guard lock(*m);
   out->push_back(std::move(d));

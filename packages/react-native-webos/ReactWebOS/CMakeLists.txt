@@ -12,6 +12,9 @@ target_include_directories(rnwebos PRIVATE src)
 # TV-ABI headers (SDL 2.0.4, GLES2) ahead of the sysroot's newer copies; link the TV's own libraries,
 # whose SONAMEs (libSDL2-2.0.so.0, libGLESv2.so.2) are the same on every webOS release.
 target_include_directories(rnwebos BEFORE PRIVATE ${RNW_THIRD_PARTY_DIR}/webos-headers)
+# the libjpeg headers for the runtime-opened JPEG fallback (two ABIs; see third_party/jpeg/README.md)
+set_source_files_properties(src/render/JpegDecoder62.cpp src/render/JpegDecoder80.cpp PROPERTIES
+  INCLUDE_DIRECTORIES ${RNW_THIRD_PARTY_DIR}/jpeg)
 target_include_directories(rnwebos PRIVATE ${CMAKE_SYSROOT}/usr/include/glib-2.0 ${CMAKE_SYSROOT}/usr/lib/glib-2.0/include ${CMAKE_SYSROOT}/usr/include/freetype2 ${RNW_THIRD_PARTY_DIR}/stb)
 target_compile_options(rnwebos PRIVATE -fexceptions -frtti -std=c++20 -DFOLLY_NO_CONFIG=1 -DHERMES_V1_ENABLED=1)
 target_link_libraries(rnwebos PRIVATE ${RN_LINK_LIBS} SDL2 GLESv2 luna-service2 glib-2.0 dl -l:libatomic.a)

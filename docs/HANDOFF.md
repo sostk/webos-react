@@ -204,6 +204,14 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
      focus. Checked: screenshots with and without match except the pulsing badge; video hole OK.
      Debug (dev builds; env var or a file of that name in `/tmp/rnwebos-dev/`):
      `RNW_FULL_REDRAW`, `RNW_SHOW_DAMAGE` (red outlines), `RNW_PRESERVED_WINDOW`.
+   - JPEGs stb_image can't decode (v2.34, the latest, fails some progressive files with "bad
+     huffman code", e.g. `https://picsum.photos/seed/4-3/480/270`) are decoded by the TV's own
+     libjpeg, opened at runtime: `libjpeg.so.62` (jpeg6b ABI; libjpeg-turbo 2.0.0 on webOS 6.5),
+     else `libjpeg.so.8`. `render/JpegDecoder*.cpp` compile `third_party/jpeg` (libjpeg-turbo 3.2
+     headers, our `jconfig.h`) once per ABI; libjpeg's version/struct-size check turns a
+     mismatch into an error. Uses libjpeg's 1/2–1/8 scaling toward the drawn size. Tested on the
+     TV: that card shows; truncated files decode partially; no-image and CMYK files fail cleanly.
+     Not yet checked which libjpeg the older webOS images (1–5) ship.
    - Frame-rate counter at the top right in dev builds: frames put on screen in the last second
      and their CPU ms (the frame that only updates it isn't counted). `RNW_HIDE_FPS` hides it.
    Measured on the C1 (home screen, per frame, glFinish timing since removed):
@@ -228,9 +236,6 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
      animates (idle screens don't render). Not worth its complexity now; revisit if a real app's
      walk dominates (the `[perf]` line shows it).
    - Glyph atlas: one 1024² alpha texture, reset when full; 9% used by the home screen.
-   - Some JPEGs fail in stb_image v2.34 (latest) with "bad huffman code", e.g.
-     `https://picsum.photos/seed/4-3/480/270` (the Kids 4 card stays its placeholder colour).
-     The TV has `/usr/lib/libjpeg.so.62` (jpeg6b ABI) as a possible fallback.
    - Try the same on a 1–1.5 GB TV and webOS 3–4 (the VMs aren't representative for timing).
 5. **Developer Mode (ares) path:** verify `.webos-device` = `ares:<device>` install/launch/log on
    a non-rooted TV (or a Beanjar VM through ares). Most users will develop this way.
