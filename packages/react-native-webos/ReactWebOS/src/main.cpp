@@ -278,7 +278,7 @@ int main(int argc, char** argv) {
     gl->setKeyboardHandler([&window](bool show) { window.showKeyboard(show); });
     auto onText = [&](const std::string& t) { gl->insertText(t); };
     rnwebos::DevKeyFifo devKeys;
-    devKeys.open("/tmp/" + std::string(std::strrchr(argv[0], '/') ? std::strrchr(argv[0], '/') + 1 : argv[0]) + "-keys");
+    devKeys.open("/tmp/" + std::string(std::strrchr(argv[0], '/') ? std::strrchr(argv[0], '/') + 1 : argv[0]) + "-dev/keys");
     while (window.pump(dirty ? 0 : 8, onKey, onPointer, onText)) {
       for (const auto& ev : devKeys.pollEvents()) { // injected input, in order (dev builds)
         using K = rnwebos::PointerEvent::Kind;

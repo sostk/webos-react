@@ -28,6 +28,27 @@ Found and fixed by the matrix:
   (installed at runtime when the TV's libcrypto has that API).
 - webOS 3, 4.5: no LG Smart UI bold face (synthetic bold now).
 
-Beanjar emulates the GPU through virgl and has no real TV keyboard or video decoder, so the
-TV keyboard and media paths are verified on real hardware only. Run it with
+## Video (`<Video>`, LG NDL media URL player)
+
+`VIDEO=1 rn-matrix.sh ...` opens the demo's player (OK on a card, OK on Play), lets it play for
+50 s and reads the `[media]` lines of the runtime log. Run 2026-12-02 with the Sintel trailer
+(H.264 + AAC, 854x480, HTTPS):
+
+| webOS | Result |
+|---|---|
+| 1, 2, 3, 3.5, 4, 4.5 | `libNDL_media` lacks what the player needs: `<Video>` reports `onError` ("no media player available"), the app carries on. These releases need ACB / Starfish (not done). |
+| 5 | ✅ plays: videoInfo, sourceInfo, loadCompleted, playing, position |
+| 6 (W21O image) | the load reaches starfish-media-pipeline, which reads the tracks, then fails in `qtdemux` (also from a local file): an emulator limit. `onError` reaches JS (NDL 100 "Playing error"). |
+| 6 (K7LP board) | ✅ plays |
+| 6.5.3 **real TV** | ✅ plays, the picture seen in the view's box under the UI |
+| 22, 23, 24, 25 | ✅ plays |
+| 26 | ✅ plays (`NDL_MediaInitWithWindowId`) |
+
+On the VMs the screenshot shows the UI only (the video plane is not in it); playback is read
+from the events and the advancing position. On the TV a missing file gives NDL 202 "Media Not
+Found" through `onError`.
+
+Beanjar emulates the GPU through virgl and has no real TV keyboard, so the TV keyboard is
+verified on real hardware only. The VMs run the TV's ARM user space under qemu-arm on an x86-64
+KVM guest: fine for compatibility, not for CPU timings. Run it with
 `~/beanjar-lab/home/rn-matrix.sh IPK APPID VM...` inside the beanjar container.

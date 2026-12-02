@@ -9,6 +9,15 @@ namespace rnwebos {
 
 void DevKeyFifo::open(const std::string& path) {
 #ifdef RNW_DEV_TOOLS
+  // The FIFO lives in its own directory: in a sticky world-writable directory such as /tmp,
+  // fs.protected_fifos (webOS 7+) stops root opening the app user's FIFO with O_CREAT, which is
+  // how a shell's `echo key > fifo` opens it
+  auto slash = path.rfind('/');
+  if (slash != std::string::npos && slash > 0) {
+    std::string dir = path.substr(0, slash);
+    mkdir(dir.c_str(), 0777);
+    chmod(dir.c_str(), 0777);
+  }
   unlink(path.c_str());
   if (mkfifo(path.c_str(), 0600) != 0) return;
   fd_ = ::open(path.c_str(), O_RDWR | O_NONBLOCK); // RDWR: never sees EOF when writers leave

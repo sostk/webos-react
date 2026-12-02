@@ -134,7 +134,7 @@ Until the packages are published, set `RNW_LOCAL_REPO=<path to this repo>` for `
 checkout.
 
 `scripts/tv.sh` remains for working on the runtime itself (`tv.sh shot screen.png` takes a
-screenshot; `tv.sh sh 'echo down > /tmp/rnwebos-keys'` injects a remote key in dev builds).
+screenshot; `tv.sh sh 'echo down > /tmp/rnwebos-dev/keys'` injects a remote key in dev builds).
 
 ## How it works
 
