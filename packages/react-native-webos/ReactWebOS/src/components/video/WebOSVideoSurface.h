@@ -21,6 +21,8 @@ class WebOSVideoSurfaceProps final : public ViewProps {
   // 0 = not known yet; the window is placed once it is.
   int sourceWidth{0};
   int sourceHeight{0};
+  // the NDL player slot showing in this surface (-1: none yet)
+  int mediaSlot{-1};
 };
 
 class WebOSVideoSurfaceEventEmitter : public ViewEventEmitter {

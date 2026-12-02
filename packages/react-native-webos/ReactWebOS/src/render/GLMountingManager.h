@@ -111,6 +111,7 @@ class GLMountingManager : public facebook::react::IMountingManager {
   struct VideoSurface {
     std::string windowId;
     int srcW = 0, srcH = 0;              // video size (0 = unknown: not placed yet)
+    int mediaSlot = -1;                  // NDL player shown here
     int x = -1, y = -1, w = -1, h = -1;  // last rect given to the video plane
     std::vector<double> replaceAt;       // re-place times (see GLMountingManager::tick)
   };

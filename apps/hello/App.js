@@ -110,6 +110,7 @@ export default function App() {
             onProgress={e => setVideoStatus(`${e.currentTime.toFixed(1)} / ${e.duration.toFixed(1)} s`)}
             onEnd={() => { console.log('video end'); setVideoStatus('ended'); }}
             onError={e => { console.log('video error', JSON.stringify(e)); setVideoStatus('error'); }}
+            onMediaEvent={e => { const k = Object.keys(e)[0]; if (k !== 'currentTime' && k !== 'bufferRange') console.log('media event', k); }}
           />
           <Text style={styles.playerTitle}>{playing} · {videoStatus || 'loading…'} · BACK to close</Text>
         </View>

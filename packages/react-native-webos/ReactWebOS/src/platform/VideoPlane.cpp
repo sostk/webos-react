@@ -2,6 +2,9 @@
 #include <SDL2/SDL.h>
 #include <dlfcn.h>
 #include <cstdio>
+#include <cstring>
+#include <mutex>
+#include <set>
 
 namespace rnwebos {
 namespace {
@@ -10,18 +13,34 @@ struct Api {
   SDL_bool (*set)(const char*, SDL_Rect*, SDL_Rect*) = nullptr;
   void (*destroy)(const char*) = nullptr;
 };
+// The TV's own SDL functions, looked up in libSDL2 itself: this executable exports interposers
+// with the same names (below), which RTLD_DEFAULT would find first.
+void* sdlLibrary() {
+  static void* h = dlopen("libSDL2-2.0.so.0", RTLD_NOW | RTLD_NOLOAD);
+  return h;
+}
 const Api& api() {
   static Api a = [] {
     Api x;
-    x.create = reinterpret_cast<decltype(x.create)>(dlsym(RTLD_DEFAULT, "SDL_webOSCreateExportedWindow"));
-    x.set = reinterpret_cast<decltype(x.set)>(dlsym(RTLD_DEFAULT, "SDL_webOSSetExportedWindow"));
-    x.destroy = reinterpret_cast<decltype(x.destroy)>(dlsym(RTLD_DEFAULT, "SDL_webOSDestroyExportedWindow"));
+    void* h = sdlLibrary();
+    if (!h) return x;
+    x.create = reinterpret_cast<decltype(x.create)>(dlsym(h, "SDL_webOSCreateExportedWindow"));
+    x.set = reinterpret_cast<decltype(x.set)>(dlsym(h, "SDL_webOSSetExportedWindow"));
+    x.destroy = reinterpret_cast<decltype(x.destroy)>(dlsym(h, "SDL_webOSDestroyExportedWindow"));
     std::printf("[video] exported video window %s\n", x.create && x.set && x.destroy ? "available" : "unavailable (fullscreen video)");
     return x;
   }();
   return a;
 }
+std::mutex g_mutex;
+std::set<std::string> g_ours;      // windows our renderer created and places
+std::string g_forMediaLibrary;     // handed to NDL when it asks SDL for a window
 } // namespace
+
+void VideoPlane::setWindowForMediaLibrary(const std::string& id) {
+  std::lock_guard lock(g_mutex);
+  g_forMediaLibrary = id;
+}
 
 bool VideoPlane::available() {
   const auto& a = api();
@@ -32,7 +51,12 @@ std::string VideoPlane::createWindow() {
   if (!available()) return {};
   const char* id = api().create(0 /* video */);
   std::printf("[video] window %s\n", id ? id : "(null)");
-  return id ? std::string(id) : std::string(); // copy: SDL owns the returned string
+  std::string s = id ? std::string(id) : std::string(); // copy: SDL owns the returned string
+  if (!s.empty()) {
+    std::lock_guard lock(g_mutex);
+    g_ours.insert(s);
+  }
+  return s;
 }
 
 void VideoPlane::setWindow(const std::string& id, int srcW, int srcH, int x, int y, int w, int h) {
@@ -42,7 +66,57 @@ void VideoPlane::setWindow(const std::string& id, int srcW, int srcH, int x, int
 }
 
 void VideoPlane::destroyWindow(const std::string& id) {
+  {
+    std::lock_guard lock(g_mutex);
+    g_ours.erase(id);
+  }
   if (!id.empty() && available()) api().destroy(id.c_str());
 }
+
+} // namespace rnwebos
+
+// ---- Interposers for LG's NDL media library (webOS <= 25) ----------------------------------
+// libNDL_media_impl links libSDL2 and calls these by name; the global symbol scope starts with
+// this executable (they are exported with --export-dynamic-symbol), so NDL reaches these first.
+using rnwebos::g_forMediaLibrary;
+using rnwebos::g_mutex;
+using rnwebos::g_ours;
+
+namespace {
+bool isOurs(const char* id) {
+  std::lock_guard lock(g_mutex);
+  return id && g_ours.count(id);
+}
+} // namespace
+
+extern "C" __attribute__((visibility("default"))) const char* SDL_webOSCreateExportedWindow(int type) {
+  {
+    std::lock_guard lock(g_mutex);
+    if (!g_forMediaLibrary.empty()) {
+      std::printf("[video] media library asked for a window: %s\n", g_forMediaLibrary.c_str());
+      return strdup(g_forMediaLibrary.c_str()); // the caller keeps it; tiny and rare
+    }
+  }
+  return rnwebos::api().create ? rnwebos::api().create(type) : nullptr;
+}
+
+extern "C" __attribute__((visibility("default"))) SDL_bool SDL_webOSSetExportedWindow(const char* id, SDL_Rect* src, SDL_Rect* dst) {
+  if (isOurs(id)) return SDL_TRUE; // our renderer places its windows
+  return rnwebos::api().set ? rnwebos::api().set(id, src, dst) : SDL_FALSE;
+}
+
+extern "C" __attribute__((visibility("default"))) SDL_bool SDL_webOSExportedSetProperty(const char* id, const char* name, const char* value) {
+  if (isOurs(id)) return SDL_TRUE;
+  static auto real = reinterpret_cast<SDL_bool (*)(const char*, const char*, const char*)>(
+      rnwebos::sdlLibrary() ? dlsym(rnwebos::sdlLibrary(), "SDL_webOSExportedSetProperty") : nullptr);
+  return real ? real(id, name, value) : SDL_FALSE;
+}
+
+extern "C" __attribute__((visibility("default"))) void SDL_webOSDestroyExportedWindow(const char* id) {
+  if (isOurs(id)) return; // destroyed by the renderer with its view
+  if (rnwebos::api().destroy) rnwebos::api().destroy(id);
+}
+
+namespace rnwebos {
 
 } // namespace rnwebos

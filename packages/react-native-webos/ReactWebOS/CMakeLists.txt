@@ -25,3 +25,10 @@ option(RNW_DEV_TOOLS "Developer test hooks" ON)
 if(RNW_DEV_TOOLS)
   target_compile_definitions(rnwebos PRIVATE RNW_DEV_TOOLS=1)
 endif()
+# LG's NDL media library (webOS <= 25) gets its video window from SDL by symbol name; these
+# interposers (platform/VideoPlane.cpp) must be in the executable's dynamic symbol table.
+target_link_options(rnwebos PRIVATE
+  -Wl,--export-dynamic-symbol=SDL_webOSCreateExportedWindow
+  -Wl,--export-dynamic-symbol=SDL_webOSSetExportedWindow
+  -Wl,--export-dynamic-symbol=SDL_webOSExportedSetProperty
+  -Wl,--export-dynamic-symbol=SDL_webOSDestroyExportedWindow)

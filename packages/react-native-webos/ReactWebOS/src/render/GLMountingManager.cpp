@@ -3,6 +3,7 @@
 
 #include "../components/textinput/WebOSTextInput.h"
 #include "../components/video/WebOSVideoSurface.h"
+#include "../modules/MediaPlayerModule.h"
 #include "../platform/VideoPlane.h"
 #include "../text/TextLayout.h"
 #include <react/renderer/components/image/ImageEventEmitter.h>
@@ -197,10 +198,12 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
         const auto& vp = static_cast<const WebOSVideoSurfaceProps&>(*sv.props);
         int x = int(std::lround(model[12] / scale)), y = int(std::lround(model[13] / scale));
         int w = int(std::lround(frame.size.width)), h = int(std::lround(frame.size.height));
-        bool changed = x != v.x || y != v.y || w != v.w || h != v.h || vp.sourceWidth != v.srcW || vp.sourceHeight != v.srcH;
+        bool changed = x != v.x || y != v.y || w != v.w || h != v.h || vp.sourceWidth != v.srcW ||
+                       vp.sourceHeight != v.srcH || vp.mediaSlot != v.mediaSlot;
         if (changed && vp.sourceWidth > 0 && vp.sourceHeight > 0) {
-          v.x = x; v.y = y; v.w = w; v.h = h; v.srcW = vp.sourceWidth; v.srcH = vp.sourceHeight;
+          v.x = x; v.y = y; v.w = w; v.h = h; v.srcW = vp.sourceWidth; v.srcH = vp.sourceHeight; v.mediaSlot = vp.mediaSlot;
           VideoPlane::setWindow(v.windowId, v.srcW, v.srcH, x, y, w, h);
+          if (v.mediaSlot >= 0) ndlPlaceVideo(v.mediaSlot, x, y, w, h);
           // This placement reaches the compositor before the frame that clears the hole is
           // presented; webOS 6 then keeps the video hidden until it is placed again (found by
           // flutter-webos legacy). Place it again once the hole is on screen.
@@ -337,6 +340,7 @@ bool GLMountingManager::tick(double now) {
     for (auto it = v.replaceAt.begin(); it != v.replaceAt.end();) {
       if (now < *it) { ++it; continue; }
       VideoPlane::setWindow(v.windowId, v.srcW, v.srcH, v.x, v.y, v.w, v.h);
+      if (v.mediaSlot >= 0) ndlPlaceVideo(v.mediaSlot, v.x, v.y, v.w, v.h);
       it = v.replaceAt.erase(it);
     }
   }

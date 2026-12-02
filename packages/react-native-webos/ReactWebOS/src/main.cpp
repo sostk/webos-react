@@ -9,6 +9,7 @@
 #include "platform/SDLWindow.h"
 #include "modules/AlertModule.h"
 #include "modules/LunaServiceModule.h"
+#include "modules/MediaPlayerModule.h"
 #include "modules/WebOSModules.h"
 #include "render/GLMountingManager.h"
 #include "text/FontManager.h"
@@ -129,6 +130,13 @@ std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, 
           return std::make_shared<rnwebos::WebOSAppModule>(jsInvoker, onDefaultBack);
         if (name == rnwebos::AlertModule::kModuleName && g_dialog)
           return std::make_shared<rnwebos::AlertModule>(jsInvoker, *g_dialog);
+        if (name == rnwebos::MediaPlayerModule::kModuleName)
+          return std::make_shared<rnwebos::MediaPlayerModule>(jsInvoker, [](int slot, std::string json) {
+            folly::dynamic event;
+            try { event = folly::parseJson(json); } catch (...) { event = json; }
+            if (g_host && *g_host)
+              (*g_host)->emitDeviceEvent(folly::dynamic::array("webosMediaEvent", folly::dynamic::object("slot", slot)("event", event)));
+          });
         if (name == rnwebos::LunaServiceModule::kModuleName)
           return std::make_shared<rnwebos::LunaServiceModule>(jsInvoker, [](std::string event, std::string json) {
             if (g_host && *g_host) (*g_host)->emitDeviceEvent(folly::dynamic::array(event, folly::parseJson(json)));
