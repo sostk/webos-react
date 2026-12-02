@@ -3,6 +3,7 @@
 #include <dlfcn.h>
 #include <jsi/jsi.h>
 #include <cstdio>
+#include <cstring>
 #include <mutex>
 
 using namespace facebook;
@@ -63,9 +64,19 @@ bool g_inUse[kSlots] = {};
 bool g_initialized[kSlots] = {};        // NDL init is per slot and kept for the process lifetime
 MediaPlayerModule::EmitEvent g_emit;
 
+// Media events in the runtime log: every state change, and the position every ~5 s
+void logEvent(int slot, const char* json) {
+  static int ticks[kSlots] = {};
+  if (std::strstr(json, "currentTime") && ticks[slot]++ % 20 != 0) return;
+  std::printf("[media] slot %d event %.200s\n", slot, json);
+  std::fflush(stdout);
+}
+
 template <int S>
 void onEvent(char* json) {
-  if (json && g_emit) g_emit(S, json);
+  if (!json) return;
+  logEvent(S, json);
+  if (g_emit) g_emit(S, json);
 }
 void (*const kTrampolines[kSlots])(char*) = {onEvent<0>, onEvent<1>, onEvent<2>, onEvent<3>, onEvent<4>};
 

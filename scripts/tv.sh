@@ -24,7 +24,9 @@ case "$cmd" in
     luna "-i -a com.webos.appInstallService luna://com.webos.appInstallService/dev/install '{\\\"id\\\":\\\"$id\\\",\\\"ipkUrl\\\":\\\"/tmp/$n\\\",\\\"subscribe\\\":true}'" \
       | tr -d '\r' | grep -m1 -E '"(installed|failed)"|errorText' || true
     "${SSH[@]}" "rm -f /tmp/$n" ;;
-  launch) luna "-n 1 luna://com.webos.applicationManager/launch '{\\\"id\\\":\\\"$1\\\"}'" | tr -d '\r' ;;
+  launch) # launch APPID ['{"key":"value"}' launch parameters]
+    params=${2:-'{}'}; params=${params//\"/\\\"}
+    luna "-n 1 luna://com.webos.applicationManager/launch '{\\\"id\\\":\\\"$1\\\",\\\"params\\\":$params}'" | tr -d '\r' ;;
   close)  luna "-n 1 luna://com.webos.applicationManager/closeByAppId '{\\\"id\\\":\\\"$1\\\"}'" | tr -d '\r' ;;
   log)    "${SSH[@]}" "cat /tmp/$1.log" ;;
   shot)

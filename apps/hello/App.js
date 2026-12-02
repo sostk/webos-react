@@ -47,7 +47,10 @@ function LiveBadge() {
   );
 }
 
-export default function App() {
+const DEFAULT_VIDEO = 'https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4';
+
+export default function App({launchParams = {}}) {
+  const videoUri = launchParams.video || DEFAULT_VIDEO; // launch with {"video": URL} to try another file
   const [selected, setSelected] = useState(null);
   const [query, setQuery] = useState('');
   const confirmPlay = label =>
@@ -105,7 +108,7 @@ export default function App() {
           <Video
             style={styles.video}
             repeat
-            source={{uri: 'https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4'}}
+            source={{uri: videoUri}}
             onLoad={e => { console.log('video load', JSON.stringify(e)); setVideoStatus(`loaded ${e.duration.toFixed(1)}s`); }}
             onProgress={e => setVideoStatus(`${e.currentTime.toFixed(1)} / ${e.duration.toFixed(1)} s`)}
             onEnd={() => { console.log('video end'); setVideoStatus('ended'); }}
