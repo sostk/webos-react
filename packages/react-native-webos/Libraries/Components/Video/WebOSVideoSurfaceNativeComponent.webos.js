@@ -8,6 +8,6 @@ export default NativeComponentRegistry.get('WebOSVideoSurface', () =>
     uiViewClassName: 'WebOSVideoSurface',
     bubblingEventTypes: {},
     directEventTypes: {topVideoWindow: {registrationName: 'onVideoWindow'}},
-    validAttributes: {},
+    validAttributes: {sourceWidth: true, sourceHeight: true},
   }),
 );

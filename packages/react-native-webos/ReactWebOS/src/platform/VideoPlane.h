@@ -9,8 +9,8 @@ class VideoPlane {
   static bool available();
   // Creates an exported video window; returns its id ("" if unavailable).
   static std::string createWindow();
-  // Positions it in UI pixels (1920x1080 space). src = whole video.
-  static void setWindow(const std::string& id, int x, int y, int w, int h);
+  // Shows the video's src rect (its own pixels: 0,0,width,height) at dst (UI pixels, 1920x1080).
+  static void setWindow(const std::string& id, int srcW, int srcH, int x, int y, int w, int h);
   static void destroyWindow(const std::string& id);
 };
 

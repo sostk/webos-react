@@ -110,7 +110,9 @@ class GLMountingManager : public facebook::react::IMountingManager {
   std::unordered_map<facebook::react::Tag, Editor> editors_;
   struct VideoSurface {
     std::string windowId;
-    int x = -1, y = -1, w = -1, h = -1; // last rect given to the video plane
+    int srcW = 0, srcH = 0;              // video size (0 = unknown: not placed yet)
+    int x = -1, y = -1, w = -1, h = -1;  // last rect given to the video plane
+    std::vector<double> replaceAt;       // re-place times (see GLMountingManager::tick)
   };
   std::unordered_map<facebook::react::Tag, VideoSurface> videos_;
   facebook::react::Tag editing_{-1};

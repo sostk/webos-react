@@ -12,6 +12,17 @@ namespace facebook::react {
 
 extern const char WebOSVideoSurfaceComponentName[];
 
+class WebOSVideoSurfaceProps final : public ViewProps {
+ public:
+  WebOSVideoSurfaceProps() = default;
+  WebOSVideoSurfaceProps(const PropsParserContext& context, const WebOSVideoSurfaceProps& source, const RawProps& raw);
+  void setProp(const PropsParserContext& context, RawPropsPropNameHash hash, const char* name, const RawValue& value);
+  // the video's own size (from the media's sourceInfo): the exported window's source rect.
+  // 0 = not known yet; the window is placed once it is.
+  int sourceWidth{0};
+  int sourceHeight{0};
+};
+
 class WebOSVideoSurfaceEventEmitter : public ViewEventEmitter {
  public:
   using ViewEventEmitter::ViewEventEmitter;
@@ -22,7 +33,7 @@ class WebOSVideoSurfaceEventEmitter : public ViewEventEmitter {
 };
 
 using WebOSVideoSurfaceShadowNode =
-    ConcreteViewShadowNode<WebOSVideoSurfaceComponentName, ViewProps, WebOSVideoSurfaceEventEmitter>;
+    ConcreteViewShadowNode<WebOSVideoSurfaceComponentName, WebOSVideoSurfaceProps, WebOSVideoSurfaceEventEmitter>;
 using WebOSVideoSurfaceComponentDescriptor = ConcreteComponentDescriptor<WebOSVideoSurfaceShadowNode>;
 
 } // namespace facebook::react

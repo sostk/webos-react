@@ -35,9 +35,9 @@ std::string VideoPlane::createWindow() {
   return id ? std::string(id) : std::string(); // copy: SDL owns the returned string
 }
 
-void VideoPlane::setWindow(const std::string& id, int x, int y, int w, int h) {
+void VideoPlane::setWindow(const std::string& id, int srcW, int srcH, int x, int y, int w, int h) {
   if (id.empty() || !available()) return;
-  SDL_Rect src{0, 0, 1920, 1080}, dst{x, y, w, h};
+  SDL_Rect src{0, 0, srcW, srcH}, dst{x, y, w, h};
   api().set(id.c_str(), &src, &dst);
 }
 

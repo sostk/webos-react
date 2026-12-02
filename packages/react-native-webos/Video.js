@@ -16,6 +16,7 @@ const Video = forwardRef(function Video(props, ref) {
   const {source, paused = false, repeat = false, onLoad, onProgress, onEnd, onError, onBuffer, onMediaEvent, ...rest} = props;
   const uri = source?.uri;
   const [windowId, setWindowId] = useState(null);
+  const [sourceSize, setSourceSize] = useState({width: 0, height: 0}); // the window is placed once known
   const media = useRef({id: null, loaded: false, duration: 0});
   const latest = useRef(props);
   latest.current = props;
@@ -50,6 +51,7 @@ const Video = forwardRef(function Video(props, ref) {
             const program = event.sourceInfo.programInfo?.[0] ?? {};
             const v = program.videoTrackInfo?.[0] ?? {};
             media.current.duration = (program.duration ?? event.sourceInfo.duration ?? 0) / 1000;
+            if (v.width && v.height) setSourceSize({width: v.width, height: v.height});
             p.onLoad?.({duration: media.current.duration, naturalSize: {width: v.width ?? 0, height: v.height ?? 0}});
           }
           if (event.currentTime) {
@@ -78,7 +80,7 @@ const Video = forwardRef(function Video(props, ref) {
     if (media.current.loaded) call(paused ? 'pause' : 'play');
   }, [paused, call]);
 
-  return <VideoSurface {...rest} onVideoWindow={e => setWindowId(e.nativeEvent.windowId ?? '')} />;
+  return <VideoSurface {...rest} sourceWidth={sourceSize.width} sourceHeight={sourceSize.height} onVideoWindow={e => setWindowId(e.nativeEvent.windowId ?? '')} />;
 });
 
 export default Video;

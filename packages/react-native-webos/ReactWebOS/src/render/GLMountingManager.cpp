@@ -194,11 +194,17 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
       painter_.punchHole(model, box.width, box.height, box.radii);
       if (auto it = videos_.find(sv.tag); it != videos_.end()) {
         auto& v = it->second;
+        const auto& vp = static_cast<const WebOSVideoSurfaceProps&>(*sv.props);
         int x = int(std::lround(model[12] / scale)), y = int(std::lround(model[13] / scale));
         int w = int(std::lround(frame.size.width)), h = int(std::lround(frame.size.height));
-        if (x != v.x || y != v.y || w != v.w || h != v.h) {
-          v.x = x; v.y = y; v.w = w; v.h = h;
-          VideoPlane::setWindow(v.windowId, x, y, w, h);
+        bool changed = x != v.x || y != v.y || w != v.w || h != v.h || vp.sourceWidth != v.srcW || vp.sourceHeight != v.srcH;
+        if (changed && vp.sourceWidth > 0 && vp.sourceHeight > 0) {
+          v.x = x; v.y = y; v.w = w; v.h = h; v.srcW = vp.sourceWidth; v.srcH = vp.sourceHeight;
+          VideoPlane::setWindow(v.windowId, v.srcW, v.srcH, x, y, w, h);
+          // This placement reaches the compositor before the frame that clears the hole is
+          // presented; webOS 6 then keeps the video hidden until it is placed again (found by
+          // flutter-webos legacy). Place it again once the hole is on screen.
+          v.replaceAt = {lastTick_ + 0.3, lastTick_ + 1.0};
         }
       }
     }
@@ -327,6 +333,13 @@ bool GLMountingManager::tick(double now) {
   lastTick_ = now;
   bool moving = false;
   if (editorDirty_) { editorDirty_ = false; moving = true; }
+  for (auto& [tag, v] : videos_) { // delayed re-placements of video windows (no repaint needed)
+    for (auto it = v.replaceAt.begin(); it != v.replaceAt.end();) {
+      if (now < *it) { ++it; continue; }
+      VideoPlane::setWindow(v.windowId, v.srcW, v.srcH, v.x, v.y, v.w, v.h);
+      it = v.replaceAt.erase(it);
+    }
+  }
   if (editing_ >= 0) { // caret blink: repaint only when the phase flips
     bool on = std::fmod(now - caretEpoch_, 1.06) < 0.53;
     if (on != caretOn_) { caretOn_ = on; moving = true; }
