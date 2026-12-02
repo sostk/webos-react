@@ -51,7 +51,8 @@ webOS projects (Native Jelly/PlxNative, Moonlight, Kodi, Flutter).
 | Alert: native modal dialog driven by the remote | ✅ |
 | CLI: `run-webos` / `dev-webos` / `log-webos` / ..., `--release`, `init` + template | ✅ |
 | Developer Mode (ares) transport | written, not yet verified on a non-rooted TV |
-| Video, bidi, Alert.prompt, multiline TextInput, partial redraw | ⏳ next |
+| `<Video>` (LG NDL media player, exported video window under a transparent UI) | ✅ webOS 6.5 TV; other releases not yet tested |
+| Bidi, Alert.prompt, multiline TextInput, partial redraw | ⏳ next |
 
 Verified on a real LG TV (webOS 6.5.3, Mali-G51) and on Beanjar VMs (see `docs/MATRIX.md`).
 
@@ -68,7 +69,8 @@ packages/
       src/text/                  FreeType fonts, HarfBuzz shaping, layout, TextLayoutManager
       src/view-platform/         webOS view props (TV focus)
       src/components/textinput/  WebOSTextInput
-      src/modules/               TurboModules: PlatformConstants, WebOSApp, WebOSLuna, WebOSAlert
+      src/components/video/      WebOSVideoSurface (the <Video> view)
+      src/modules/               TurboModules: PlatformConstants, WebOSApp, WebOSLuna, WebOSAlert, WebOSMediaPlayer
     index.js, metro.js, react-native.config.js
   @react-native-webos/cli/       React Native CLI commands + `react-native-webos init`
   @react-native-webos/template/  app template
@@ -78,6 +80,7 @@ patches/react-native/            tracked changes to upstream RN (applied by fetc
 scripts/                         fetch-deps, build-hermes, codegen, build-runtime, tv.sh, ...
 third_party/                     fetched sources (react-native, hermes, deps) + vendored headers
 docs/                            ARCHITECTURE.md, MATRIX.md
+tools/vtgrab/                    developer frame grab of the TV's video output
 ```
 
 The repository is an npm workspaces monorepo (like React Native's own): run `npm install` at the
