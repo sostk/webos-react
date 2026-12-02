@@ -136,6 +136,7 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 | CLI (run/dev/log/bundle/package/install, --release, init + template), Metro, Fast Refresh | ✅ |
 | `<Video>` (LG NDL URL player) | ✅ picture seen on the TV (webOS 6.5). Plays on VMs webOS 1, 2, 3, 3.5, 4 (LK), 4.5 (UM7500), 5, 6-k7lp, 22–26 |
 | `<Video>`: `resizeMode` contain/cover/stretch, `volume`/`muted`, `rate`, seek, repeat, HLS | ✅ on webOS 24 VM; resizeMode and rate checked on the TV with vtgrab (volume heard: **untested**) |
+| `<Video>`: `loadTimeout` → onError, `onSeek` (seekDone), audio tracks (`onLoad.audioTracks`, `selectedAudioTrack`) | ✅ on the TV. Track switching: progressive media only (HLS/DASH skipped with a warning, see §8) |
 | `<Video>` reopen after close | ✅ on the TV: BACK, open again, plays in the pooled window (Beanjar can't test it, limit 2) |
 | HTTPS video on webOS 1 (NDL is http-only there) | ✅ loopback bridge `platform/HttpsBridge` |
 | Developer Mode (ares) transport, non-rooted TV | written, **never verified** |
@@ -162,9 +163,13 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
    the player and listen for volume 0.3 at ~32 s, then mute at ~40 s. Everything else from the old
    TV checklist (replay, bidi, resizeMode, rate) was verified on 2026-12-03.
 2. **`<Video>` gaps:**
-   - A load timeout → `onError` if NDL never answers.
-   - `onBuffer` and seek-done events.
-   - Audio/subtitle track selection (`NDL_MediaSelectTrack`, subtitle API).
+   - Subtitles. NDL has `NDL_MediaSetSubtitleEnable/Source/...` (not wired), but an HLS stream's
+     WebVTT renditions are not reported by NDL on webOS 6.5 (`numSubtitleTracks: 0`, no subtitle
+     event; tried Shaka's angel-one HLS). Likely needs our own WebVTT fetch + render as Text.
+   - Audio track switching for HLS/DASH (see §8). Maybe a reload with a language preference in
+     the load payload, if the media server has one. Progressive media switches; listen on the TV
+     to confirm the switched track is heard (`{"video": <two-track mp4>, "audioLanguage": "de"}`).
+   - `NDL_MediaSelectTrack` on webOS < 5 and on the VMs: looked up optionally, only tried on the TV.
    - DRM is out of scope for now.
    - Multiple simultaneous `<Video>` on webOS 5+ (slots exist; untested).
 3. **Multiline TextInput and `Alert.prompt`.** The editor in `GLMountingManager` is single-line.
@@ -195,5 +200,10 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 - OpenSSL 1.0.x on webOS 1–5 needs app-installed thread locks (`CurlApi.cpp`).
 - `SDL_webOSSetExportedWindow` ignores the source rect on the TV (keeps aspect). Use
   `SDL_webOSExportedSetCropRegion` for cover/stretch/clipping; `VideoPlane` does.
+- `NDL_MediaSelectTrack("audio", i)` on an HLS stream returns ok, then the TV's pipeline usually
+  stalls (buffering forever, or "playing" with a frozen frame). Tried on webOS 6.5: before play,
+  while playing, paused around it, with a seek to un-stick it. Works for MP4 embedded tracks.
+  `Video.js` skips it for HLS/DASH with a warning.
+- The runtime logs only every 20th `currentTime` event: count them accordingly.
 - `package-webos` bundles before packaging. If you script around the CLI, bundle first, or you
   ship stale JS.

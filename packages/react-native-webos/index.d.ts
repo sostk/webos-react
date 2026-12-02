@@ -11,6 +11,13 @@ export declare function useLunaSubscription<T = Record<string, unknown>>(uri: st
 import type {ComponentType, Ref} from 'react';
 import type {ViewProps} from 'react-native';
 export interface VideoRef { seek(seconds: number): Promise<unknown>; play(): Promise<unknown>; pause(): Promise<unknown>; }
+export interface VideoAudioTrack {
+  index: number;
+  language: string;
+  title: string;
+  codec: string;
+  channels: number;
+}
 export interface VideoProps extends ViewProps {
   source: {uri: string};
   paused?: boolean;
@@ -22,7 +29,12 @@ export interface VideoProps extends ViewProps {
   /** playback rate (default 1) */
   rate?: number;
   repeat?: boolean;
-  onLoad?: (e: {duration: number; naturalSize: {width: number; height: number}}) => void;
+  /** audio track to play, by index in onLoad's audioTracks, language or title (progressive media; not HLS/DASH yet) */
+  selectedAudioTrack?: {type: 'index'; value: number} | {type: 'language' | 'title'; value: string};
+  /** ms to wait for the media to load before onError with errorCode 'timeout' (default 30000, 0 = none) */
+  loadTimeout?: number;
+  onLoad?: (e: {duration: number; naturalSize: {width: number; height: number}; audioTracks: VideoAudioTrack[]}) => void;
+  onSeek?: (e: {currentTime: number; seekTime: number}) => void;
   onProgress?: (e: {currentTime: number; duration: number}) => void;
   onEnd?: () => void;
   onError?: (e: {error: unknown}) => void;

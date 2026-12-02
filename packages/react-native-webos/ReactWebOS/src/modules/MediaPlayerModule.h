@@ -4,6 +4,7 @@
 //
 //   create(windowId) -> slot (-1: unavailable)    load(slot, uri, payloadJson) -> bool
 //   play(slot) / pause(slot) / seek(slot, ms) / unload(slot) / release(slot)
+//   selectTrack(slot, "audio" | "subtitle", index) -> bool   setSubtitleEnable(slot, on) -> bool
 //   events: DeviceEventEmitter 'webosMediaEvent' {slot, event}  (NDL's JSON event objects)
 #pragma once
 #include <ReactCommon/TurboModule.h>

@@ -73,6 +73,8 @@ function BidiScreen() {
   );
 }
 
+// launch with {"audioLanguage":"de"} (audio track), {"seekTo":30} (seek 3 s after load, onSeek),
+// {"audioLanguageLater":"fr"} (switch 8 s after load), {"loadTimeout":ms} (onError when the media never loads)
 // launch with {"cycle":true}: the player steps through resizeMode / volume / mute / rate, 8 s each
 const VIDEO_STEPS = [
   {name: 'contain', resizeMode: 'contain'},
@@ -119,6 +121,8 @@ export default function App({launchParams = {}}) {
   const [playing, setPlaying] = useState(null);
   const videoStep = useVideoSteps(!!launchParams.cycle && !!playing);
   const [videoStatus, setVideoStatus] = useState('');
+  const videoRef = React.useRef(null);
+  const [audioLanguage, setAudioLanguage] = useState(launchParams.audioLanguage);
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (playing) { setPlaying(null); return true; }
@@ -158,14 +162,23 @@ export default function App({launchParams = {}}) {
       {playing && (
         <View style={styles.player}>
           <Video
+            ref={videoRef}
             style={[styles.video, launchParams.videoBox]}
+            selectedAudioTrack={audioLanguage ? {type: 'language', value: audioLanguage} : undefined}
+            loadTimeout={launchParams.loadTimeout}
+            onSeek={e => console.log('video seek', JSON.stringify(e))}
             repeat
             resizeMode={videoStep.resizeMode ?? launchParams.resizeMode}
             volume={videoStep.volume ?? launchParams.volume}
             muted={videoStep.muted ?? launchParams.muted}
             rate={videoStep.rate ?? launchParams.rate}
             source={{uri: videoUri}}
-            onLoad={e => { console.log('video load', JSON.stringify(e)); setVideoStatus(`loaded ${e.duration.toFixed(1)}s`); }}
+            onLoad={e => {
+              console.log('video load', JSON.stringify(e));
+              setVideoStatus(`loaded ${e.duration.toFixed(1)}s`);
+              if (launchParams.seekTo != null) setTimeout(() => videoRef.current?.seek(launchParams.seekTo), 3000);
+              if (launchParams.audioLanguageLater) setTimeout(() => setAudioLanguage(launchParams.audioLanguageLater), 8000);
+            }}
             onProgress={e => setVideoStatus(`${e.currentTime.toFixed(1)} / ${e.duration.toFixed(1)} s`)}
             onEnd={() => { console.log('video end'); setVideoStatus('ended'); }}
             onError={e => { console.log('video error', JSON.stringify(e)); setVideoStatus('error'); }}

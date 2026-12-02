@@ -30,6 +30,8 @@ struct Ndl {
   // screen, anything else is refused
   int (*setDisplayWindow)(int, int, int, int, int) = nullptr;
   const char* (*getError)() = nullptr; // NDL_MediaGetError: why the last call failed (every release)
+  int (*selectTrack)(const char*, int) = nullptr;   // type ("audio", "subtitle", ...), track index
+  int (*setSubtitleEnable)(bool) = nullptr;
   bool ok = false;
 };
 
@@ -56,6 +58,8 @@ const Ndl& ndl() {
     NDL_SYM(getError, "NDL_MediaGetError");
     NDL_SYM(stop, "NDL_MediaStop");
     NDL_SYM(setDisplayWindow, "NDL_MediaSetDisplayWindow");
+    NDL_SYM(selectTrack, "NDL_MediaSelectTrack");
+    NDL_SYM(setSubtitleEnable, "NDL_MediaSetSubtitleEnable");
 #undef NDL_SYM
     // Optional: NDL_MediaUnsubscribeEvents (webOS 26+); NDL_MediaSetPlayer (webOS 5+; before it NDL
     // has one global player, so one <Video> at a time); LoadWithOption (webOS 3+); Unload (webOS 2+).
@@ -86,8 +90,9 @@ MediaPlayerModule::EmitEvent g_emit;
 // Media events in the runtime log: every state change, and the position every ~5 s
 void logEvent(int slot, const char* json) {
   static int ticks[kSlots] = {};
-  if (std::strstr(json, "currentTime") && ticks[slot]++ % 20 != 0) return;
-  std::printf("[media] slot %d event %.200s\n", slot, json);
+  bool periodic = std::strstr(json, "currentTime") || std::strstr(json, "bufferRange");
+  if (periodic && ticks[slot]++ % 20 != 0) return;
+  std::printf("[media] slot %d event %.*s\n", slot, periodic ? 200 : 2000, json);
   std::fflush(stdout);
 }
 
@@ -202,6 +207,20 @@ MediaPlayerModule::MediaPlayerModule(std::shared_ptr<react::CallInvoker> jsInvok
   }};
   methodMap_["unload"] = MethodMetadata{1, [](jsi::Runtime&, TurboModule&, const jsi::Value* a, size_t c) -> jsi::Value {
     return jsi::Value(onSlot(int(numArg(a, c, 0)), [] { return ndl().unload ? ndl().unload() : ndl().stop(); }));
+  }};
+  // selectTrack(slot, type, index): "audio" or "subtitle" track of the loaded media
+  methodMap_["selectTrack"] = MethodMetadata{3, [](jsi::Runtime& rt, TurboModule&, const jsi::Value* a, size_t c) -> jsi::Value {
+    std::string type = strArg(rt, a, c, 1);
+    int index = int(numArg(a, c, 2));
+    if (!ndl().selectTrack) return jsi::Value(false);
+    bool ok = onSlot(int(numArg(a, c, 0)), [&] { return ndl().selectTrack(type.c_str(), index); }, "select track");
+    std::printf("[media] slot %d select %s track %d -> %s\n", int(numArg(a, c, 0)), type.c_str(), index, ok ? "ok" : "failed");
+    return jsi::Value(ok);
+  }};
+  methodMap_["setSubtitleEnable"] = MethodMetadata{2, [](jsi::Runtime&, TurboModule&, const jsi::Value* a, size_t c) -> jsi::Value {
+    bool on = c > 1 && a[1].isBool() && a[1].getBool();
+    if (!ndl().setSubtitleEnable) return jsi::Value(false);
+    return jsi::Value(onSlot(int(numArg(a, c, 0)), [on] { return ndl().setSubtitleEnable(on); }, "subtitles"));
   }};
   // Frees the slot. Init is kept (LG's plugin found NDL_MediaQuit unsafe while callbacks run).
   methodMap_["release"] = MethodMetadata{1, [](jsi::Runtime&, TurboModule&, const jsi::Value* a, size_t c) -> jsi::Value {
