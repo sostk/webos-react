@@ -85,7 +85,8 @@ npx react-native run-webos     # bundle + package + install + launch on .webos-d
 - Remote keys in dev builds: `echo ok > /tmp/rnwebos-dev/keys` (also `up/down/left/right/back`,
   `text …`, `backspace`, `pointer x y`, `click`, `wheel n`).
 - Runtime log: `/tmp/rnwebos.log` (`npx react-native log-webos`).
-- `vtgrab` (installed as dev app `org.reactnative.webos.vtgrab`) grabs a decoded video frame:
+- `vtgrab` (dev app `org.reactnative.webos.vtgrab`; build and install steps in
+  `tools/vtgrab/README.md`, reinstall if it is missing) grabs a decoded video frame:
   `/media/developer/apps/usr/palm/applications/org.reactnative.webos.vtgrab/vtgrab display /tmp/f.ppm`.
 
 ### Beanjar VMs (webOS firmware in QEMU)
@@ -127,15 +128,15 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 | One binary for webOS 1–26 | ✅ all VMs start and draw |
 | Views: backgrounds, borders, radii, opacity, transforms, clipping | ✅ |
 | Text: FreeType, LG fonts, weights/italic, wrap, numberOfLines, script fallback, HarfBuzz | ✅ |
-| **Bidi (UAX #9 via SheenBidi)**: RTL, mixed direction, writingDirection, start/end align | ✅ checked on webOS 24 VM; **not yet on the TV** |
+| **Bidi (UAX #9 via SheenBidi)**: RTL, mixed direction, writingDirection, start/end align | ✅ webOS 24 VM and the TV |
 | Remote focus, BackHandler, Magic Remote pointer/click/wheel | ✅ |
 | ScrollView/FlatList, Image, fetch/XHR, WebSocket, Animated (native driver) | ✅ |
 | Luna bus (`Luna.call/subscribe`, media calls via a `com.webos.media.client.*` name) | ✅ |
 | TextInput (single line, TV keyboard), Alert | ✅ |
 | CLI (run/dev/log/bundle/package/install, --release, init + template), Metro, Fast Refresh | ✅ |
 | `<Video>` (LG NDL URL player) | ✅ picture seen on the TV (webOS 6.5). Plays on VMs webOS 1, 2, 3, 3.5, 4 (LK), 4.5 (UM7500), 5, 6-k7lp, 22–26 |
-| `<Video>`: `resizeMode` contain/cover/stretch, `volume`/`muted`, `rate`, seek, repeat, HLS | ✅ on webOS 24 VM (volume heard: **untested**) |
-| `<Video>` reopen after close | fixed in code (pooled windows; no more NDL error 104). **Replay untested** (Beanjar limit 2) |
+| `<Video>`: `resizeMode` contain/cover/stretch, `volume`/`muted`, `rate`, seek, repeat, HLS | ✅ on webOS 24 VM; resizeMode and rate checked on the TV with vtgrab (volume heard: **untested**) |
+| `<Video>` reopen after close | ✅ on the TV: BACK, open again, plays in the pooled window (Beanjar can't test it, limit 2) |
 | HTTPS video on webOS 1 (NDL is http-only there) | ✅ loopback bridge `platform/HttpsBridge` |
 | Developer Mode (ares) transport, non-rooted TV | written, **never verified** |
 
@@ -157,11 +158,9 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 
 ## 7. Remaining tasks (suggested order)
 
-1. **Verify on the real TV** (owner's TV, when it is on):
-   - Open the player, BACK, open again. Expect a replay.
-   - Launch with `{"screen":"bidi"}` and check the RTL rendering.
-   - Launch with `{"cycle":true}` and listen for volume 0.3, then mute.
-   - Check `resizeMode` visually: launch with `{"videoBox":{"width":1280,"height":540},"resizeMode":"cover"}`.
+1. **Listen on the real TV** (needs a person in the room): launch with `{"cycle":true}`, open
+   the player and listen for volume 0.3 at ~32 s, then mute at ~40 s. Everything else from the old
+   TV checklist (replay, bidi, resizeMode, rate) was verified on 2026-12-03.
 2. **`<Video>` gaps:**
    - A load timeout → `onError` if NDL never answers.
    - `onBuffer` and seek-done events.
@@ -194,5 +193,7 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 - `pkill -f` matching its own shell kills the command. Use bracketed patterns or PIDs.
 - Never link an unstable SONAME (curl `.so.4`/`.so.5`, FFmpeg, HarfBuzz). dlopen it.
 - OpenSSL 1.0.x on webOS 1–5 needs app-installed thread locks (`CurlApi.cpp`).
+- `SDL_webOSSetExportedWindow` ignores the source rect on the TV (keeps aspect). Use
+  `SDL_webOSExportedSetCropRegion` for cover/stretch/clipping; `VideoPlane` does.
 - `package-webos` bundles before packaging. If you script around the CLI, bundle first, or you
   ship stale JS.

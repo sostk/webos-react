@@ -13,6 +13,9 @@ namespace {
 struct Api {
   const char* (*create)(int) = nullptr;
   SDL_bool (*set)(const char*, SDL_Rect*, SDL_Rect*) = nullptr;
+  // (id, whole source, part of it shown, destination). SetExportedWindow alone ignores its source
+  // rect on the TV and keeps the picture's aspect inside the destination (seen on webOS 6.5).
+  SDL_bool (*crop)(const char*, SDL_Rect*, SDL_Rect*, SDL_Rect*) = nullptr;
   void (*destroy)(const char*) = nullptr;
 };
 // The TV's own SDL functions, looked up in libSDL2 itself: this executable exports interposers
@@ -29,7 +32,9 @@ const Api& api() {
     x.create = reinterpret_cast<decltype(x.create)>(dlsym(h, "SDL_webOSCreateExportedWindow"));
     x.set = reinterpret_cast<decltype(x.set)>(dlsym(h, "SDL_webOSSetExportedWindow"));
     x.destroy = reinterpret_cast<decltype(x.destroy)>(dlsym(h, "SDL_webOSDestroyExportedWindow"));
-    std::printf("[video] exported video window %s\n", x.create && x.set && x.destroy ? "available" : "unavailable (fullscreen video)");
+    x.crop = reinterpret_cast<decltype(x.crop)>(dlsym(h, "SDL_webOSExportedSetCropRegion"));
+    std::printf("[video] exported video window %s%s\n", x.create && x.set && x.destroy ? "available" : "unavailable (fullscreen video)",
+                x.crop ? ", crop region" : "");
     return x;
   }();
   return a;
@@ -109,8 +114,10 @@ void VideoPlane::setWindow(const std::string& id, int srcW, int srcH, int x, int
   src.w = std::clamp(src.w, 1, srcW - src.x);
   src.h = std::clamp(src.h, 1, srcH - src.y);
   SDL_Rect dst{cx0, cy0, cx1 - cx0, cy1 - cy0};
-  api().set(id.c_str(), &src, &dst);
-  std::printf("[video] window %s: source %d,%d %dx%d of %dx%d -> %d,%d %dx%d\n", id.c_str(), src.x, src.y, src.w, src.h,
+  SDL_Rect whole{0, 0, srcW, srcH};
+  bool cropped = api().crop && api().crop(id.c_str(), &whole, &src, &dst);
+  if (!cropped) api().set(id.c_str(), &src, &dst);
+  std::printf("[video] window %s%s: source %d,%d %dx%d of %dx%d -> %d,%d %dx%d\n", id.c_str(), cropped ? " (crop)" : "", src.x, src.y, src.w, src.h,
               srcW, srcH, dst.x, dst.y, dst.w, dst.h);
 }
 

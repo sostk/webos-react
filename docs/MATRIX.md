@@ -47,7 +47,8 @@ Found and fixed by the matrix:
 | 5 | ✅ plays: videoInfo, sourceInfo, loadCompleted, playing, position |
 | 6 (W21O image) | the load reaches starfish-media-pipeline, which reads the tracks, then fails in `qtdemux` (also from a local file): an emulator limit. `onError` reaches JS (NDL 100 "Playing error"). |
 | 6 (K7LP board) | ✅ plays |
-| 6.5.3 **real TV** | ✅ plays, the picture seen in the view's box under the UI |
+| 6.5.3 **real TV** | ✅ plays, the picture seen in the view's box under the UI. Checked 2026-12-03 with `tools/vtgrab`: reopen after BACK plays again in the pooled window; `resizeMode` contain/cover/stretch fill a 1280x540 box as expected; `rate` 2 doubles the position's speed; `volume`/`muted` calls are accepted (not listened to) |
+
 | 22, 23, 24, 25 | ✅ plays |
 | 26 | ✅ plays (`NDL_MediaInitWithWindowId`) |
 
@@ -62,6 +63,11 @@ video windows): Beanjar's media helper opens the video stream and gets its caps 
 decoder and receives no packets for a URL played this way, while it decodes the audio. Playback
 is therefore read from the events and the advancing position; on the real TV the picture shows. On the TV a missing file gives NDL 202 "Media Not
 Found" through `onError`.
+
+On the TV, `SDL_webOSSetExportedWindow` ignores its source rectangle and keeps the picture's
+aspect inside the destination, so `cover` and `stretch` looked like `contain`. The runtime places
+the window with `SDL_webOSExportedSetCropRegion(id, whole source, shown part, destination)` when
+the TV's SDL has it, and falls back to `SetExportedWindow` otherwise.
 
 Beanjar emulates the GPU through virgl and has no real TV keyboard, so the TV keyboard is
 verified on real hardware only. The VMs run the TV's ARM user space under qemu-arm on an x86-64
