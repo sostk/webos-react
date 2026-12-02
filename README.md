@@ -11,15 +11,18 @@ No browser or WebView is involved.
 
 ## The `webos` platform
 
-Like other out-of-tree platforms (react-native-windows, -macos), the platform is a package,
-[`packages/react-native-webos`](packages/react-native-webos), plus the native runtime:
+Structured like the other out-of-tree platforms (react-native-windows, -macos): one platform
+package holding the JS and the native runtime, plus CLI and template packages.
 
-- **Metro**: `withWebOS(config)` registers the `webos` platform. React Native splits 14 modules per
-  platform (`Foo.android.js`/`Foo.ios.js` behind a type-only `Foo.js`), and for `webos` the resolver
-  serves `react-native-webos/overrides/<same path>` instead: `Platform` (`OS: 'webos'`),
-  `BackHandler`, view config, image, networking... No fork or copy of React Native.
-- **Native modules have webOS names and shapes**: `PlatformConstants` (osVersion, firmware, board),
-  `WebOSApp` (exitApp), `WebOSLuna` (service bus).
+- **Metro**: `withWebOS(config)` registers the `webos` platform. React Native splits a few modules
+  per platform (`Foo.android.js`/`Foo.ios.js` behind a type-only `Foo.js`); `react-native-webos`
+  mirrors react-native's layout with `Libraries/.../Foo.webos.js` variants (`Platform`,
+  `BackHandler`, `TextInput`, `Alert`...), which the resolver serves for `webos`. No fork or copy
+  of React Native.
+- **React Native CLI**: `react-native.config.js` adds `run-webos`, `dev-webos`, `log-webos`,
+  `bundle-webos`, `package-webos` and `install-webos` to `npx react-native`.
+- **Native modules and components have webOS names and shapes**: `PlatformConstants` (osVersion,
+  firmware, board), `WebOSApp`, `WebOSLuna`, `WebOSAlert`, the `WebOSTextInput` component.
 - **Upstream patches** are minimal and tracked in `patches/react-native/` (today: the dev server
   requests `platform=webos`).
 
@@ -34,7 +37,7 @@ webOS projects (Native Jelly/PlxNative, Moonlight, Kodi, Flutter).
 | Fabric + Yoga + TurboModules (RN 0.88.1, upstream sources unmodified) | ✅ |
 | One binary for every webOS: glibc ≤ 2.12 symbols, static C++ runtime, only stable SONAMEs linked | ✅ |
 | Views: background, borders, per-corner radii, opacity, transforms, overflow clipping | ✅ |
-| Text: FreeType, LG Smart UI fonts, weights/italic, wrapping, `numberOfLines`, script fallback | ✅ (no complex shaping yet) |
+| Text: FreeType, LG Smart UI fonts, weights/italic, wrapping, `numberOfLines`, script fallback, HarfBuzz shaping | ✅ (no bidi reordering yet) |
 | Remote: D-pad spatial focus, `focusable`/`hasTVPreferredFocus`, onFocus/onBlur/onPress, BACK → `BackHandler` | ✅ |
 | ScrollView / FlatList: native scrolling, reveal-on-focus, `onScroll` (virtualisation), `scrollTo` | ✅ |
 | Image: http(s)/file, resizeMode, rounded corners, onLoad/onError | ✅ |
@@ -46,29 +49,41 @@ webOS projects (Native Jelly/PlxNative, Moonlight, Kodi, Flutter).
 | Luna service bus from JS (`react-native-webos` `Luna.call/subscribe`) | ✅ |
 | TextInput: native component + the TV's on-screen keyboard | ✅ |
 | Alert: native modal dialog driven by the remote | ✅ |
-| `react-native-webos` CLI: bundle / package / install / run / dev / log | ✅ |
-| Video, complex-script shaping (HarfBuzz), Alert.prompt, multiline TextInput, Developer-Mode (ares) install | ⏳ next |
+| CLI: `run-webos` / `dev-webos` / `log-webos` / ..., `--release`, `init` + template | ✅ |
+| Developer Mode (ares) transport | written, not yet verified on a non-rooted TV |
+| Video, bidi, Alert.prompt, multiline TextInput, partial redraw | ⏳ next |
 
 Verified on a real LG TV (webOS 6.5.3, Mali-G51) and on Beanjar VMs (see `docs/MATRIX.md`).
 
 ## Layout
 
 ```
-cmake/            webOS NDK toolchain, glibc-2.12 compat header
-runtime/          the native host (C++): platform, renderer, text, focus, modules
-  src/platform/   SDL2 window (LG's fork), dev key FIFO
-  src/render/     mounting manager, view tree, GLES2 painter, focus engine, images
-  src/text/       FontManager (FreeType), paragraph layout, TextLayoutManager
-  src/view-platform/  webOS HostPlatformViewProps (TV focus props)
-  src/modules/    TurboModules: PlatformConstants, WebOSApp, WebOSLuna
-packages/react-native-webos/  JS side of the platform: Metro resolver, overrides, Luna API
-patches/react-native/         tracked changes to upstream RN (applied by fetch-deps)
-scripts/          fetch-deps, build-hermes, codegen, package-app, mkipk, tv.sh
-apps/hello/   TV catalogue sample app
-third_party/      fetched sources (react-native, hermes, deps) + vendored headers (SDL 2.0.4, stb)
+packages/
+  react-native-webos/            the platform package (like react-native-windows)
+    Libraries/.../*.webos.js     webOS variants of RN's per-platform modules
+    src/private/.../*.webos.js
+    ReactWebOS/                  the native runtime (C++), built into the `rnwebos` binary
+      src/platform/              SDL2 window (LG's fork), TV keyboard, dev key FIFO
+      src/render/                mounting, view tree, GLES2 painter, focus, scrolling, images, Alert
+      src/text/                  FreeType fonts, HarfBuzz shaping, layout, TextLayoutManager
+      src/view-platform/         webOS view props (TV focus)
+      src/components/textinput/  WebOSTextInput
+      src/modules/               TurboModules: PlatformConstants, WebOSApp, WebOSLuna, WebOSAlert
+    index.js, metro.js, react-native.config.js
+  @react-native-webos/cli/       React Native CLI commands + `react-native-webos init`
+  @react-native-webos/template/  app template
+apps/hello/                      sample app (TV catalogue)
+cmake/                           webOS NDK toolchain, glibc-2.12 compat header
+patches/react-native/            tracked changes to upstream RN (applied by fetch-deps)
+scripts/                         fetch-deps, build-hermes, codegen, build-runtime, tv.sh, ...
+third_party/                     fetched sources (react-native, hermes, deps) + vendored headers
+docs/                            ARCHITECTURE.md, MATRIX.md
 ```
 
-## Build
+The repository is an npm workspaces monorepo (like React Native's own): run `npm install` at the
+root.
+
+## Build the runtime
 
 Requirements: the webosbrew buildroot NDK in `~/webos-ndk/arm-webos-linux-gnueabi_sdk-buildroot`
 (or `$WEBOS_SDK`), CMake ≥ 3.20, Ninja, Node ≥ 20, Python 3.
@@ -77,40 +92,46 @@ Requirements: the webosbrew buildroot NDK in `~/webos-ndk/arm-webos-linux-gnueab
 ./scripts/fetch-deps.sh          # React Native 0.88.1, Hermes, boost/folly/glog/fmt/...
 ./scripts/build-hermes.sh        # host hermesc + armv7 libhermesvm
 ./scripts/codegen.sh             # RN core codegen (FBReactNativeSpec)
-cmake -S runtime -B build/runtime-webos -G Ninja \
-      -DCMAKE_TOOLCHAIN_FILE=$PWD/cmake/webos.toolchain.cmake -DCMAKE_BUILD_TYPE=Release
-cmake --build build/runtime-webos
+./scripts/build-runtime.sh       # build/runtime-webos (dev) + build/runtime-webos-release
+npm install                      # workspaces: packages + apps
 ```
-
-Release packages: configure with `-DRNW_DEV_TOOLS=OFF` (removes the test key FIFO).
 
 ## Run an app on a TV
 
-The TV needs root SSH access (webosbrew). An app keeps its webOS metadata in `webos/`
-(`appinfo.json` with `"type": "native"`, icons), next to `android/`/`ios/` in a normal RN app, and
-uses `withWebOS()` in `metro.config.js`.
+An app keeps its webOS metadata in `webos/` (`appinfo.json` with `"type": "native"`, icons), next to
+where `android/`/`ios/` would be, and uses `withWebOS()` in `metro.config.js`. Point it at a TV with
+`.webos-device`: an IP for a rooted TV (root SSH; key via `$RNW_SSH_KEY`), or `ares:<device>` for a
+Developer Mode TV set up with LG's `ares-setup-device`.
 
 ```sh
-cd apps/hello && npm install
-echo <TV-IP> > .webos-device            # or --device IP / $RNW_DEVICE; key via $RNW_SSH_KEY
-npx react-native run-webos              # bundle (platform webos) -> Hermes bytecode -> .ipk -> install -> launch
+cd apps/hello
+echo <TV-IP> > .webos-device
+npx react-native run-webos              # bundle -> Hermes bytecode -> .ipk -> install -> launch
 npx react-native log-webos              # runtime + console.* output
+npx react-native run-webos --release    # production JS + release runtime
 ```
-
-Other commands: `bundle`, `package` (writes `build/webos/<id>_<version>_arm.ipk`), `install`,
-`launch`, `close`, `dev`.
 
 ### Live development (Metro + Fast Refresh)
 
 ```sh
 npx react-native start --host 0.0.0.0   # Metro on this PC
-npx react-native dev-webos              # the TV app now loads JS from Metro
+npx react-native dev-webos              # the TV app loads its JS from Metro (launch parameter)
 ```
 
-Edits appear on the TV immediately. `react-native-webos run` goes back to the embedded bundle.
+Edits appear on the TV immediately. `run-webos` goes back to the embedded bundle.
 
-Repository scripts (`scripts/package-app.sh`, `scripts/tv.sh`) remain for working on the runtime
-itself: `tv.sh shot screen.png` takes a screenshot.
+### A new app
+
+```sh
+npx react-native-webos init MyApp --id com.example.myapp
+cd MyApp && npm install && echo <TV-IP> > .webos-device && npm run webos
+```
+
+Until the packages are published, set `RNW_LOCAL_REPO=<path to this repo>` for `init` to use this
+checkout.
+
+`scripts/tv.sh` remains for working on the runtime itself (`tv.sh shot screen.png` takes a
+screenshot; `tv.sh sh 'echo down > /tmp/rnwebos-keys'` injects a remote key in dev builds).
 
 ## How it works
 

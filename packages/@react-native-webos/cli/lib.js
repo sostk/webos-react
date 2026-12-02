@@ -228,10 +228,14 @@ function init(name, options = {}) {
           .replace(new RegExp(config.placeholderName.toLowerCase(), 'g'), lower));
     }
   })(dest);
-  if (process.env.RNW_PACKAGE_SPEC) { // develop against a local checkout of react-native-webos
+  if (process.env.RNW_LOCAL_REPO) { // use a local checkout of this repo instead of the npm packages
+    const repo = path.resolve(process.env.RNW_LOCAL_REPO);
+    const local = name => `file:${path.join(repo, 'packages', name)}`;
     const pkgFile = path.join(dest, 'package.json');
     const pkg = JSON.parse(fs.readFileSync(pkgFile, 'utf8'));
-    pkg.dependencies['react-native-webos'] = process.env.RNW_PACKAGE_SPEC;
+    pkg.dependencies['react-native-webos'] = local('react-native-webos');
+    pkg.overrides = {'@react-native-webos/cli': local('@react-native-webos/cli'),
+      '@react-native-webos/template': local('@react-native-webos/template')};
     fs.writeFileSync(pkgFile, JSON.stringify(pkg, null, 2) + '\n');
   }
   console.log(`Created ${name} (${id}).\n\n  cd ${path.relative(process.cwd(), dest)}\n  npm install\n` +

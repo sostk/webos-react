@@ -74,7 +74,7 @@ export default function App() {
       <View style={styles.header}>
         <LiveBadge />
         <Image source={DOT} style={styles.dot} />
-        <Text style={styles.brand}>React Native <Text style={styles.brandAccent}>webOS · Fast Refresh</Text></Text>
+        <Text style={styles.brand}>React Native <Text style={styles.brandAccent}>webOS · monorepo</Text></Text>
         <Text style={styles.status}>
           {selected ? `Selected: ${selected}` : `${model} · Platform.OS=${Platform.OS} ${Platform.Version} · isTV=${Platform.isTV}`}
         </Text>

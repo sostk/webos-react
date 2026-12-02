@@ -34,7 +34,7 @@ every webOS TV release that is practical. Test on Beanjar VMs (webOS 1–26) and
  ReactCommon: JSI, Fabric renderer, Yoga, RuntimeScheduler, TurboModules   (upstream, unmodified)
  ReactCxxPlatform: ReactHost, timers, dev support, networking modules      (upstream, unmodified)
  ─────────────────────────────────────────────────
- runtime/ (this repo — the webOS platform layer)
+ packages/react-native-webos/ReactWebOS (this repo — the webOS platform layer)
    platform/  SDL2 window + EGL/GLES2 context, main run loop, lifecycle (relaunch, background)
    render/    WebOSMountingManager: ShadowViewMutation → retained view tree → GLES2 painter
               (rounded rects/borders via SDF shader, images, text atlas, clipping, opacity, transforms)
