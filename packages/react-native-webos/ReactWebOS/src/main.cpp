@@ -299,7 +299,7 @@ int main(int argc, char** argv) {
     // wheel scrolls the ScrollView under the pointer. Window pixels -> RN points via scale.
     auto onPointer = [&](const rnwebos::PointerEvent& p) {
       if (gl->dialog().isOpen()) return; // modal
-      Point pt{p.x / scale, p.y / scale};
+      Point pt{p.x / scale, p.y / scale + gl->pan()}; // the UI may be panned up above the keyboard
       switch (p.kind) {
         case rnwebos::PointerEvent::Kind::Move: gl->focus().focusAt(pt); break;
         case rnwebos::PointerEvent::Kind::Down: break;
@@ -309,6 +309,11 @@ int main(int argc, char** argv) {
     };
     gl->setKeyboardHandler([&window](bool show) { window.showKeyboard(show); });
     gl->dialog().setKeyboardHandler([&window](bool show) { window.showKeyboard(show); });
+    window.setKeyboardClosedHandler([&] { // as BACK: the edit ends, a prompt keeps its dialog
+      if (gl->dialog().isEditing()) gl->dialog().keyboardClosed();
+      else if (gl->isEditing()) gl->endEditing(false);
+      dirty = true;
+    });
     auto onText = [&](const std::string& t) {
       if (gl->dialog().onText(t)) dirty = true; // a prompt's field
       else gl->insertText(t);

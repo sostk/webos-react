@@ -132,7 +132,7 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 | Remote focus, BackHandler, Magic Remote pointer/click/wheel | ✅ |
 | ScrollView/FlatList, Image, fetch/XHR, WebSocket, Animated (native driver) | ✅ |
 | Luna bus (`Luna.call/subscribe`, media calls via a `com.webos.media.client.*` name) | ✅ |
-| TextInput (single line and `multiline`, `numberOfLines`, `submitBehavior`, TV keyboard), Alert, `Alert.prompt` | ✅ on the TV |
+| TextInput (single line and `multiline`, `numberOfLines`, `submitBehavior`, TV keyboard; the UI pans above the keyboard), Alert, `Alert.prompt` | ✅ on the TV |
 | CLI (run/dev/log/bundle/package/install, --release, init + template), Metro, Fast Refresh | ✅ |
 | `<Video>` (LG NDL URL player) | ✅ picture seen on the TV (webOS 6.5). Plays on VMs webOS 1, 2, 3, 3.5, 4 (LK), 4.5 (UM7500), 5, 6-k7lp, 22–26 |
 | `<Video>`: `resizeMode` contain/cover/stretch, `volume`/`muted`, `rate`, seek, repeat, HLS | ✅ on webOS 24 VM; resizeMode and rate checked on the TV with vtgrab (volume heard: **untested**) |
@@ -179,8 +179,6 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
    - DRM is out of scope for now.
    - Multiple simultaneous `<Video>` on webOS 5+ (slots exist; untested).
 3. **TextInput follow-ups** (multiline and `Alert.prompt` are done; demo: `{"screen":"input"}`):
-   - The TV keyboard covers an input in the bottom ~40% of the screen. Scroll the focused input
-     above the panel while editing (as Android's adjustResize does); the prompt dialog already moves up.
    - The caret is always at the end: no moving it inside the text, no selection (`setSelection`
      is a no-op). `Alert.prompt` 'login-password' has one (password) field.
 4. **Performance and memory:**
@@ -214,8 +212,15 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
   while playing, paused around it, with a seek to un-stick it. Works for MP4 embedded tracks.
   `Video.js` skips it for HLS/DASH with a warning.
 - The runtime logs only every 20th `currentTime` event: count them accordingly.
-- The TV keyboard only rises when the window has input focus. Right after launch it may not
-  have it yet (autoFocus, a prompt at launch): `SDLWindow` shows it again on FOCUS_GAINED.
+- TV keyboard (`SDLWindow::applyKeyboard`): showKeyboard() only records the wish; once per pump
+  the difference is applied, so hide+show bursts cancel and a show is never repeated. A show is
+  held until the window has keyboard focus (without it the panel is silently skipped) and is 2 s
+  old: earlier, LG's WebOSShowScreenKeyboard crashed in wl_proxy_marshal_constructor (its
+  text-model factory not valid yet; 2 of ~10 launches with an autoFocus input). The TV can also
+  close the panel itself (seen shortly after launch, ~1 in 4): SDL_IsScreenKeyboardShown is
+  polled and the edit ends as with BACK; OK reopens it.
+- While an input is edited the whole UI is panned up (Android's adjustPan) so the input, or a
+  tall multiline field's caret line, stays above the panel (top ~620 px of 1080).
 - Mounting commands (focus, scrollTo) run after the same batch's mutations, so they reach views
   mounted in that batch (autoFocus used to be dropped as "unsupported").
 - `package-webos` bundles before packaging. If you script around the CLI, bundle first, or you

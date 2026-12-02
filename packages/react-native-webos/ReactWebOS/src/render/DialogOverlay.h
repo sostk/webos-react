@@ -34,6 +34,7 @@ class DialogOverlay {
   bool onKey(uint32_t webosCode);                     // UI thread; true = consumed, repaint
   bool onText(const std::string& utf8);               // UI thread: typed text, while the field is edited
   bool isEditing() const { return open_ && editing_; }
+  void keyboardClosed() { editing_ = false; } // the TV closed the panel: the field stays, unedited
   void setKeyboardHandler(std::function<void(bool)> h) { keyboard_ = std::move(h); }
   void paint(GLPainter& painter, int fbWidth, int fbHeight, float scale);
 

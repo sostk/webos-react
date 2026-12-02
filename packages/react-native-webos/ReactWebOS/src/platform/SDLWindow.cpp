@@ -32,6 +32,7 @@ bool SDLWindow::create(const char* title) {
   SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8); // rounded / transformed clipping
   // The UI is always 1920x1080; the compositor scales to the panel (never render at 4K).
   window_ = SDL_CreateWindow(title, 0, 0, 1920, 1080, SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN);
+  createdAt_ = SDL_GetTicks();
   if (!window_) {
     std::fprintf(stderr, "[sdl] CreateWindow failed: %s\n", SDL_GetError());
     return false;
@@ -81,19 +82,56 @@ void SDLWindow::destroy() {
   SDL_Quit();
 }
 
+// Only records the wish: applyKeyboard() (end of each pump) shows or hides the panel. LG's
+// WebOSShowScreenKeyboard crashed in wl_proxy_marshal_constructor on a hide + show in a row (and
+// on a show again after one made without focus), so calls are coalesced per pump, a show is never
+// repeated, and the panel is only asked for once the window holds keyboard focus (without it, SDL
+// enables text events and silently skips the panel).
 void SDLWindow::showKeyboard(bool show) {
   keyboardWanted_ = show;
-  if (show) {
-    // The panel only rises when the window holds keyboard focus (SDL_WINDOW_INPUT_FOCUS); if it
-    // doesn't, SDL enables text events and silently skips the panel. Log it, and ask for focus.
-    Uint32 flags = SDL_GetWindowFlags(window_);
-    std::printf("[keyboard] show: support=%d focus=%d\n", int(SDL_HasScreenKeyboardSupport()),
-                int((flags & SDL_WINDOW_INPUT_FOCUS) != 0));
-    if (!(flags & SDL_WINDOW_INPUT_FOCUS)) SDL_RaiseWindow(window_);
-    SDL_StartTextInput();
-  } else {
+}
+
+void SDLWindow::applyKeyboard() {
+  if (keyboardWanted_ && keyboardShown_) {
+    // The TV may close the panel itself: tell the app (once), which ends the edit as BACK would.
+    Uint32 now = SDL_GetTicks();
+    if (now - keyboardCheckedAt_ < 250) return;
+    keyboardCheckedAt_ = now;
+    bool up = SDL_IsScreenKeyboardShown(window_);
+    if (up) { keyboardSeenUp_ = true; return; }
+    if (!keyboardSeenUp_ && now - keyboardShownAt_ < 3000) return; // still rising
+    std::printf("[keyboard] closed by the TV\n");
     SDL_StopTextInput();
+    keyboardShown_ = keyboardWanted_ = false;
+    if (onKeyboardClosed_) onKeyboardClosed_();
+    return;
   }
+  if (keyboardWanted_ == keyboardShown_) return;
+  if (!keyboardWanted_) {
+    SDL_StopTextInput();
+    keyboardShown_ = false;
+    std::printf("[keyboard] hide\n");
+    return;
+  }
+  // Not in the window's first seconds either: a show right after launch (an autoFocus input, a
+  // prompt) crashed in WebOSShowScreenKeyboard, whose text-model factory isn't valid yet then
+  // (wl_proxy_marshal_constructor+0x5, webOS 6.5; 2 of ~10 launches).
+  if (SDL_GetTicks() - createdAt_ < 2000) return;
+  Uint32 flags = SDL_GetWindowFlags(window_);
+  if (!(flags & SDL_WINDOW_INPUT_FOCUS)) { // asked again on every pump until focus comes
+    if (!keyboardWaiting_) {
+      keyboardWaiting_ = true;
+      std::printf("[keyboard] waiting for window focus\n");
+      SDL_RaiseWindow(window_);
+    }
+    return;
+  }
+  keyboardWaiting_ = false;
+  std::printf("[keyboard] show (support=%d)\n", int(SDL_HasScreenKeyboardSupport()));
+  SDL_StartTextInput();
+  keyboardShown_ = true;
+  keyboardSeenUp_ = false;
+  keyboardShownAt_ = keyboardCheckedAt_ = SDL_GetTicks();
 }
 
 bool SDLWindow::pump(int timeoutMs, const std::function<void(const RemoteKey&)>& onKey,
@@ -119,15 +157,6 @@ bool SDLWindow::pump(int timeoutMs, const std::function<void(const RemoteKey&)>&
         if (onKey) onKey(k);
         break;
       }
-      case SDL_WINDOWEVENT:
-        // asked for before the window had focus (an autoFocus input or a prompt at launch): the
-        // panel was skipped, so ask again now
-        if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED && keyboardWanted_) {
-          std::printf("[keyboard] window focused: showing the keyboard\n");
-          SDL_StopTextInput();
-          SDL_StartTextInput();
-        }
-        break;
       case SDL_TEXTINPUT: {
         // LG's fork inserts `Uint32 inputSource` before text[] (text at +16, not stock +12).
         // inputSource is a small integer, so a printable byte at +12 means a stock layout.
@@ -157,6 +186,7 @@ bool SDLWindow::pump(int timeoutMs, const std::function<void(const RemoteKey&)>&
     }
     have = SDL_PollEvent(&e);
   }
+  applyKeyboard();
   return true;
 }
 

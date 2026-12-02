@@ -56,6 +56,7 @@ class GLMountingManager : public facebook::react::IMountingManager {
   void setKeyboardHandler(std::function<void(bool show)> h) { keyboard_ = std::move(h); }
   bool beginEditingFocused();             // OK on a focused TextInput; false if it isn't one
   bool isEditing() const { return editing_ >= 0; }
+  float pan() const { return pan_; }      // points the UI is moved up by (pointer input adds it)
   bool hasVideo() const { return !videos_.empty(); }
   void insertText(const std::string& utf8);
   void backspace();
@@ -125,6 +126,9 @@ class GLMountingManager : public facebook::react::IMountingManager {
   double caretEpoch_{0};
   bool caretOn_{true};
   bool editorDirty_{false}; // text/caret changed outside a mount: repaint
+  // The UI is panned up while an input is edited so the TV keyboard panel (the bottom of the
+  // screen) doesn't cover it, like Android's adjustPan. Points; eased towards the target.
+  float pan_{0}, panTarget_{0};
   std::function<void(bool)> keyboard_;
   OnMounted onMounted_;
   std::mutex mutex_;

@@ -150,9 +150,11 @@ void GLMountingManager::render(int fbWidth, int fbHeight, float scale) {
   parseDirectProps();
   // with video on screen the UI layer must be see-through where nothing is drawn
   painter_.beginFrame(fbWidth, fbHeight, videos_.empty() ? RGBA{0, 0, 0, 1} : RGBA{0, 0, 0, 0});
+  if (editing_ < 0) panTarget_ = 0; // else paintTextInput sets it for the edited input
+  const Mat4 panned = mat4Translate(0, -pan_ * scale);
   for (auto& [sid, tree] : trees_) {
     if (const HostView* root = tree->find(tree->rootTag())) {
-      paint(*tree, *root, mat4Identity(), 1.0f, scale);
+      paint(*tree, *root, panned, 1.0f, scale);
     }
   }
   painter_.setScissor(0, 0, -1, -1);
@@ -367,6 +369,11 @@ bool GLMountingManager::tick(double now) {
       placeVideo(v);
       it = v.replaceAt.erase(it);
     }
+  }
+  if (pan_ != panTarget_) { // keyboard pan, ~200 ms ease-out like scrolling
+    float d = panTarget_ - pan_;
+    pan_ = std::abs(d) < 0.5f ? panTarget_ : pan_ + d * float(std::min(1.0, dt * 14));
+    moving = true;
   }
   if (editing_ >= 0) { // caret blink: repaint only when the phase flips
     bool on = std::fmod(now - caretEpoch_, 1.06) < 0.53;
@@ -693,6 +700,17 @@ void GLMountingManager::paintTextInput(const ShadowView& sv, const Mat4& model, 
     }
   } else if (caretLine && caretLine->top + caretLine->height > ch) {
     dy = ch - (caretLine->top + caretLine->height);
+  }
+
+  if (editing) {
+    // keep what is being typed above the keyboard panel: the field, or in a field taller than the
+    // room above the panel, the caret's line
+    constexpr float kPanelTop = 620, kMargin = 24;
+    float top = model[13] / scale + pan_; // unpanned, points
+    float bottom = top + lm.frame.size.height;
+    if (multiline && caretLine) bottom = std::min(bottom, top + in.top + dy + caretLine->top + caretLine->height + in.bottom);
+    float want = std::max(0.0f, std::min(bottom + kMargin - kPanelTop, top - kMargin)); // never above the screen
+    if (want != panTarget_) { panTarget_ = want; editorDirty_ = true; }
   }
 
   pushClip(model[12] + in.left * scale, model[13] + in.top * scale, cw * scale, ch * scale);

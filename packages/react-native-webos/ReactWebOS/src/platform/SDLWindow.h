@@ -30,6 +30,8 @@ class SDLWindow {
             const std::function<void(const std::string&)>& onText = nullptr);
   // The TV's on-screen keyboard (LG's SDL fork drives it through its Wayland text_model client).
   void showKeyboard(bool show);
+  // the TV closed the keyboard panel on its own (not through showKeyboard(false))
+  void setKeyboardClosedHandler(std::function<void()> h) { onKeyboardClosed_ = std::move(h); }
   // Video plane: the compositor treats the UI surface as opaque unless its opaque region is
   // cleared; call before each swap while video is on screen (Wayland set_opaque_region(NULL)).
   void clearOpaqueRegion();
@@ -41,7 +43,14 @@ class SDLWindow {
   SDL_Window* window_{nullptr};
   SDL_GLContext gl_{nullptr};
   void* wlSurface_{nullptr};
-  bool keyboardWanted_{false}; // shown again when the window gains focus (it rises only with focus)
+  void applyKeyboard();
+  Uint32 createdAt_{0};        // SDL_GetTicks() when the window was made
+  bool keyboardWanted_{false}; // asked for by showKeyboard()
+  bool keyboardShown_{false};  // SDL_StartTextInput in effect
+  bool keyboardWaiting_{false}; // wanted, but the window has no keyboard focus yet
+  bool keyboardSeenUp_{false};  // SDL_IsScreenKeyboardShown reported it up since the last show
+  Uint32 keyboardShownAt_{0}, keyboardCheckedAt_{0};
+  std::function<void()> onKeyboardClosed_;
   void grabWaylandSurface();
   int width_{1920}, height_{1080};
 };
