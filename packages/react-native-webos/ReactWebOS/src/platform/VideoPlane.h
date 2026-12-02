@@ -8,6 +8,8 @@ class VideoPlane {
  public:
   static bool available();
   // Creates an exported video window; returns its id ("" if unavailable).
+  // Windows are pooled: NDL keeps the window it saw at a player slot's init for the process
+  // lifetime (init is never undone), so a window is reused, never destroyed.
   static std::string createWindow();
   // Shows the video's src rect (its own pixels: 0,0,width,height) at dst (UI pixels, 1920x1080).
   // resizeMode: where the picture goes in the view x, y, w, h (app space, 1920x1080) and which part
@@ -18,7 +20,7 @@ class VideoPlane {
   struct Placement { double sx, sy, sw, sh; int x, y, w, h; };
   static Placement fit(Fit mode, int srcW, int srcH, int x, int y, int w, int h);
   static void setWindow(const std::string& id, int srcW, int srcH, int x, int y, int w, int h, Fit mode = Fit::Contain);
-  static void destroyWindow(const std::string& id);
+  static void releaseWindow(const std::string& id); // back to the pool
   // The window LG's NDL media library is to use for the player being set up. Before webOS 26,
   // NDL takes its window from SDL (SDL_webOSCreateExportedWindow): the interposers in
   // VideoPlane.cpp answer it with this one, so the video plays where our renderer places it.

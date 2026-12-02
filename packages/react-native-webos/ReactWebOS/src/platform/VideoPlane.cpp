@@ -2,6 +2,7 @@
 #include <SDL2/SDL.h>
 #include <dlfcn.h>
 #include <algorithm>
+#include <vector>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -35,6 +36,7 @@ const Api& api() {
 }
 std::mutex g_mutex;
 std::set<std::string> g_ours;      // windows our renderer created and places
+std::vector<std::string> g_pool;   // released windows, oldest first
 std::string g_forMediaLibrary;     // handed to NDL when it asks SDL for a window
 } // namespace
 
@@ -50,6 +52,15 @@ bool VideoPlane::available() {
 
 std::string VideoPlane::createWindow() {
   if (!available()) return {};
+  {
+    std::lock_guard lock(g_mutex);
+    if (!g_pool.empty()) { // the earliest window first: the one a player slot was initialised with
+      std::string id = g_pool.front();
+      g_pool.erase(g_pool.begin());
+      std::printf("[video] window %s (reused)\n", id.c_str());
+      return id;
+    }
+  }
   const char* id = api().create(0 /* video */);
   std::printf("[video] window %s\n", id ? id : "(null)");
   std::string s = id ? std::string(id) : std::string(); // copy: SDL owns the returned string
@@ -103,12 +114,13 @@ void VideoPlane::setWindow(const std::string& id, int srcW, int srcH, int x, int
               srcW, srcH, dst.x, dst.y, dst.w, dst.h);
 }
 
-void VideoPlane::destroyWindow(const std::string& id) {
-  {
-    std::lock_guard lock(g_mutex);
-    g_ours.erase(id);
-  }
-  if (!id.empty() && available()) api().destroy(id.c_str());
+void VideoPlane::releaseWindow(const std::string& id) {
+  if (id.empty()) return;
+  std::lock_guard lock(g_mutex);
+  auto at = std::lower_bound(g_pool.begin(), g_pool.end(), id, [](const std::string& a, const std::string& b) {
+    return a.size() != b.size() ? a.size() < b.size() : a < b; // _Window_Id_2 before _Window_Id_10
+  });
+  g_pool.insert(at, id);
 }
 
 } // namespace rnwebos

@@ -680,7 +680,7 @@ void GLMountingManager::syncVideos() {
     if (const HostView* root = tree->find(tree->rootTag())) walk(*tree, *root);
   for (auto it = videos_.begin(); it != videos_.end();) {
     if (seen.count(it->first)) { ++it; continue; }
-    VideoPlane::destroyWindow(it->second.windowId);
+    VideoPlane::releaseWindow(it->second.windowId);
     it = videos_.erase(it);
   }
   for (auto& [tag, view] : seen) {

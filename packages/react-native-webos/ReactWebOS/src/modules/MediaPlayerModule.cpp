@@ -80,6 +80,7 @@ constexpr int kSlots = 5;
 std::recursive_mutex g_mutex;           // NDL selects the player globally: SetPlayer + call together
 bool g_inUse[kSlots] = {};
 bool g_initialized[kSlots] = {};        // NDL init is per slot and kept for the process lifetime
+std::string g_initWindow[kSlots];       // the window each slot was initialised with
 MediaPlayerModule::EmitEvent g_emit;
 
 // Media events in the runtime log: every state change, and the position every ~5 s
@@ -104,6 +105,12 @@ int createSlot(const std::string& windowId) {
   std::lock_guard lock(g_mutex);
   int slot = -1;
   const int slots = n.setPlayer ? kSlots : 1;
+  // a slot NDL already knows with this window, else a fresh one, else any free one (NDL keeps the
+  // window of its first init: a slot with another window fails to play, error 104)
+  for (int i = 0; i < slots && slot < 0; ++i)
+    if (!g_inUse[i] && g_initialized[i] && g_initWindow[i] == windowId) slot = i;
+  for (int i = 0; i < slots && slot < 0; ++i)
+    if (!g_inUse[i] && !g_initialized[i]) slot = i;
   for (int i = 0; i < slots && slot < 0; ++i)
     if (!g_inUse[i]) slot = i;
   if (slot < 0) {
@@ -121,6 +128,7 @@ int createSlot(const std::string& windowId) {
       return -1;
     }
     g_initialized[slot] = true;
+    g_initWindow[slot] = windowId;
   }
   n.subscribeEvents(kTrampolines[slot]);
   g_inUse[slot] = true;
