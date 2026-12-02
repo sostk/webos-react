@@ -1,6 +1,7 @@
 // Mounting manager that renders with GLES2. Fabric calls executeMount() on the JS thread; we queue
 // the transaction and apply it on the UI (main/GL) thread in drainAndRender(), like Android/iOS do.
 #pragma once
+#include "../platform/VideoPlane.h"
 #include "DialogOverlay.h"
 #include "FocusEngine.h"
 #include "GLPainter.h"
@@ -108,10 +109,13 @@ class GLMountingManager : public facebook::react::IMountingManager {
     bool initialized = false;
   };
   std::unordered_map<facebook::react::Tag, Editor> editors_;
+  struct VideoSurface;
+  void placeVideo(const VideoSurface& v);
   struct VideoSurface {
     std::string windowId;
     int srcW = 0, srcH = 0;              // video size (0 = unknown: not placed yet)
     int mediaSlot = -1;                  // NDL player shown here
+    VideoPlane::Fit fit = VideoPlane::Fit::Contain; // resizeMode
     int x = -1, y = -1, w = -1, h = -1;  // last rect given to the video plane
     std::vector<double> replaceAt;       // re-place times (see GLMountingManager::tick)
   };

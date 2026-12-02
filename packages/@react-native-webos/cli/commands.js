@@ -32,7 +32,7 @@ module.exports = [
     [...deviceOptions, releaseOption, {name: '--entry <file>', description: 'JS entry file (default index.js)'}]),
   command('bundle-webos', 'Bundle the JS for webOS (Hermes bytecode + assets) into build/webos', p => p.bundle(),
     [releaseOption, {name: '--entry <file>', description: 'JS entry file (default index.js)'}]),
-  command('package-webos', 'Write build/webos/<id>_<version>_arm.ipk', p => p.packageApp(), [releaseOption]),
+  command('package-webos', 'Bundle the JS, then write build/webos/<id>_<version>_arm.ipk', p => { p.bundle(); return p.packageApp(); }, [releaseOption]),
   command('install-webos', 'Install the packaged app on the TV', p => p.install(), deviceOptions),
   command('dev-webos', 'Launch the app with its JS served by Metro on this PC (Fast Refresh)', p => p.dev(),
     [...deviceOptions, {name: '--port <port>', description: 'Metro port (default 8081)'},

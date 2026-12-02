@@ -206,12 +206,13 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
         const auto& vp = static_cast<const WebOSVideoSurfaceProps&>(*sv.props);
         int x = int(std::lround(model[12] / scale)), y = int(std::lround(model[13] / scale));
         int w = int(std::lround(frame.size.width)), h = int(std::lround(frame.size.height));
+        VideoPlane::Fit fit = VideoPlane::fitFromString(vp.resizeMode);
         bool changed = x != v.x || y != v.y || w != v.w || h != v.h || vp.sourceWidth != v.srcW ||
-                       vp.sourceHeight != v.srcH || vp.mediaSlot != v.mediaSlot;
+                       vp.sourceHeight != v.srcH || vp.mediaSlot != v.mediaSlot || fit != v.fit;
         if (changed && vp.sourceWidth > 0 && vp.sourceHeight > 0) {
           v.x = x; v.y = y; v.w = w; v.h = h; v.srcW = vp.sourceWidth; v.srcH = vp.sourceHeight; v.mediaSlot = vp.mediaSlot;
-          VideoPlane::setWindow(v.windowId, v.srcW, v.srcH, x, y, w, h);
-          if (v.mediaSlot >= 0) ndlPlaceVideo(v.mediaSlot, x, y, w, h);
+          v.fit = fit;
+          placeVideo(v);
           // This placement reaches the compositor before the frame that clears the hole is
           // presented; webOS 6 then keeps the video hidden until it is placed again (found by
           // flutter-webos legacy). Place it again once the hole is on screen.
@@ -339,6 +340,16 @@ void GLMountingManager::emitScroll(const Scroller& sc) {
   std::static_pointer_cast<const ScrollViewEventEmitter>(sc.view.eventEmitter)->onScroll(ev);
 }
 
+void GLMountingManager::placeVideo(const VideoSurface& v) {
+  VideoPlane::setWindow(v.windowId, v.srcW, v.srcH, v.x, v.y, v.w, v.h, v.fit);
+  if (v.mediaSlot >= 0) {
+    // NDL before webOS 5 takes a rectangle only (no source crop): cover shows the whole picture
+    auto fit = v.fit == VideoPlane::Fit::Cover ? VideoPlane::Fit::Contain : v.fit;
+    auto p = VideoPlane::fit(fit, v.srcW, v.srcH, v.x, v.y, v.w, v.h);
+    ndlPlaceVideo(v.mediaSlot, p.x, p.y, p.w, p.h);
+  }
+}
+
 bool GLMountingManager::tick(double now) {
   double dt = lastTick_ > 0 ? std::min(0.1, now - lastTick_) : 1.0 / 60;
   lastTick_ = now;
@@ -347,8 +358,7 @@ bool GLMountingManager::tick(double now) {
   for (auto& [tag, v] : videos_) { // delayed re-placements of video windows (no repaint needed)
     for (auto it = v.replaceAt.begin(); it != v.replaceAt.end();) {
       if (now < *it) { ++it; continue; }
-      VideoPlane::setWindow(v.windowId, v.srcW, v.srcH, v.x, v.y, v.w, v.h);
-      if (v.mediaSlot >= 0) ndlPlaceVideo(v.mediaSlot, v.x, v.y, v.w, v.h);
+      placeVideo(v);
       it = v.replaceAt.erase(it);
     }
   }

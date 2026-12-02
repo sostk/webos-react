@@ -60,18 +60,47 @@ std::string VideoPlane::createWindow() {
   return s;
 }
 
-void VideoPlane::setWindow(const std::string& id, int srcW, int srcH, int x, int y, int w, int h) {
+VideoPlane::Fit VideoPlane::fitFromString(const std::string& mode) {
+  return mode == "cover" ? Fit::Cover : mode == "stretch" ? Fit::Stretch : Fit::Contain;
+}
+
+VideoPlane::Placement VideoPlane::fit(Fit mode, int srcW, int srcH, int x, int y, int w, int h) {
+  Placement p{0, 0, double(srcW), double(srcH), x, y, w, h};
+  if (srcW <= 0 || srcH <= 0 || w <= 0 || h <= 0 || mode == Fit::Stretch) return p;
+  double s = mode == Fit::Cover ? std::max(double(w) / srcW, double(h) / srcH) : std::min(double(w) / srcW, double(h) / srcH);
+  if (mode == Fit::Cover) { // the view filled: show the middle of the source
+    p.sw = w / s;
+    p.sh = h / s;
+    p.sx = (srcW - p.sw) / 2;
+    p.sy = (srcH - p.sh) / 2;
+  } else {                  // the whole picture, centred in the view
+    int dw = int(srcW * s + 0.5), dh = int(srcH * s + 0.5);
+    p.x = x + (w - dw) / 2;
+    p.y = y + (h - dh) / 2;
+    p.w = dw;
+    p.h = dh;
+  }
+  return p;
+}
+
+void VideoPlane::setWindow(const std::string& id, int srcW, int srcH, int x, int y, int w, int h, Fit mode) {
   if (id.empty() || !available() || srcW <= 0 || srcH <= 0 || w <= 0 || h <= 0) return;
+  Placement p = fit(mode, srcW, srcH, x, y, w, h);
   // A view partly off screen (scrolled): clip the destination to the screen and show the matching
   // part of the picture (as webos-native-app-kit does). Fully off screen: leave it where it was.
-  int cx0 = std::max(x, 0), cy0 = std::max(y, 0), cx1 = std::min(x + w, 1920), cy1 = std::min(y + h, 1080);
+  int cx0 = std::max(p.x, 0), cy0 = std::max(p.y, 0), cx1 = std::min(p.x + p.w, 1920), cy1 = std::min(p.y + p.h, 1080);
   if (cx1 <= cx0 || cy1 <= cy0) return;
-  double kx = double(srcW) / w, ky = double(srcH) / h;
-  SDL_Rect src{int((cx0 - x) * kx + 0.5), int((cy0 - y) * ky + 0.5), int((cx1 - cx0) * kx + 0.5), int((cy1 - cy0) * ky + 0.5)};
+  double kx = p.sw / p.w, ky = p.sh / p.h;
+  SDL_Rect src{int(p.sx + (cx0 - p.x) * kx + 0.5), int(p.sy + (cy0 - p.y) * ky + 0.5),
+               int((cx1 - cx0) * kx + 0.5), int((cy1 - cy0) * ky + 0.5)};
+  src.x = std::clamp(src.x, 0, srcW - 1);
+  src.y = std::clamp(src.y, 0, srcH - 1);
   src.w = std::clamp(src.w, 1, srcW - src.x);
   src.h = std::clamp(src.h, 1, srcH - src.y);
   SDL_Rect dst{cx0, cy0, cx1 - cx0, cy1 - cy0};
   api().set(id.c_str(), &src, &dst);
+  std::printf("[video] window %s: source %d,%d %dx%d of %dx%d -> %d,%d %dx%d\n", id.c_str(), src.x, src.y, src.w, src.h,
+              srcW, srcH, dst.x, dst.y, dst.w, dst.h);
 }
 
 void VideoPlane::destroyWindow(const std::string& id) {

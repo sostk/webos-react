@@ -10,7 +10,14 @@ class VideoPlane {
   // Creates an exported video window; returns its id ("" if unavailable).
   static std::string createWindow();
   // Shows the video's src rect (its own pixels: 0,0,width,height) at dst (UI pixels, 1920x1080).
-  static void setWindow(const std::string& id, int srcW, int srcH, int x, int y, int w, int h);
+  // resizeMode: where the picture goes in the view x, y, w, h (app space, 1920x1080) and which part
+  // of the source (srcW x srcH) it shows. contain: whole picture, letterboxed; cover: fills the view,
+  // source cropped; stretch: fills the view.
+  enum class Fit { Contain, Cover, Stretch };
+  static Fit fitFromString(const std::string& mode);
+  struct Placement { double sx, sy, sw, sh; int x, y, w, h; };
+  static Placement fit(Fit mode, int srcW, int srcH, int x, int y, int w, int h);
+  static void setWindow(const std::string& id, int srcW, int srcH, int x, int y, int w, int h, Fit mode = Fit::Contain);
   static void destroyWindow(const std::string& id);
   // The window LG's NDL media library is to use for the player being set up. Before webOS 26,
   // NDL takes its window from SDL (SDL_webOSCreateExportedWindow): the interposers in

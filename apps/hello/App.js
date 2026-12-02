@@ -73,6 +73,32 @@ function BidiScreen() {
   );
 }
 
+// launch with {"cycle":true}: the player steps through resizeMode / volume / mute / rate, 8 s each
+const VIDEO_STEPS = [
+  {name: 'contain', resizeMode: 'contain'},
+  {name: 'cover', resizeMode: 'cover'},
+  {name: 'stretch', resizeMode: 'stretch'},
+  {name: 'volume 0.3', volume: 0.3},
+  {name: 'muted', muted: true},
+  {name: 'rate 2', rate: 2},
+  {name: 'rate 1', rate: 1},
+];
+
+function useVideoSteps(enabled) {
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    if (!enabled) return undefined;
+    console.log('video step', VIDEO_STEPS[0].name);
+    const id = setInterval(() => setStep(s => {
+      const next = Math.min(s + 1, VIDEO_STEPS.length - 1);
+      if (next !== s) console.log('video step', VIDEO_STEPS[next].name);
+      return next;
+    }), 8000);
+    return () => clearInterval(id);
+  }, [enabled]);
+  return enabled ? VIDEO_STEPS[step] : {};
+}
+
 export default function App({launchParams = {}}) {
   if (launchParams.screen === 'bidi') return <BidiScreen />;
   const videoUri = launchParams.video || DEFAULT_VIDEO; // launch with {"video": URL} to try another file
@@ -91,6 +117,7 @@ export default function App({launchParams = {}}) {
       .catch(e => { console.log('luna error', e.message); setModel('luna: ' + e.message.slice(0, 60)); });
   }, []);
   const [playing, setPlaying] = useState(null);
+  const videoStep = useVideoSteps(!!launchParams.cycle && !!playing);
   const [videoStatus, setVideoStatus] = useState('');
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -131,14 +158,18 @@ export default function App({launchParams = {}}) {
       {playing && (
         <View style={styles.player}>
           <Video
-            style={styles.video}
+            style={[styles.video, launchParams.videoBox]}
             repeat
+            resizeMode={videoStep.resizeMode ?? launchParams.resizeMode}
+            volume={videoStep.volume ?? launchParams.volume}
+            muted={videoStep.muted ?? launchParams.muted}
+            rate={videoStep.rate ?? launchParams.rate}
             source={{uri: videoUri}}
             onLoad={e => { console.log('video load', JSON.stringify(e)); setVideoStatus(`loaded ${e.duration.toFixed(1)}s`); }}
             onProgress={e => setVideoStatus(`${e.currentTime.toFixed(1)} / ${e.duration.toFixed(1)} s`)}
             onEnd={() => { console.log('video end'); setVideoStatus('ended'); }}
             onError={e => { console.log('video error', JSON.stringify(e)); setVideoStatus('error'); }}
-            onMediaEvent={e => { const k = Object.keys(e)[0]; if (k !== 'currentTime' && k !== 'bufferRange') console.log('media event', k); }}
+            onMediaEvent={e => { const k = Object.keys(e)[0]; if (k === 'warning') console.log('media warning', e.warning.errorText); else if (k !== 'currentTime' && k !== 'bufferRange') console.log('media event', k); }}
           />
           <Text style={styles.playerTitle}>{playing} · {videoStatus || 'loading…'} · BACK to close</Text>
         </View>

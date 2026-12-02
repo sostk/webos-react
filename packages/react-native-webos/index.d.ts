@@ -14,6 +14,13 @@ export interface VideoRef { seek(seconds: number): Promise<unknown>; play(): Pro
 export interface VideoProps extends ViewProps {
   source: {uri: string};
   paused?: boolean;
+  /** contain (default): whole picture, letterboxed; cover: fills the view, cropped (contain before webOS 5); stretch */
+  resizeMode?: 'contain' | 'cover' | 'stretch';
+  /** 0..1 (default 1) */
+  volume?: number;
+  muted?: boolean;
+  /** playback rate (default 1) */
+  rate?: number;
   repeat?: boolean;
   onLoad?: (e: {duration: number; naturalSize: {width: number; height: number}}) => void;
   onProgress?: (e: {currentTime: number; duration: number}) => void;

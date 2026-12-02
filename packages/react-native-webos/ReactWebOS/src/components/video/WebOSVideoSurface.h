@@ -3,6 +3,7 @@
 // webOS 5+), keeps it positioned over the view and clears the UI to transparent there; JS
 // (react-native-webos Video) plays media into that window through com.webos.media.
 #pragma once
+#include <string>
 #include <react/renderer/components/view/ConcreteViewShadowNode.h>
 #include <react/renderer/components/view/ViewEventEmitter.h>
 #include <react/renderer/components/view/ViewProps.h>
@@ -23,6 +24,7 @@ class WebOSVideoSurfaceProps final : public ViewProps {
   int sourceHeight{0};
   // the NDL player slot showing in this surface (-1: none yet)
   int mediaSlot{-1};
+  std::string resizeMode{"contain"}; // contain | cover | stretch
 };
 
 class WebOSVideoSurfaceEventEmitter : public ViewEventEmitter {

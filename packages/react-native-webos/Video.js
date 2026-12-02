@@ -4,12 +4,18 @@
 //
 //   <Video source={{uri}} style={{width: 960, height: 540}} paused={false} repeat
 //          onLoad={({duration, naturalSize}) => ...} onProgress={({currentTime}) => ...}
-//          onEnd={...} onError={e => ...} onBuffer={({isBuffering}) => ...} ref={ref} />
+//          onEnd={...} onError={e => ...} onBuffer={({isBuffering}) => ...} ref={ref}
+//          resizeMode="contain" | "cover" | "stretch" volume={0..1} muted rate={1} />
 //   ref.current.seek(seconds)
+//
+// Volume, mute and rate go to LG's media server (com.webos.media setVolume / setPlayRate) by the
+// player's mediaId. Before webOS 5 NDL has one global player (one <Video> at a time) and cannot
+// crop, so cover shows the whole picture there.
 //
 // The app's appinfo.json needs "transparent": true (the video plane is under the UI surface).
 import React, {forwardRef, useEffect, useImperativeHandle, useRef, useState} from 'react';
 import {DeviceEventEmitter, Platform, TurboModuleRegistry} from 'react-native';
+import {Luna} from './luna';
 import VideoSurface from './Libraries/Components/Video/WebOSVideoSurfaceNativeComponent.webos.js';
 
 const Media = TurboModuleRegistry.get('WebOSMediaPlayer');
@@ -25,7 +31,9 @@ function transportType(uri) {
 }
 
 const Video = forwardRef(function Video(props, ref) {
-  const {source, paused = false, repeat = false, onLoad, onProgress, onEnd, onError, onBuffer, onMediaEvent, ...rest} = props;
+  const {source, paused = false, repeat = false, resizeMode = 'contain', volume = 1, muted = false, rate = 1,
+    onLoad, onProgress, onEnd, onError, onBuffer, onMediaEvent, ...rest} = props;
+  const [mediaId, setMediaId] = useState(null); // the media server's id, once the player has loaded
   const uri = source?.uri;
   const [windowId, setWindowId] = useState(null);
   const [sourceSize, setSourceSize] = useState({width: 0, height: 0}); // the window is placed once known
@@ -57,7 +65,9 @@ const Video = forwardRef(function Video(props, ref) {
       if (s !== slot || typeof event !== 'object' || event == null) return;
       const p = latest.current;
       p.onMediaEvent?.(event);
+      const id = Object.values(event)[0]?.mediaId ?? event.mediaId;
       if (event.loadCompleted) {
+        if (id) setMediaId(id);
         player.current.loaded = true;
         if (!p.paused) Media.play(slot);
       } else if (event.sourceInfo) {
@@ -97,6 +107,7 @@ const Video = forwardRef(function Video(props, ref) {
       Media.release(slot);
       player.current = {slot: -1, loaded: false, duration: 0};
       setMediaSlot(-1);
+      setMediaId(null);
     };
   }, [windowId, uri]);
 
@@ -104,8 +115,24 @@ const Video = forwardRef(function Video(props, ref) {
     if (player.current.loaded) (paused ? Media.pause : Media.play)(player.current.slot);
   }, [paused]);
 
+  // audio level: on load and on every change (the media server's 0..100)
+  useEffect(() => {
+    if (!mediaId) return;
+    const level = muted ? 0 : Math.round(Math.max(0, Math.min(1, volume)) * 100);
+    Luna.call('luna://com.webos.media/setVolume', {mediaId, volume: level})
+      .catch(e => latest.current.onMediaEvent?.({warning: {errorText: `setVolume: ${e.message}`}}));
+  }, [mediaId, volume, muted]);
+
+  useEffect(() => {
+    if (!mediaId || (rate === 1 && !player.current.rateSet)) return;
+    player.current.rateSet = true;
+    Luna.call('luna://com.webos.media/setPlayRate', {mediaId, playRate: rate, audioOutput: rate === 1})
+      .catch(e => latest.current.onMediaEvent?.({warning: {errorText: `setPlayRate: ${e.message}`}}));
+  }, [mediaId, rate]);
+
   return (
     <VideoSurface {...rest} sourceWidth={sourceSize.width} sourceHeight={sourceSize.height} mediaSlot={mediaSlot}
+      resizeMode={resizeMode}
       onVideoWindow={e => setWindowId(e.nativeEvent.windowId ?? '')} />
   );
 });
