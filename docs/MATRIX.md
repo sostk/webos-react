@@ -10,8 +10,10 @@ the example catalogue app (focus, scrolling, HTTPS images, Luna, native-driver a
 | 2 | 04.06.75 (W15M) | 2.0.3 | ✅ |
 | 3 | 05.70.50 (W16R) | 2.0.3 | ✅ |
 | 3.5 | 06.10.65 (W17H) | 2.0.4 | ✅ |
-| 4 | 05.50.70 (W18H) | 2.0.5 | ✅ |
-| 4.5 | 05.50.00 (W19O) | 2.0.5 | ✅ |
+| 4 | 05.50.70 (W18R, LK / `m3`, tested by Beanjar) | 2.0.5 | ✅ (3/3 cold boots) |
+| 4 (W18H, SK8000 / `m16pp`) | 05.50.70 | 2.0.5 | ⚠️ 1 in 3 cold boots: the window never comes to the front (splash stays, surface-manager "client doesn't have enough permission") |
+| 4.5 | 05.40.97 (W19P, UM7500 / `k5lp`, tested by Beanjar) | 2.0.5 | ✅ |
+| 4.5 (W19O, OLED C9 / `o18`) | 05.50.00 | 2.0.5 | ✅ |
 | 5 | 04.64.00 (W20H) | 2.0.10 | ✅ |
 | 6 | 03.53.45 (W21O) | 2.0.10 | ✅ |
 | 6 (K7LP board) | 03.53.46 (W21P) | 2.0.10 | ✅ |
@@ -39,8 +41,9 @@ Found and fixed by the matrix:
 | 1 | ✅ plays, placed in the view (NDL → `com.webos.service.tv.display/setDisplayWindow`). Its NDL fetches `file://`, `file:` and `http:` only: HTTPS goes through the runtime's loopback bridge (`platform/HttpsBridge`, the TV's libcurl, Range passed through; the loop's seek back works). |
 | 2 | ✅ plays, placed in the view (NDL binds through ACB itself: `tv.display` gets 320,150 1280x720) |
 | 3, 3.5 | ✅ plays, placed in the view |
-| 4 | not run: the app did not get its window (the splash stayed; surface-manager "client doesn't have enough permission"), before any media code. Intermittent on this image, also seen before the video work. |
-| 4.5 | emulator limit: the image's hardware decoder (`omx_lxvideodec`, LG LX) fails to open the VM's `/dev/vdec` (`lxvdec_open() Failed!!` in a bare `gst-launch`), so qtdemux has nowhere to send the streams. `onError` reaches JS. Same symptom on the webOS 6 W21O image. |
+| 4 (W18R, LK) | ✅ plays, placed in the view (3/3 runs) |
+| 4.5 (W19P, UM7500) | ✅ plays, placed in the view |
+| 4.5 (W19O, OLED C9) | emulator limit: the image's hardware decoder (`omx_lxvideodec`, LG LX) fails to open the VM's `/dev/vdec` (`lxvdec_open() Failed!!` in a bare `gst-launch`), so qtdemux has nowhere to send the streams. `onError` reaches JS. Same symptom on the webOS 6 W21O image. |
 | 5 | ✅ plays: videoInfo, sourceInfo, loadCompleted, playing, position |
 | 6 (W21O image) | the load reaches starfish-media-pipeline, which reads the tracks, then fails in `qtdemux` (also from a local file): an emulator limit. `onError` reaches JS (NDL 100 "Playing error"). |
 | 6 (K7LP board) | ✅ plays |
@@ -54,8 +57,10 @@ plays at a time, and `NDL_MediaSetDisplayWindow(x, y, w, h, mode)` takes mode 1 
 (webOS 1). webOS 1-2 have `NDL_MediaLoad(uri)` instead of `NDL_MediaLoadWithOption`, webOS 1
 `NDL_MediaStop` instead of `NDL_MediaUnload`.
 
-On the VMs the screenshot shows the UI only (the video plane is not in it); playback is read
-from the events and the advancing position. On the TV a missing file gives NDL 202 "Media Not
+On the VMs the box stays black in `beanjar screenshot` (a host-side capture that should include
+video windows): Beanjar's media helper opens the video stream and gets its caps but creates no
+decoder and receives no packets for a URL played this way, while it decodes the audio. Playback
+is therefore read from the events and the advancing position; on the real TV the picture shows. On the TV a missing file gives NDL 202 "Media Not
 Found" through `onError`.
 
 Beanjar emulates the GPU through virgl and has no real TV keyboard, so the TV keyboard is
