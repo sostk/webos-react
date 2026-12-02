@@ -165,10 +165,16 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 2. **`<Video>` gaps:**
    - Subtitles. NDL has `NDL_MediaSetSubtitleEnable/Source/...` (not wired), but an HLS stream's
      WebVTT renditions are not reported by NDL on webOS 6.5 (`numSubtitleTracks: 0`, no subtitle
-     event; tried Shaka's angel-one HLS). Likely needs our own WebVTT fetch + render as Text.
-   - Audio track switching for HLS/DASH (see §8). Maybe a reload with a language preference in
-     the load payload, if the media server has one. Progressive media switches; listen on the TV
-     to confirm the switched track is heard (`{"video": <two-track mp4>, "audioLanguage": "de"}`).
+     event; tried Shaka's angel-one HLS). Plan: fetch the WebVTT segment playlists ourselves and
+     draw the cues as <Text> over the video (`webos_native_player` also draws text cues in the app).
+   - Audio track switching for HLS/DASH (see §8). LG's Flutter `video_player_drm` (NDL URL player,
+     `~/Desktop/flutter-webos/repos/plugins/packages`) makes the same bare `NDL_MediaSelectTrack`
+     call and was only tested on MKV, so it doesn't solve this. `webos_native_player` demuxes with
+     FFmpeg and, when it can't switch with an internal seek, reloads the pipeline at the same
+     position. Plan for us: unload, then load a master playlist rewritten to offer only the chosen
+     audio rendition (served by the loopback `HttpsBridge`), and seek back to the position.
+     Progressive media switches; listen on the TV to confirm the switched track is heard
+     (`{"video": <two-track mp4>, "audioLanguage": "de"}`).
    - `NDL_MediaSelectTrack` on webOS < 5 and on the VMs: looked up optionally, only tried on the TV.
    - DRM is out of scope for now.
    - Multiple simultaneous `<Video>` on webOS 5+ (slots exist; untested).
