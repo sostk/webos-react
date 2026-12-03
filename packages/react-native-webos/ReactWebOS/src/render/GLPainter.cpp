@@ -4,8 +4,26 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 namespace rnwebos {
+
+// Rounded clip (overflow: hidden with border radii): every fragment shader multiplies its colour
+// by the coverage of the innermost rounded clip at the pixel (anti-aliased, like a box's edge).
+static const char* kClipGLSL = R"(
+precision mediump float;
+uniform vec4 uClip;      // x, y, w, h: framebuffer pixels, top-left origin; w < 0: no rounded clip
+uniform vec4 uClipRadii; // tl, tr, br, bl
+uniform float uFbH;
+float clipMask() {
+  if (uClip.z < 0.0) return 1.0;
+  vec2 hs = uClip.zw * 0.5;
+  vec2 q = vec2(gl_FragCoord.x, uFbH - gl_FragCoord.y) - uClip.xy - hs;
+  float rad = q.x < 0.0 ? (q.y < 0.0 ? uClipRadii.x : uClipRadii.w) : (q.y < 0.0 ? uClipRadii.y : uClipRadii.z);
+  vec2 d = abs(q) - hs + vec2(rad);
+  return clamp(0.5 - (min(max(d.x, d.y), 0.0) + length(max(d, 0.0)) - rad), 0.0, 1.0);
+}
+)";
 
 static const char* kVS = R"(
 attribute vec2 aPos;          // unit quad 0..1
@@ -46,7 +64,7 @@ void main() {
   float aIn = clamp(0.5 - dIn, 0.0, 1.0);
   bool hasBorder = (uWidths.x + uWidths.y + uWidths.z + uWidths.w) > 0.0;
   vec4 c = hasBorder ? mix(uBorder, uFill, aIn) : uFill;
-  gl_FragColor = c * aOut;
+  gl_FragColor = c * (aOut * clipMask());
 })";
 
 static const char* kTextVS = R"(
@@ -67,7 +85,7 @@ precision mediump float;
 varying mediump vec2 vUV;
 varying lowp vec4 vColor;
 uniform sampler2D uAtlas;
-void main() { gl_FragColor = vColor * texture2D(uAtlas, vUV).a; }
+void main() { gl_FragColor = vColor * (texture2D(uAtlas, vUV).a * clipMask()); }
 )";
 
 static const char* kImageFS = R"(
@@ -88,7 +106,7 @@ void main() {
   float mask = clamp(0.5 - sdRound(vLocal - hs, hs, uRadii), 0.0, 1.0);
   vec2 t = (vLocal - uDest.xy) / uDest.zw;
   float inside = step(0.0, t.x) * step(0.0, t.y) * step(t.x, 1.0) * step(t.y, 1.0);
-  gl_FragColor = texture2D(uTex, t) * (mask * inside * uOpacity);
+  gl_FragColor = texture2D(uTex, t) * (mask * inside * uOpacity * clipMask());
 })";
 
 // Shadow: the shape's signed distance d, covered by a Gaussian's CDF (the logistic approximation
@@ -116,7 +134,7 @@ void main() {
   float a = cover(uRect, uRadii, uSigma);
   if (uMode > 1.5) a = (1.0 - a) * cover(uBox, uBoxRadii, 0.0);
   else if (uMode > 0.5) a *= 1.0 - cover(uBox, uBoxRadii, 0.0);
-  gl_FragColor = uColor * a;
+  gl_FragColor = uColor * (a * clipMask());
 })";
 
 // Gradient: t along the line (linear) or the ray (radial), the colour between the stops around it,
@@ -145,7 +163,7 @@ void main() {
     float p0 = uStops[i - 1], p1 = uStops[i];
     if (t >= p0) c = p1 > p0 ? mix(uColors[i - 1], uColors[i], clamp((t - p0) / (p1 - p0), 0.0, 1.0)) : uColors[i];
   }
-  gl_FragColor = c * (mask * uOpacity);
+  gl_FragColor = c * (mask * uOpacity * clipMask());
 })";
 
 static const char* kBlitVS = R"(
@@ -162,7 +180,10 @@ void main() { gl_FragColor = texture2D(uTex, vUV); }
 
 static GLuint compile(GLenum type, const char* src) {
   GLuint s = glCreateShader(type);
-  glShaderSource(s, 1, &src, nullptr);
+  // fragment shaders that use clipMask() get its definition first
+  std::string full = type == GL_FRAGMENT_SHADER && std::strstr(src, "clipMask()") ? std::string(kClipGLSL) + src : src;
+  const char* text = full.c_str();
+  glShaderSource(s, 1, &text, nullptr);
   glCompileShader(s);
   GLint ok = 0;
   glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
@@ -196,6 +217,7 @@ bool GLPainter::init() {
   uBorder_ = glGetUniformLocation(program_, "uBorder");
   uRadii_ = glGetUniformLocation(program_, "uRadii");
   uWidths_ = glGetUniformLocation(program_, "uWidths");
+  boxClip_ = clipLocations(program_);
   const float quad[] = {0, 0, 1, 0, 0, 1, 1, 1};
   glGenBuffers(1, &vbo_);
   glBindBuffer(GL_ARRAY_BUFFER, vbo_);
@@ -213,6 +235,7 @@ bool GLPainter::init() {
   tProj_ = glGetUniformLocation(textProgram_, "uProj");
   tModel_ = glGetUniformLocation(textProgram_, "uModel");
   tAtlas_ = glGetUniformLocation(textProgram_, "uAtlas");
+  textClip_ = clipLocations(textProgram_);
 
   imageProgram_ = glCreateProgram();
   glAttachShader(imageProgram_, compile(GL_VERTEX_SHADER, kVS));
@@ -228,6 +251,7 @@ bool GLPainter::init() {
   iDest_ = glGetUniformLocation(imageProgram_, "uDest");
   iOpacity_ = glGetUniformLocation(imageProgram_, "uOpacity");
   iTex_ = glGetUniformLocation(imageProgram_, "uTex");
+  imageClip_ = clipLocations(imageProgram_);
 
   auto link = [](const char* fs, const char* name) -> GLuint {
     GLuint p = glCreateProgram();
@@ -251,6 +275,7 @@ bool GLPainter::init() {
     sColor_ = glGetUniformLocation(shadowProgram_, "uColor");
     sSigma_ = glGetUniformLocation(shadowProgram_, "uSigma");
     sMode_ = glGetUniformLocation(shadowProgram_, "uMode");
+    shadowClip_ = clipLocations(shadowProgram_);
   }
   if ((gradientProgram_ = link(kGradientFS, "gradient"))) {
     gProj_ = glGetUniformLocation(gradientProgram_, "uProj");
@@ -263,6 +288,7 @@ bool GLPainter::init() {
     gColors_ = glGetUniformLocation(gradientProgram_, "uColors");
     gStops_ = glGetUniformLocation(gradientProgram_, "uStops");
     gOpacity_ = glGetUniformLocation(gradientProgram_, "uOpacity");
+    gradientClip_ = clipLocations(gradientProgram_);
   }
 
   blitProgram_ = glCreateProgram();
@@ -283,6 +309,24 @@ bool GLPainter::init() {
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
   return true;
+}
+
+GLPainter::ClipLocations GLPainter::clipLocations(GLuint program) {
+  return {glGetUniformLocation(program, "uClip"), glGetUniformLocation(program, "uClipRadii"),
+          glGetUniformLocation(program, "uFbH")};
+}
+
+void GLPainter::applyClip(const ClipLocations& l) {
+  if (l.clip < 0) return;
+  glUniform4fv(l.clip, 1, curClip_);
+  glUniform4fv(l.radii, 1, curClip_ + 4);
+  glUniform1f(l.fbH, float(fbHeight_));
+}
+
+void GLPainter::setRoundClip(const float rect[4], const float radii[4]) {
+  if (!rect || rect[2] < 0) { roundClip_[2] = -1; return; }
+  std::copy(rect, rect + 4, roundClip_);
+  std::copy(radii, radii + 4, roundClip_ + 4);
 }
 
 void GLPainter::useBoxProgram() {
@@ -345,6 +389,7 @@ void GLPainter::execGlyphs(const Mat4& model, const std::vector<GlyphQuad>& glyp
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, atlas_);
   glUniform1i(tAtlas_, 0);
+  applyClip(textClip_);
   glBindBuffer(GL_ARRAY_BUFFER, 0); // client-side arrays
   const GLsizei stride = 8 * sizeof(float);
   glEnableVertexAttribArray(0);
@@ -372,6 +417,7 @@ void GLPainter::execBox(const Mat4& model, const BoxStyle& s) {
   glUniform4f(uBorder_, b.r, b.g, b.b, b.a);
   glUniform4f(uRadii_, s.radii[0], s.radii[1], s.radii[2], s.radii[3]);
   glUniform4f(uWidths_, s.borderWidths[0], s.borderWidths[1], s.borderWidths[2], s.borderWidths[3]);
+  applyClip(boxClip_);
   glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
@@ -389,6 +435,7 @@ void GLPainter::execImage(const Mat4& model, float w, float h, const float radii
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, texture);
   glUniform1i(iTex_, 0);
+  applyClip(imageClip_);
   glBindBuffer(GL_ARRAY_BUFFER, vbo_);
   glDisableVertexAttribArray(1);
   glDisableVertexAttribArray(2);
@@ -419,6 +466,7 @@ void GLPainter::execShadow(const Mat4& model, const BoxStyle& quad, const Shadow
   glUniform4f(sColor_, s.color.r * a, s.color.g * a, s.color.b * a, a);
   glUniform1f(sSigma_, s.sigma);
   glUniform1f(sMode_, float(s.mode));
+  applyClip(shadowClip_);
   bindQuad();
   glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
@@ -441,6 +489,7 @@ void GLPainter::execGradient(const Mat4& model, const BoxStyle& box, const Gradi
   glUniform4fv(gColors_, GradientStyle::kMaxStops, colors);
   glUniform1fv(gStops_, GradientStyle::kMaxStops, g.stops);
   glUniform1f(gOpacity_, opacity);
+  applyClip(gradientClip_);
   bindQuad();
   glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
@@ -454,6 +503,7 @@ void GLPainter::execHole(const Mat4& model, float w, float h, const float radii[
   glUniform4f(uBorder_, 0, 0, 0, 0);
   glUniform4f(uRadii_, radii[0], radii[1], radii[2], radii[3]);
   glUniform4f(uWidths_, 0, 0, 0, 0);
+  applyClip(boxClip_);
   glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
   glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 }
@@ -480,6 +530,7 @@ void GLPainter::beginFrame(int w, int h, RGBA clear) {
   gradients_.clear();
   clip_[0] = clip_[1] = 0;
   clip_[2] = clip_[3] = -1;
+  roundClip_[2] = -1;
 }
 
 void GLPainter::setScissor(int x, int y, int w, int h) {
@@ -501,6 +552,7 @@ bool GLPainter::record(Cmd& c, float x0, float y0, float x1, float y1) {
   int b[4] = {int(std::floor(bx0)) - 1, int(std::floor(by0)) - 1, int(std::ceil(bx1)) + 1, int(std::ceil(by1)) + 1};
   int cx0 = 0, cy0 = 0, cx1 = fbWidth_, cy1 = fbHeight_;
   std::copy(clip_, clip_ + 4, c.clip);
+  std::copy(roundClip_, roundClip_ + 8, c.roundClip);
   if (clip_[2] >= 0) {
     cx0 = std::max(cx0, clip_[0]); cy0 = std::max(cy0, clip_[1]);
     cx1 = std::min(cx1, clip_[0] + clip_[2]); cy1 = std::min(cy1, clip_[1] + clip_[3]);
@@ -516,6 +568,7 @@ bool GLPainter::record(Cmd& c, float x0, float y0, float x1, float y1) {
   h = mix(h, c.dest, sizeof c.dest);
   h = mixv(h, c.opacity);
   h = mix(h, c.bbox, sizeof c.bbox);
+  if (c.roundClip[2] >= 0) h = mix(h, c.roundClip, sizeof c.roundClip);
   c.hash = mixv(h, c.hash); // the caller's extra content hash (glyphs, image version)
   cmds_.push_back(c);
   return true;
@@ -713,6 +766,7 @@ bool GLPainter::endFrame() {
       int x1 = std::min(c.bbox[2], d[2]), y1 = std::min(c.bbox[3], d[3]);
       if (x0 >= x1 || y0 >= y1) continue;
       glScissorTopLeft(x0, y0, x1 - x0, y1 - y0); // = clip ∩ damage, as bbox is inside the clip
+      curClip_ = c.roundClip;
       switch (c.kind) {
         case Kind::Box: execBox(c.model, c.box); break;
         case Kind::Hole: execHole(c.model, c.box.width, c.box.height, c.box.radii); break;
@@ -740,6 +794,8 @@ bool GLPainter::endFrame() {
     glEnable(GL_BLEND);
     boxActive_ = false;
   }
+  static const float kNoClip[8] = {0, 0, -1, -1, 0, 0, 0, 0};
+  curClip_ = kNoClip;
   if (showDamage_ && !windowPreserved_) { // red outlines (on the window only, so they don't stay)
     proj_ = {2.0f / fbWidth_, 0, 0, 0, 0, -2.0f / fbHeight_, 0, 0, 0, 0, -1.0f / 4096.0f, 0, -1, 1, 0, 1};
     for (const Rect& d : damage) {

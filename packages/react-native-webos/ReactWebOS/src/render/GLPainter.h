@@ -71,6 +71,9 @@ class GLPainter {
   void punchHole(const Mat4& model, float width, float height, const float radii[4]);
   // Axis-aligned clip in framebuffer pixels (top-left origin); pass w<0 to disable.
   void setScissor(int x, int y, int w, int h);
+  // Rounded clip for what is drawn next (framebuffer pixels: x, y, w, h; radii tl, tr, br, bl),
+  // on top of the scissor; null or w < 0: none.
+  void setRoundClip(const float rect[4], const float radii[4]);
 
   // Text: glyphs are rasterised on demand into an alpha atlas; drawGlyphs batches one paragraph.
   struct GlyphQuad { int face; uint32_t glyph; float pixelSize; float x, y; RGBA color; }; // x = pen, y = baseline (px)
@@ -99,6 +102,7 @@ class GLPainter {
     float opacity = 1;     // Glyphs, Image
     uint32_t glyphs = 0;   // Glyphs: index into glyphPool_; Shadow, Gradient: into shadows_, gradients_
     int clip[4]{0, 0, -1, -1}; // scissor when drawn (x, y, w, h; top-left origin), w < 0: none
+    float roundClip[8]{0, 0, -1, -1, 0, 0, 0, 0}; // rounded clip: rect, radii (w < 0: none)
     int bbox[4]{};         // x0, y0, x1, y1: pixels it may touch (inside clip and framebuffer)
     uint64_t hash = 0;
   };
@@ -124,6 +128,12 @@ class GLPainter {
   std::vector<std::vector<GlyphQuad>> glyphPool_;
   size_t glyphsUsed_ = 0;
   int clip_[4]{0, 0, -1, -1};
+  float roundClip_[8]{0, 0, -1, -1, 0, 0, 0, 0};
+  const float* curClip_ = roundClip_; // the drawn command's, while endFrame draws
+  struct ClipLocations { GLint clip{-1}, radii{-1}, fbH{-1}; };
+  static ClipLocations clipLocations(GLuint program);
+  void applyClip(const ClipLocations& l);
+  ClipLocations boxClip_, textClip_, imageClip_, shadowClip_, gradientClip_;
   RGBA clear_{}, prevClear_{-1, -1, -1, -1};
   int fbWidth_{0};
   bool forceFull_{false}, showDamage_{false}, needFull_{true}, windowPreserved_{false};

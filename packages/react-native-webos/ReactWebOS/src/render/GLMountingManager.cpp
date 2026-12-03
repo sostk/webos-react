@@ -351,6 +351,7 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
   Mat4 model = mat4Mul(parent, mat4Translate(frame.origin.x * scale, frame.origin.y * scale));
 
   bool clips = false;
+  float clipRadii[4]{}, clipBorders[4]{}; // for a rounded clip of the children
   if (sv.props) {
     const auto& props = static_cast<const ViewProps&>(*sv.props);
     const DirectProps* dp = nullptr;
@@ -387,6 +388,8 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
     box.borderWidths[3] = w.bottom * scale;
     box.opacity = opacity;
     clips = props.getClipsContentToBounds();
+    std::copy(box.radii, box.radii + 4, clipRadii);
+    std::copy(box.borderWidths, box.borderWidths + 4, clipBorders);
     // Outside the current clip (off screen, scrolled out of a ScrollView): nothing of this view
     // shows; nor of its children when it clips them or has none (else they may overflow into view).
     // (a video surface is always placed: its window must follow it off screen too)
@@ -446,7 +449,21 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
       float x = model[0] * xs[i] + model[4] * ys[i] + model[12], y = model[1] * xs[i] + model[5] * ys[i] + model[13];
       x0 = std::min(x0, x); x1 = std::max(x1, x); y0 = std::min(y0, y); y1 = std::max(y1, y);
     }
-    pushClip(x0, y0, x1 - x0, y1 - y0);
+    // With corner radii (and not rotated): the children are cut to the rounded padding box, as
+    // in CSS (inside the border, whose inner radii are the outer ones less its widths).
+    bool axisAligned = std::abs(model[1]) < 1e-4f && std::abs(model[4]) < 1e-4f;
+    if (axisAligned && (clipRadii[0] > 0 || clipRadii[1] > 0 || clipRadii[2] > 0 || clipRadii[3] > 0)) {
+      float sx = model[0], sy = model[5]; // the view's scale on screen
+      const float* bw = clipBorders; // left, top, right, bottom (px, before the view's scale)
+      float round[8] = {x0 + bw[0] * sx, y0 + bw[1] * sy, (w - bw[0] - bw[2]) * sx, (h - bw[1] - bw[3]) * sy,
+                        std::max(0.0f, clipRadii[0] - std::max(bw[0], bw[1])) * sx,
+                        std::max(0.0f, clipRadii[1] - std::max(bw[2], bw[1])) * sx,
+                        std::max(0.0f, clipRadii[2] - std::max(bw[2], bw[3])) * sx,
+                        std::max(0.0f, clipRadii[3] - std::max(bw[0], bw[3])) * sx};
+      pushClip(x0, y0, x1 - x0, y1 - y0, round);
+    } else {
+      pushClip(x0, y0, x1 - x0, y1 - y0);
+    }
   }
   for (Tag child : node.children) {
     if (const HostView* c = tree.find(child)) paint(tree, *c, childModel, opacity, scale);
@@ -635,25 +652,34 @@ bool GLMountingManager::outsideClip(const Mat4& m, float w, float h, float margi
   return x1 <= cx - margin || y1 <= cy - margin || x0 >= cx + cw + margin || y0 >= cy + ch + margin;
 }
 
-void GLMountingManager::pushClip(float x, float y, float w, float h) {
+void GLMountingManager::pushClip(float x, float y, float w, float h, const float* rounded) {
   ClipRect r{x, y, w, h};
   if (!clipStack_.empty()) {
     const auto& p = clipStack_.back();
     float x0 = std::max(r.x, p.x), y0 = std::max(r.y, p.y);
     float x1 = std::min(r.x + r.w, p.x + p.w), y1 = std::min(r.y + r.h, p.y + p.h);
     r = {x0, y0, std::max(0.0f, x1 - x0), std::max(0.0f, y1 - y0)};
+    std::copy(p.round, p.round + 8, r.round); // an outer rounded clip still applies
   }
+  if (rounded) std::copy(rounded, rounded + 8, r.round); // (the innermost one only)
   clipStack_.push_back(r);
-  painter_.setScissor(int(std::floor(r.x)), int(std::floor(r.y)), int(std::ceil(r.w)), int(std::ceil(r.h)));
+  applyClip();
 }
 
 void GLMountingManager::popClip() {
   clipStack_.pop_back();
-  if (clipStack_.empty()) painter_.setScissor(0, 0, -1, -1);
-  else {
-    const auto& r = clipStack_.back();
-    painter_.setScissor(int(std::floor(r.x)), int(std::floor(r.y)), int(std::ceil(r.w)), int(std::ceil(r.h)));
+  applyClip();
+}
+
+void GLMountingManager::applyClip() {
+  if (clipStack_.empty()) {
+    painter_.setScissor(0, 0, -1, -1);
+    painter_.setRoundClip(nullptr, nullptr);
+    return;
   }
+  const auto& r = clipStack_.back();
+  painter_.setScissor(int(std::floor(r.x)), int(std::floor(r.y)), int(std::ceil(r.w)), int(std::ceil(r.h)));
+  painter_.setRoundClip(r.round, r.round + 4);
 }
 
 // ---- ScrollView: the platform owns the content offset (Fabric leaves it to the host) ----

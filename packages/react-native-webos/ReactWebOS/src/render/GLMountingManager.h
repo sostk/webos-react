@@ -136,8 +136,10 @@ class GLMountingManager : public facebook::react::IMountingManager {
   void setScrollTarget(Scroller& s, facebook::react::Point target, bool animated);
   void emitScroll(const Scroller& s);
   ScrollOffsets targetOffsets() const;
-  void pushClip(float x, float y, float w, float h);
+  // rounded: rect (x, y, w, h) and radii of a rounded clip, framebuffer pixels (null: rectangular)
+  void pushClip(float x, float y, float w, float h, const float* rounded = nullptr);
   void popClip();
+  void applyClip(); // the top of clipStack_ to the painter
 
   std::unordered_map<facebook::react::Tag, Scroller> scrollers_;
   struct DirectProps {
@@ -149,7 +151,7 @@ class GLMountingManager : public facebook::react::IMountingManager {
   std::unordered_map<facebook::react::Tag, folly::dynamic> directRaw_;   // merged, any thread
   std::unordered_map<facebook::react::Tag, DirectProps> direct_;          // parsed, UI thread
   void parseDirectProps();
-  struct ClipRect { float x, y, w, h; };
+  struct ClipRect { float x, y, w, h; float round[8]{0, 0, -1, -1, 0, 0, 0, 0}; }; // round: innermost rounded clip
   std::vector<ClipRect> clipStack_;
   double lastTick_{0};
   struct Editor {
