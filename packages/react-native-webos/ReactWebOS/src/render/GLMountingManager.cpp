@@ -302,19 +302,19 @@ bool GLMountingManager::render(int fbWidth, int fbHeight, float scale) {
   painter_.beginFrame(fbWidth, fbHeight, videos_.empty() ? RGBA{0, 0, 0, 1} : RGBA{0, 0, 0, 0});
   if (editing_ < 0) panTarget_ = 0; // else paintTextInput sets it for the edited input
   const Mat4 panned = mat4Translate(0, -pan_ * scale);
-  modalsToPaint_.clear();
-  for (auto& [sid, tree] : trees_) {
+  paintedModals_.clear();
+  for (auto& [sid, tree] : trees_) { // surfaces in id order: the app, then LogBox's
+    modalsToPaint_.clear();
     if (const HostView* root = tree->find(tree->rootTag())) {
       paint(*tree, *root, panned, 1.0f, scale);
     }
-  }
-  // <Modal> content, above the app, from the screen's origin (a modal inside one is added on)
-  paintedModals_.clear();
-  for (size_t i = 0; i < modalsToPaint_.size(); ++i) {
-    auto [tree, modal] = modalsToPaint_[i];
-    paintedModals_.push_back(modal->view);
-    for (Tag child : modal->children)
-      if (const HostView* c = tree->find(child)) paint(*tree, *c, panned, 1.0f, scale);
+    // <Modal> content, above the surface, from the screen's origin (a modal inside one is added on)
+    for (size_t i = 0; i < modalsToPaint_.size(); ++i) {
+      auto [mtree, modal] = modalsToPaint_[i];
+      paintedModals_.push_back(modal->view);
+      for (Tag child : modal->children)
+        if (const HostView* c = mtree->find(child)) paint(*mtree, *c, panned, 1.0f, scale);
+    }
   }
   modalsToPaint_.clear();
   painter_.setScissor(0, 0, -1, -1);

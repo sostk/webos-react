@@ -157,6 +157,7 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 | `<Modal>`: content laid out at the screen's size (the native side updates `ModalHostViewState`, which RN's C++ platform leaves at 0x0), painted above every surface from the screen's origin, focus held in the topmost modal and given back on close, BACK → `onRequestClose` (not BackHandler) while one is shown, `onShow` | ✅ Beanjar webOS 6 (`{"screen":"components","modal":true}`) |
 | `ActivityIndicator` (`.webos.js`: a ring of dots turned by the native driver; small 20, large 36, a number; `animating`, `hidesWhenStopped`, `color`) and `Switch` (`.webos.js`: focusable track and thumb, OK toggles, `trackColor`, `thumbColor`, `ios_backgroundColor`, `disabled`, `onValueChange`/`onChange`) | ✅ Beanjar webOS 6 (`{"screen":"components"}`) |
 | Shadows and gradients in the painter: `boxShadow` (outer, inset, spread, several; a blurred rounded rect, Gaussian edge by the logistic approximation), iOS `shadowColor/Offset/Opacity/Radius` on views with a background or border (sigma = `shadowRadius`), `experimental_backgroundImage` linear (angles, corner keywords) and radial (circle/ellipse, size keywords and lengths, position) gradients, up to 8 colour stops, painted in CSS order. Not done: `backgroundSize/Position/Repeat`, `filter`, Android `elevation`. Both shaders are skipped if they fail to link (Mali-4xx untested) | ✅ Beanjar webOS 6 (`{"screen":"components"}`) |
+| Errors and crashes: development bundles show LogBox (RN's C++ `LogBoxModule` with our `SurfaceDelegate`: the "LogBox" app key as surface 11, painted over the app, focus held in it, BACK minimises it). A fatal JS error reaching native (release bundles; RN sends dev ones to LogBox only) opens a native error screen: "Something went wrong", the message (and the top frames in dev runtimes), Exit (BACK) and Restart (the clean close, then `execv` of the same executable and arguments in the same process, descriptors closed first). Apps report JS errors with `ErrorUtils.setGlobalHandler`. Native crashes (`platform/CrashReport`): SIGSEGV/BUS/ILL/FPE/ABRT write `/tmp/<appId>.crash` (signal, address, time, backtrace, the log's last 8 KB) from an alternate stack with async-signal-safe calls, then die as before; an uncaught C++ exception's `what()` is logged first; the next launch reads and removes it: `getPreviousCrash()` | ✅ Beanjar webOS 6: `{"crash":"js"}` in dev (LogBox, BACK back to the app) and release (screen, Restart: same pid, new run, still in the app manager's list; BACK: exit); `kill -SEGV` then relaunch: the record reaches JS and is removed |
 | Developer Mode (ares) transport | ✅ install/launch/close/log/dev with LG's `@webos-tools/cli` 3.2.6 against Beanjar webOS 6's Developer Mode (prisoner@9922, key server 9991, encrypted key + passphrase); a real non-rooted TV still untested |
 
 ### How video works (short)
@@ -189,7 +190,8 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
      on webOS 1–5).
    - Modal, ActivityIndicator, Switch: done (§6).
    - Shadows and gradients: done (§6); check on the TV's GPU.
-   - Then: an error screen and crash reporting,
+   - Error screen, LogBox and crash records: done (§6).
+   - Then:
      Linking (`com.webos.applicationManager/launch`), network status
      (`connectionmanager`), and LG's App Self Checklist (BACK at the root, EXIT, soak test).
 

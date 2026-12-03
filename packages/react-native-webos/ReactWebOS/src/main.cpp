@@ -4,6 +4,10 @@
 //
 // Launched by the webOS app manager it gets no arguments: the bundle is <app dir>/index.hbc and
 // output goes to /tmp/<binary>.log.
+#include "platform/CrashReport.h"
+#include <react/renderer/scheduler/SurfaceDelegate.h>
+#include <dirent.h>
+#include <atomic>
 #include "LoggingMountingManager.h"
 #include <optional>
 #include <GLES2/gl2.h>
@@ -123,13 +127,63 @@ Options parse(int argc, char** argv) {
 }
 
 std::unique_ptr<ReactHost>* g_host = nullptr;
+bool g_restart = false; // the error screen's Restart: run again after the clean close
+
+// A JS error reported to native (ExceptionsManager, or the C++ pipeline before JS is ready). A fatal
+// one stops the app's JS: instead of a blank screen (or ending the process, as Android and iOS do)
+// an error screen offers Restart (the app from the start) and Exit. The app reports errors with
+// ErrorUtils.setGlobalHandler as on the other platforms; while the screen is up it has time to.
+void onJsError(facebook::jsi::Runtime& runtime, const JsErrorHandler::ProcessedError& error);
 rnwebos::DialogOverlay* g_dialog = nullptr; // owned by the GL mounting manager
 
 folly::dynamic launchDevServer = folly::dynamic::object(); // launch params (devServer) for makeHost
 
+// Work for the UI thread (surfaces start and stop there), run after each event pump.
+std::mutex g_uiMutex;
+std::vector<std::function<void()>> g_uiTasks;
+void runOnUi(std::function<void()> task) {
+  std::lock_guard lock(g_uiMutex);
+  g_uiTasks.push_back(std::move(task));
+}
+void drainUiTasks() {
+  std::vector<std::function<void()>> tasks;
+  {
+    std::lock_guard lock(g_uiMutex);
+    tasks.swap(g_uiTasks);
+  }
+  for (auto& t : tasks) t();
+}
+
+// LogBox (development bundles): RN's LogBoxModule shows its inspector as a surface of its own (the
+// "LogBox" app key) above the app, as Android does in a dialog. Here it is surface 11, painted
+// after the app's and holding the remote's focus while it has any focusable view.
+class LogBoxSurface : public SurfaceDelegate {
+ public:
+  static constexpr SurfaceId kSurfaceId = 11;
+  std::function<void(const std::string& appKey)> start; // set once the host runs
+  std::function<void()> stop;
+  void createContentView(std::string appKey) override { appKey_ = std::move(appKey); }
+  bool isContentViewReady() override { return !appKey_.empty(); }
+  void destroyContentView() override {}
+  void show() override {
+    showing_ = true;
+    if (start) runOnUi([this] { start(appKey_); });
+  }
+  void hide() override {
+    showing_ = false;
+    if (stop) runOnUi([this] { stop(); });
+  }
+  bool isShowing() override { return showing_; }
+
+ private:
+  std::string appKey_;
+  std::atomic<bool> showing_{false};
+};
+
 std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, std::shared_ptr<RunLoopObserverManager> runLoop,
                                     std::function<void()> onDefaultBack,
-                                    std::shared_ptr<NativeAnimatedNodesManagerProvider> animated) {
+                                    std::shared_ptr<NativeAnimatedNodesManagerProvider> animated,
+                                    std::shared_ptr<SurfaceDelegate> logBox) {
   auto context = std::make_shared<ContextContainer>();
   context->insert(HttpClientFactoryKey, getHttpClientFactory());
   context->insert(WebSocketClientFactoryKey, getWebSocketClientFactory());
@@ -186,10 +240,62 @@ std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, 
         return nullptr;
       }};
   return std::make_unique<ReactHost>(config, std::move(mounting), std::move(runLoop),
-                                     context, getDefaultOnJsErrorFunc(), consoleLog, nullptr, modules, nullptr,
+                                     context, onJsError, consoleLog, nullptr, modules, std::move(logBox),
                                      std::move(animated));
 }
 
+} // namespace
+
+namespace {
+void onJsError(facebook::jsi::Runtime& runtime, const JsErrorHandler::ProcessedError& error) {
+  getDefaultOnJsErrorFunc()(runtime, error); // the log
+  if (!error.isFatal || !g_dialog) return;
+  static std::atomic<bool> shown{false};
+  if (shown.exchange(true)) return; // the first fatal error is the one to show
+  rnwebos::DialogSpec spec;
+  spec.title = "Something went wrong";
+  std::string message = error.message.size() > 300 ? error.message.substr(0, 300) + "…" : error.message;
+  spec.message = "The app stopped because of an error.\n\n" + message;
+#ifdef RNW_DEV_TOOLS
+  int shownFrames = 0;
+  for (const auto& f : error.stack) { // development builds: where it happened
+    if (shownFrames++ == 4) break;
+    std::string file = f.file.value_or("");
+    if (auto slash = file.rfind('/'); slash != std::string::npos) file = file.substr(slash + 1);
+    if (auto q = file.find('?'); q != std::string::npos) file = file.substr(0, q);
+    spec.message += "\n  at " + f.methodName + " (" + file + (f.lineNumber ? ":" + std::to_string(*f.lineNumber) : "") + ")";
+  }
+#endif
+  spec.buttons = {"Exit", "Restart"};
+  spec.cancelIndex = 0; // BACK exits
+  std::printf("[error] fatal JS error: error screen shown\n");
+  g_dialog->request(spec, [](int index, const std::string&) {
+    g_restart = index == 1;
+    SDL_Event quit{};
+    quit.type = SDL_QUIT;
+    SDL_PushEvent(&quit);
+  });
+}
+
+// Restart: the same executable and arguments in this process, after the clean close. Descriptors
+// are closed first so the compositor, the bus and the media services see the old run end.
+[[noreturn]] void restartSelf(char** argv) {
+  std::printf("[lifecycle] restarting\n");
+  std::fflush(stdout);
+  std::fflush(stderr);
+  std::vector<int> fds;
+  if (DIR* d = opendir("/proc/self/fd")) {
+    while (dirent* e = readdir(d)) {
+      int fd = std::atoi(e->d_name);
+      if (fd > 2 && e->d_name[0] != '.') fds.push_back(fd);
+    }
+    closedir(d);
+  }
+  for (int fd : fds) close(fd);
+  execv("/proc/self/exe", argv);
+  std::fprintf(stderr, "[lifecycle] restart failed: %s\n", std::strerror(errno));
+  std::_Exit(1);
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -198,6 +304,7 @@ int main(int argc, char** argv) {
   rnwebos::setLaunchParamsJson(folly::toJson(opt.launchParams));
   // A write to a closed socket must fail, not end the app (SIGPIPE's default action).
   std::signal(SIGPIPE, SIG_IGN);
+  std::string logPath;
   if (!isatty(STDOUT_FILENO)) {
     std::string log = "/tmp/" + std::string(std::strrchr(argv[0], '/') ? std::strrchr(argv[0], '/') + 1 : argv[0]) + ".log";
     // Both in append mode: one opened "w" writes at its own offset, over the other's lines.
@@ -206,7 +313,9 @@ int main(int argc, char** argv) {
     std::freopen(log.c_str(), "a", stderr);
     setvbuf(stdout, nullptr, _IOLBF, 0);
     setvbuf(stderr, nullptr, _IOLBF, 0); // freopen leaves it fully buffered: errors came out only at exit
+    logPath = log;
   }
+  rnwebos::installCrashHandler(rnwebos::launchedAppId(), logPath);
   google::InitGoogleLogging(argv[0]);
   rnwebos::FontManager::shared().setAppDir(exeDir());
   FLAGS_logtostderr = true;
@@ -244,11 +353,12 @@ int main(int argc, char** argv) {
   auto animated = std::make_shared<NativeAnimatedNodesManagerProvider>(
       [&](std::function<void()>&& onRender, bool) { std::lock_guard l(animMutex); animFrame = std::move(onRender); },
       [&](bool) { std::lock_guard l(animMutex); animFrame = nullptr; });
+  auto logBox = std::make_shared<LogBoxSurface>();
   host = makeHost(mounting, runLoop, [] {
     SDL_Event quit{};
     quit.type = SDL_QUIT;
     SDL_PushEvent(&quit);
-  }, animated);
+  }, animated, opt.headless ? std::shared_ptr<SurfaceDelegate>() : std::shared_ptr<SurfaceDelegate>(logBox));
   // sourcePath "index" = the Metro entry (index.bundle) in dev mode; ignored for embedded bundles.
   if (!host->loadScript(opt.bundle, "index")) {
     std::fprintf(stderr, "[host] failed to load %s\n", opt.bundle.c_str());
@@ -299,6 +409,13 @@ int main(int argc, char** argv) {
   LayoutContext layoutContext{.pointScaleFactor = scale};
   // launch parameters (deep links, devServer...) reach the app as initialProps.launchParams
   host->startSurface(1, opt.module, folly::dynamic::object("launchParams", opt.launchParams), constraints, layoutContext);
+  logBox->start = [&host, constraints, layoutContext](const std::string& appKey) {
+    if (!host->isSurfaceRunning(LogBoxSurface::kSurfaceId))
+      host->startSurface(LogBoxSurface::kSurfaceId, appKey, folly::dynamic::object(), constraints, layoutContext);
+  };
+  logBox->stop = [&host] {
+    if (host->isSurfaceRunning(LogBoxSurface::kSurfaceId)) host->stopSurface(LogBoxSurface::kSurfaceId);
+  };
 
   if (opt.headless) {
     std::this_thread::sleep_for(std::chrono::seconds(opt.seconds));
@@ -475,6 +592,7 @@ int main(int argc, char** argv) {
 #endif
     bool hidden = false; // in the background: nothing drawn (or polled for) until the app is back
     while (window.pump(dirty && !hidden ? 0 : 8, onKey, onPointer, onText)) {
+      drainUiTasks();
       for (const auto& ev : devKeys.pollEvents()) { // injected input, in order (dev builds)
         using K = rnwebos::PointerEvent::Kind;
         switch (ev.kind) {
@@ -554,9 +672,12 @@ int main(int argc, char** argv) {
     }
   }
   std::printf("[lifecycle] closing\n");
+  logBox->start = nullptr;
+  logBox->stop = nullptr;
   rnwebos::releaseAllMedia(); // media first, SDL last
   host->stopAllSurfaces();
   host.reset();
   if (!opt.headless) window.destroy();
+  if (g_restart) restartSelf(argv);
   return 0;
 }

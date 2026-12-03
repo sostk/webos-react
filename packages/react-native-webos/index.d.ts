@@ -30,6 +30,17 @@ export declare function deactivateKeepAwake(tag?: string): void;
 export declare function useKeepAwake(tag?: string, options?: {isEnabled?: boolean}): void;
 /** The parameters the app was launched with. */
 export declare function getLaunchParams(): Record<string, unknown>;
+/** A native crash record from the app's last run (read once), or null. */
+export interface CrashRecord {
+  signal: number;
+  name: string;
+  address: string;
+  time: number;
+  pid: number;
+  backtrace: string[];
+  log: string[];
+}
+export declare function getPreviousCrash(): CrashRecord | null;
 /** The app launched again while running (needs "handlesRelaunch": true in appinfo.json). */
 export declare function addRelaunchListener(
   listener: (params: Record<string, unknown>, event: {parameters: Record<string, unknown>; reason?: string}) => void,

@@ -57,6 +57,7 @@ class FocusEngine {
   facebook::react::Tag focused_{-1};
   facebook::react::Tag lastPreferred_{-1};
   int modalCount_ = 0;
+  int topLayer_ = 0; // the highest shown layer (a <Modal>, a later surface): only its views take focus
   bool inModal_ = false;
   facebook::react::Tag focusBeforeModal_{-1}; // given back when the modal closes
   RevealRequest reveal_;

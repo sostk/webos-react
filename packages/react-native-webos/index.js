@@ -37,6 +37,20 @@ export function getLaunchParams() {
 }
 
 /**
+ * The native crash that ended the app's last run, or null: {signal, name ('SIGSEGV'...), address,
+ * time (ms since the epoch), pid, backtrace: [lines], log: [the last lines the run logged]}. Read
+ * once: the record is removed when the app starts. (JS errors: ErrorUtils.setGlobalHandler, as on
+ * the other platforms; a fatal one shows an error screen with Restart and Exit.)
+ */
+export function getPreviousCrash() {
+  try {
+    return JSON.parse(NativeWebOSApp?.getPreviousCrash?.() ?? 'null');
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Called when the app is launched again while it runs (a deep link from the launcher, voice
  * search, another app), with the new launch parameters. Needs "handlesRelaunch": true in
  * appinfo.json. Returns a subscription ({remove()}).

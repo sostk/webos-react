@@ -1,3 +1,4 @@
+#include "../platform/CrashReport.h"
 #include "WebOSModules.h"
 
 #include <atomic>
@@ -81,6 +82,9 @@ WebOSAppModule::WebOSAppModule(std::shared_ptr<react::CallInvoker> jsInvoker, st
   }};
   methodMap_["getLaunchParams"] = MethodMetadata{0, [](jsi::Runtime& rt, TurboModule&, const jsi::Value*, size_t) -> jsi::Value {
     return jsi::String::createFromUtf8(rt, g_launchParams);
+  }};
+  methodMap_["getPreviousCrash"] = MethodMetadata{0, [](jsi::Runtime& rt, TurboModule&, const jsi::Value*, size_t) -> jsi::Value {
+    return jsi::String::createFromUtf8(rt, previousCrashJson());
   }};
   methodMap_["exitApp"] = MethodMetadata{0, [](jsi::Runtime&, TurboModule& tm, const jsi::Value*, size_t) -> jsi::Value {
     auto& self = static_cast<WebOSAppModule&>(tm);

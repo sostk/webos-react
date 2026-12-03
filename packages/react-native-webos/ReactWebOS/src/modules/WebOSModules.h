@@ -2,7 +2,8 @@
 //   PlatformConstants  getConstants() -> {reactNativeVersion, isTesting, isDisableAnimations,
 //                                        osName, osVersion, firmwareVersion, model, board}
 //   WebOSApp           exitApp(), setKeepScreenOn(on), getAppState() -> 'active' | 'background',
-//                      getLaunchParams() -> JSON string (the parameters this process was launched with)
+//                      getLaunchParams() -> JSON string (the parameters this process was launched with),
+//                      getPreviousCrash() -> JSON string or "null" (platform/CrashReport.h)
 #pragma once
 #include <ReactCommon/TurboModule.h>
 #include <functional>

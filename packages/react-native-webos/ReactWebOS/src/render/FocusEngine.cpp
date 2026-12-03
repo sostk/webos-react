@@ -17,6 +17,7 @@ void FocusEngine::collect(const ViewTree& tree, const HostView& node, Point orig
   if (sv.componentName && std::strcmp(sv.componentName, "ModalHostView") == 0) {
     // a <Modal>'s content is on screen from the origin, above everything (as it is painted)
     int id = ++modalCount_;
+    topLayer_ = id;
     std::vector<ScrollAncestor> none;
     for (Tag c : node.children)
       if (const HostView* ch = tree.find(c)) collect(tree, *ch, {0, 0}, none, offsets, id);
@@ -57,17 +58,23 @@ void FocusEngine::update(const std::map<SurfaceId, std::unique_ptr<ViewTree>>& t
                          const ScrollOffsets& offsets) {
   candidates_.clear();
   modalCount_ = 0;
+  topLayer_ = 0;
   std::vector<ScrollAncestor> scrollers;
-  for (const auto& [sid, tree] : trees)
-    if (const HostView* root = tree->find(tree->rootTag())) collect(*tree, *root, {0, 0}, scrollers, offsets, 0);
-  // While a <Modal> is shown only its views (the topmost one's) can take focus; when it closes,
-  // focus goes back to where it was.
-  int top = 0;
-  for (const auto& c : candidates_) top = std::max(top, c.modal);
-  if (top > 0)
-    candidates_.erase(std::remove_if(candidates_.begin(), candidates_.end(), [top](const Candidate& c) { return c.modal != top; }),
-                      candidates_.end());
-  bool inModal = modalCount_ > 0;
+  bool first = true;
+  for (const auto& [sid, tree] : trees) {
+    const HostView* root = tree->find(tree->rootTag());
+    if (!root) continue;
+    int layer = 0;
+    if (!first && !root->children.empty()) topLayer_ = layer = ++modalCount_; // a surface over the app (LogBox)
+    first = false;
+    collect(*tree, *root, {0, 0}, scrollers, offsets, layer);
+  }
+  // While a <Modal> (or a surface over the app) is shown only its views (the topmost one's) can
+  // take focus; when it closes, focus goes back to where it was.
+  int top = topLayer_;
+  candidates_.erase(std::remove_if(candidates_.begin(), candidates_.end(), [top](const Candidate& c) { return c.modal != top; }),
+                    candidates_.end());
+  bool inModal = top > 0;
   if (inModal && !inModal_) focusBeforeModal_ = focused_;
   if (!inModal && inModal_) {
     inModal_ = false;

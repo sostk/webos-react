@@ -1,6 +1,6 @@
 import React, {useEffect, useState, memo} from 'react';
 import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, Platform, Animated, Easing, TextInput, Alert, StyleSheet, TurboModuleRegistry, AppState, Linking, Modal, ActivityIndicator, Switch} from 'react-native';
-import {Luna, Video, useKeepAwake, addRelaunchListener, useTVEventHandler} from 'react-native-webos';
+import {Luna, Video, useKeepAwake, addRelaunchListener, useTVEventHandler, getPreviousCrash} from 'react-native-webos';
 import AsyncStorage, {createAsyncStorage} from '@react-native-async-storage/async-storage';
 
 const DOT = require('./assets/dot.png');
@@ -300,10 +300,33 @@ function useStorageCheck(enabled) {
   }, [enabled]);
 }
 
+// Errors and crashes: a previous native crash is logged at launch; an app's error reporter (here a
+// log line) sees JS errors through ErrorUtils. {"crash":"js"} throws from a timer, {"crash":"render"}
+// from a render: both fatal, so the error screen shows.
+function useCrashReporting(kind) {
+  useEffect(() => {
+    const crash = getPreviousCrash();
+    if (crash) console.log('previous crash', crash.name, 'at', new Date(crash.time).toISOString(), 'backtrace', crash.backtrace.length, 'lines, log', crash.log.length, 'lines; last:', crash.log[crash.log.length - 1]);
+    const previous = global.ErrorUtils.getGlobalHandler();
+    global.ErrorUtils.setGlobalHandler((error, isFatal) => {
+      console.log('reporter got', isFatal ? 'fatal' : 'soft', 'error:', error?.message);
+      previous(error, isFatal);
+    });
+    if (kind === 'js') setTimeout(() => { throw new Error('test crash from a timer'); }, 1500);
+    return () => global.ErrorUtils.setGlobalHandler(previous);
+  }, [kind]);
+}
+
+function ThrowOnRender() {
+  throw new Error('test crash from a render');
+}
+
 export default function App({launchParams = {}}) {
+  useCrashReporting(launchParams.crash);
   useStorageCheck(!!launchParams.storage);
   useLifecycleLog(); // {"storage": true}: AsyncStorage checks in the log
   useKeepAwake('launch-param', {isEnabled: !!launchParams.keepAwake}); // {"keepAwake": true}: hold off the screensaver
+  if (launchParams.crash === 'render') return <ThrowOnRender />;
   if (launchParams.screen === 'bidi') return <BidiScreen />;
   if (launchParams.screen === 'input') return <InputScreen prompt={launchParams.prompt} />;
   if (launchParams.screen === 'components') return <ComponentsScreen openModal={!!launchParams.modal} />;
