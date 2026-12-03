@@ -340,6 +340,21 @@ function useLaunchCheck(appId) {
   }, [appId]);
 }
 
+// {"mem": true}: the JS heap (Hermes) once a minute, for soak tests
+function useMemoryLog(enabled) {
+  useEffect(() => {
+    if (!enabled || !global.HermesInternal?.getInstrumentedStats) return undefined;
+    const log = () => {
+      const s = global.HermesInternal.getInstrumentedStats();
+      const mb = n => (n / 1048576).toFixed(1);
+      console.log('mem js heap', mb(s.js_heapSize), 'MB, allocated', mb(s.js_allocatedBytes), 'MB, external', mb(s.js_externalBytes ?? 0), 'MB, collections', s.js_numGCs);
+    };
+    log();
+    const t = setInterval(log, 60000);
+    return () => clearInterval(t);
+  }, [enabled]);
+}
+
 function ThrowOnRender() {
   throw new Error('test crash from a render');
 }
@@ -348,6 +363,7 @@ export default function App({launchParams = {}}) {
   useCrashReporting(launchParams.crash);
   useNetCheck(!!launchParams.net);
   useLaunchCheck(launchParams.launch);
+  useMemoryLog(!!launchParams.mem);
   useStorageCheck(!!launchParams.storage);
   useLifecycleLog(); // {"storage": true}: AsyncStorage checks in the log
   useKeepAwake('launch-param', {isEnabled: !!launchParams.keepAwake}); // {"keepAwake": true}: hold off the screensaver
