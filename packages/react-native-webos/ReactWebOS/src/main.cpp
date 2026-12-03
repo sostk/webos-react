@@ -195,7 +195,14 @@ std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, 
   // Development: load JS from Metro on the developer's PC ("host:port" in <app>/devserver or
   // $RNW_DEV_SERVER). Falls back to the embedded index.hbc when Metro is unreachable.
   std::string dev = std::getenv("RNW_DEV_SERVER") ? std::getenv("RNW_DEV_SERVER") : "";
-  if (auto* d = launchDevServer.get_ptr("devServer"); dev.empty() && d && d->isString()) dev = d->asString();
+  // The devServer launch parameter (the CLI's dev mode) only for apps installed in Developer Mode
+  // (/media/developer/apps): any app or service may launch an app with parameters, and a store
+  // install (/media/cryptofs/apps) must not be pointed at JS from another machine.
+  const bool developerInstall = exeDir().rfind("/media/developer/", 0) == 0;
+  if (auto* d = launchDevServer.get_ptr("devServer"); dev.empty() && d && d->isString()) {
+    if (developerInstall) dev = d->asString();
+    else std::printf("[host] devServer launch parameter ignored: not a Developer Mode install\n");
+  }
   if (dev.empty()) {
     if (FILE* f = std::fopen((exeDir() + "/devserver").c_str(), "r")) {
       char line[256] = {0};
@@ -389,11 +396,21 @@ int main(int argc, char** argv) {
   // voice search, another app; needs "handlesRelaunch": true) raises the window and passes the
   // parameters to JS ('webosRelaunch': Linking's 'url', react-native-webos addRelaunchListener);
   // "close" quits (SDL_QUIT). Measured on the webOS 6 VM.
-  auto subscribeRelaunch = [] {
-    rnwebos::lunaSubscribe("luna://com.webos.applicationManager/registerApp", "{}", [](std::string reply) {
+  // Older app managers (webOS 3 and before) have no registerApp: the call fails (no "event") and
+  // the native app's registration there is registerNativeApp, with the same messages.
+  static std::function<void(const char*)> subscribeTo;
+  subscribeTo = [](const char* method) {
+    std::string uri = std::string("luna://com.webos.applicationManager/") + method;
+    rnwebos::lunaSubscribe(uri, "{}", [method](std::string reply) {
       try {
         auto msg = folly::parseJson(reply);
-        std::string event = msg.getDefault("event", "").asString();
+        if (!msg.count("event") && !msg.count("message") && msg.getDefault("returnValue", true) == false) {
+          std::printf("[lifecycle] %s: %s\n", method, reply.c_str());
+          if (!std::strcmp(method, "registerApp")) subscribeTo("registerNativeApp");
+          return;
+        }
+        // registerNativeApp names it "message" (webOS 1-3: {"message":"relaunch","parameters":...})
+        std::string event = msg.getDefault("event", msg.getDefault("message", "")).asString();
         if (event == "close") { // what LG's SDL turns into SDL_QUIT when it holds the registration
           std::printf("[lifecycle] close requested\n");
           SDL_Event quit{};
@@ -401,12 +418,17 @@ int main(int argc, char** argv) {
           SDL_PushEvent(&quit);
           return;
         }
-        if (event == "registered") return;
+        if (event == "registered") {
+          std::printf("[lifecycle] registered (%s)\n", method);
+          return;
+        }
         if (event != "relaunch") {
           std::printf("[lifecycle] app manager: %s\n", reply.c_str());
           return;
         }
         folly::dynamic params = msg.getDefault("parameters", folly::dynamic::object());
+        if (params.isObject()) // what the older managers add to the app's own parameters
+          for (const char* key : {"nid", "launchHidden", "@system_native_app"}) params.erase(key);
         std::printf("[lifecycle] relaunch %s\n", folly::toJson(params).c_str());
       rnwebos::SDLWindow::requestRaise();
         if (g_host && *g_host)
@@ -416,6 +438,7 @@ int main(int argc, char** argv) {
       }
     });
   };
+  auto subscribeRelaunch = [] { subscribeTo("registerApp"); };
 
   // Layout in RN points: 1920x1080 at scale 1 on a 1080p drawable.
   const float scale = opt.headless ? 1.0f : window.height() / 1080.0f;

@@ -45,7 +45,7 @@ webOS projects (Native Jelly/PlxNative, Moonlight, Kodi, Flutter).
 | Image: http(s)/file, resizeMode, rounded corners, onLoad/onError | ✅ |
 | `fetch` / XHR (TV's libcurl + CA store), WebSocket | ✅ |
 | `webos` platform: `Platform.OS === 'webos'`, `*.webos.js`, Metro resolver | ✅ |
-| Dev loop: Metro, Fast Refresh | ✅ |
+| Dev loop: Metro, Fast Refresh (the `devServer` launch parameter is honoured only for Developer Mode installs, `/media/developer/apps`) | ✅ |
 | Animated with `useNativeDriver` (RN's C++ animated) | ✅ |
 | Magic Remote: hover focus, click, wheel scroll | ✅ |
 | Luna service bus from JS (`react-native-webos` `Luna.call/subscribe`) | ✅ |
