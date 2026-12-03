@@ -144,6 +144,22 @@ bool GLMountingManager::drainPending() {
     auto& tree = trees_[p.surfaceId];
     if (!tree) tree = std::make_unique<ViewTree>(p.surfaceId); // root view tag == surface id
     tree->apply(p.mutations);
+    // a deleted view's per-tag state goes with it (a FlatList deletes and creates views all the
+    // time: kept, these maps grew for the app's life, and the direct props are parsed every frame)
+    std::vector<Tag> deleted;
+    for (const auto& m : p.mutations)
+      if (m.type == ShadowViewMutation::Delete) deleted.push_back(m.oldChildShadowView.tag);
+    if (!deleted.empty()) {
+      {
+        std::lock_guard lock(directMutex_);
+        for (Tag t : deleted) directRaw_.erase(t);
+      }
+      for (Tag t : deleted) {
+        direct_.erase(t);
+        imageEventsSent_.erase(t);
+        layouts_.erase(t);
+      }
+    }
     if (onMounted_) onMounted_(p.surfaceId);
   }
   if (!batch.empty()) { // before the commands: they may address a view mounted in this batch (autoFocus)
