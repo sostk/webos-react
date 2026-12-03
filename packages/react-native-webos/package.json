@@ -19,6 +19,7 @@
     "src",
     "ReactWebOS",
     "runtime",
+    "sdk",
     "README.md",
     "luna.js",
     "intl.js",

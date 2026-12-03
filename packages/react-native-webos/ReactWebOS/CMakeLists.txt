@@ -8,6 +8,8 @@ include(cmake/ReactNative.cmake)
 
 file(GLOB RNW_SOURCES CONFIGURE_DEPENDS src/*.cpp src/render/*.cpp src/platform/*.cpp src/modules/*.cpp src/components/*/*.cpp src/compat/*.c)
 add_executable(rnwebos ${RNW_SOURCES})
+# the native-module SDK's header (ModuleLoader checks a library's ABI against it)
+target_include_directories(rnwebos PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../sdk/include)
 # the ICU C API Hermes's Intl calls, bridged to the TV's ICU: the same ICU settings as Hermes's build
 set_source_files_properties(src/platform/IcuBridge.cpp src/modules/IntlModule.cpp PROPERTIES
   INCLUDE_DIRECTORIES "${RNW_THIRD_PARTY_DIR}/icu/include"

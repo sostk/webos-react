@@ -1,2 +1,3 @@
 build/
 .webos-device
+/webos/modules/

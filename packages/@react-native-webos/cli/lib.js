@@ -99,9 +99,39 @@ function createProject(options = {}) {
     if (fs.existsSync(strip)) sh(strip, ['-o', main, runtimeBinary()]);
     else fs.copyFileSync(runtimeBinary(), main);
     fs.chmodSync(main, 0o755);
+    copyNativeModules(stage, fs.existsSync(strip) ? strip : null);
     const ipk = writeIpk(stage, out);
     console.log(`packaged -> ${path.relative(root, ipk)}`);
     return ipk;
+  }
+
+  // Native modules (react-native-webos/sdk): webos/modules/*.so of the app and of each of its
+  // dependencies, into the package's lib/modules/ where the runtime loads them at start.
+  function copyNativeModules(stage, strip) {
+    fs.rmSync(path.join(stage, 'modules'), {recursive: true, force: true}); // the app's, copied with webos/
+    const sources = [path.join(root, 'webos', 'modules')];
+    let deps = {};
+    try {
+      deps = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).dependencies ?? {};
+    } catch {}
+    for (const name of Object.keys(deps)) {
+      const dir = packageDir(root, name);
+      if (dir) sources.push(path.join(dir, 'webos', 'modules'));
+    }
+    const dest = path.join(stage, 'lib', 'modules');
+    const seen = new Map();
+    for (const dir of sources) {
+      if (!fs.existsSync(dir)) continue;
+      for (const file of fs.readdirSync(dir).filter(f => f.endsWith('.so')).sort()) {
+        if (seen.has(file)) die(`native module ${file} is in both ${seen.get(file)} and ${dir}`);
+        seen.set(file, dir);
+        fs.mkdirSync(dest, {recursive: true});
+        const target = path.join(dest, file);
+        if (strip) sh(strip, ['--strip-unneeded', '-o', target, path.join(dir, file)]);
+        else fs.copyFileSync(path.join(dir, file), target);
+        console.log(`native module ${path.relative(root, path.join(dir, file))}`);
+      }
+    }
   }
 
   // --- the TV

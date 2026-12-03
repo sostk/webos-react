@@ -6,6 +6,7 @@
 // output goes to /tmp/<binary>.log.
 #include "platform/CrashReport.h"
 #include "modules/IntlModule.h"
+#include "platform/ModuleLoader.h"
 #include "modules/NetInfoModule.h"
 #include <react/renderer/scheduler/SurfaceDelegate.h>
 #include <dirent.h>
@@ -256,6 +257,12 @@ std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, 
           });
         return nullptr;
       }};
+  // then the app's own native modules (lib/modules/*.so, react-native-webos/sdk); the runtime's win a
+  // name clash
+  rnwebos::loadNativeModuleLibraries(exeDir());
+  modules.push_back([](const std::string& name, const std::shared_ptr<CallInvoker>& jsInvoker) {
+    return rnwebos::createLoadedNativeModule(name, jsInvoker);
+  });
   return std::make_unique<ReactHost>(config, std::move(mounting), std::move(runLoop),
                                      context, onJsError, consoleLog, nullptr, modules, std::move(logBox),
                                      std::move(animated));

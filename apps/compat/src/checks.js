@@ -76,6 +76,24 @@ export const JS_CHECKS = [
       N('en', {style: 'unit', unit: 'megabyte', unitDisplay: 'long'}, 1.5), N('en', {maximumSignificantDigits: 3}, 123456),
       N('en', {signDisplay: 'always'}, 5), N('ar-EG', {}, 1234.5), (1234567.891).toLocaleString(), parts].join(' · ');
   }},
+  // a native module built apart from the runtime with react-native-webos/sdk (sdk/example), packaged
+  // from webos/modules/ into lib/modules/ and loaded by the runtime at start
+  {name: 'native module (SDK: lib/modules)', run: async () => {
+    const Hello = require('react-native').TurboModuleRegistry.get('WebOSHelloNative');
+    if (!Hello) throw new Error('WebOSHelloNative not loaded (is libhello_native.so in webos/modules?)');
+    const sum = Hello.add(2, 3);
+    let thrown = '';
+    try {
+      Hello.add(1);
+    } catch (e) {
+      thrown = String(e.message ?? e).slice(0, 40);
+    }
+    const elapsed = await new Promise(resolve => Hello.later(50, resolve));
+    Hello.install();
+    const square = global.helloNative.square(12);
+    if (sum !== 5 || square !== 144 || !(elapsed >= 50)) throw new Error(`wrong: ${sum} ${square} ${elapsed}`);
+    return `add 5 · hostname ${Hello.hostname()} · later ${Math.round(elapsed)} ms · square 144 (${global.helloNative.kind}) · error "${thrown}"`;
+  }},
   {name: 'Intl.PluralRules / RelativeTimeFormat / ListFormat / Locale', run: async () => {
     const pr = (l, o, n) => new Intl.PluralRules(l, o).select(n);
     const plural = [pr('en', {}, 1), pr('en', {}, 2), pr('en', {type: 'ordinal'}, 2), pr('en', {type: 'ordinal'}, 3),
