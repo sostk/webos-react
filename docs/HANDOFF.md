@@ -184,7 +184,7 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
    - Lifecycle on the TV, and `Linking.openURL` / `openSettings` (written, not yet run).
    - The TV's own remote: press OK, BACK, the arrows and the media keys, and compare the
      `[key] code=… sym=… -> …` lines with the emulator's (§8).
-   - Remote playback keys (Play/Pause/Stop/FF/RW) to JS through `TVEventHandler`.
+   - Remote playback keys to JS through `TVEventHandler`: done (§6).
    - AsyncStorage: DB8 keeps an app's data after uninstall (unlike Android/iOS). The kit tells a
      reinstall apart with a mode-1777 directory shipped in the ipk (writable by the jailed app,
      removed with it); not done. Check on the TV and other webOS versions (DB8 quotas, libhelpers
@@ -192,10 +192,9 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
    - Modal, ActivityIndicator, Switch: done (§6).
    - Shadows and gradients: done (§6); check on the TV's GPU.
    - Error screen, LogBox and crash records: done (§6).
-   - Then:
-     NetInfo: done (§6).
-   - Then: Linking (`com.webos.applicationManager/launch`)
-     (`connectionmanager`), and LG's App Self Checklist (BACK at the root, EXIT, soak test).
+   - NetInfo: done (§6).
+   - Then: Linking to other apps (`com.webos.applicationManager/launch`), and LG's App Self
+     Checklist (BACK at the root, EXIT, soak test).
 
 1. **Listen on the real TV** (needs a person in the room): launch with `{"cycle":true}`, open
    the player and listen for volume 0.3 at ~32 s, then mute at ~40 s. Everything else from the old
