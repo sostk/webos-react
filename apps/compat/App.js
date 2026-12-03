@@ -2,7 +2,7 @@
 // Each check logs `COMPAT <name> PASS|FAIL <detail>` and shows a row on screen.
 import React, {useEffect, useRef, useState} from 'react';
 import {ScrollView, StyleSheet, Text, View} from 'react-native';
-import {JS_CHECKS, RENDER_CHECKS} from './src/checks';
+import {JS_CHECKS as ALL_JS, RENDER_CHECKS as ALL_RENDER} from './src/checks';
 
 class Boundary extends React.Component {
   state = {error: null};
@@ -16,7 +16,11 @@ function short(e) {
   return s.split('\n')[0].slice(0, 160);
 }
 
-export default function App() {
+// launch with {"only": "lottie"} to run only the checks whose name contains that text
+export default function App({launchParams}) {
+  const only = typeof launchParams?.only === 'string' ? launchParams.only : '';
+  const JS_CHECKS = ALL_JS.filter(c => c.name.includes(only));
+  const RENDER_CHECKS = ALL_RENDER.filter(c => c.name.includes(only));
   const [results, setResults] = useState({});
   const done = useRef(new Set());
   const report = (name, ok, detail) => {
@@ -40,7 +44,7 @@ export default function App() {
     // a render check that neither failed nor said ok within 20 s
     const t = setTimeout(() => RENDER_CHECKS.forEach(c => report(c.name, false, 'no result in 20 s')), 20000);
     return () => clearTimeout(t);
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const all = [...JS_CHECKS, ...RENDER_CHECKS];
   const pass = all.filter(c => results[c.name]?.ok).length;
