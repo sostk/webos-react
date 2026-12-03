@@ -1,5 +1,6 @@
 import React, {useEffect, useState, memo} from 'react';
 import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, Platform, Animated, Easing, TextInput, Alert, StyleSheet, TurboModuleRegistry, AppState, Linking, Modal, ActivityIndicator, Switch} from 'react-native';
+import NetInfo from '@react-native-community/netinfo';
 import {Luna, Video, useKeepAwake, addRelaunchListener, useTVEventHandler, getPreviousCrash} from 'react-native-webos';
 import AsyncStorage, {createAsyncStorage} from '@react-native-async-storage/async-storage';
 
@@ -317,12 +318,24 @@ function useCrashReporting(kind) {
   }, [kind]);
 }
 
+// {"net": true}: @react-native-community/netinfo's state and changes in the log
+function useNetCheck(enabled) {
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const log = (...a) => console.log('net', ...a);
+    NetInfo.fetch().then(s => log('fetch', JSON.stringify(s)));
+    NetInfo.fetch('wifi').then(s => log('fetch wifi', s.type, s.isConnected));
+    return NetInfo.addEventListener(s => log('change', s.type, 'connected', s.isConnected, 'internet', s.isInternetReachable));
+  }, [enabled]);
+}
+
 function ThrowOnRender() {
   throw new Error('test crash from a render');
 }
 
 export default function App({launchParams = {}}) {
   useCrashReporting(launchParams.crash);
+  useNetCheck(!!launchParams.net);
   useStorageCheck(!!launchParams.storage);
   useLifecycleLog(); // {"storage": true}: AsyncStorage checks in the log
   useKeepAwake('launch-param', {isEnabled: !!launchParams.keepAwake}); // {"keepAwake": true}: hold off the screensaver

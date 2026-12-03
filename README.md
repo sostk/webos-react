@@ -59,6 +59,7 @@ webOS projects (Native Jelly/PlxNative, Moonlight, Kodi, Flutter).
 | AsyncStorage (`@react-native-async-storage/async-storage` v2 and v3) on DB8; needs `database.operation` in appinfo.json | ✅ emulator (kept across relaunch, reinstall, reboot); TV to check |
 | `<Modal>` (above everything, focus kept inside, BACK → `onRequestClose`, `onShow`), `ActivityIndicator`, `Switch` (focusable, OK toggles) | ✅ emulator (webOS 6); TV to check |
 | Errors: LogBox in development (its own surface over the app); in release a fatal JS error shows an error screen (Restart / Exit) instead of a blank app; native crashes recorded for the next launch (`getPreviousCrash()`); JS errors to your reporter through `ErrorUtils` | ✅ emulator (webOS 6); TV to check |
+| Network status: `@react-native-community/netinfo` (type ethernet/wifi/none, `isInternetReachable` from the TV's own check, change events) | ✅ emulator (webOS 6, link down/up); TV to check |
 | Shadows (`boxShadow` incl. inset and spread, iOS `shadow*`) and gradients (`experimental_backgroundImage` linear/radial) | ✅ emulator (webOS 6); TV to check |
 | Screensaver: allowed by default (OLED burn-in); held off while a `<Video>` plays and by `useKeepAwake` / `activateKeepAwake` (expo-keep-awake names) | ✅ emulator (timer resets seen); TV to check |
 

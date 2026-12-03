@@ -5,6 +5,7 @@
 // Launched by the webOS app manager it gets no arguments: the bundle is <app dir>/index.hbc and
 // output goes to /tmp/<binary>.log.
 #include "platform/CrashReport.h"
+#include "modules/NetInfoModule.h"
 #include <react/renderer/scheduler/SurfaceDelegate.h>
 #include <dirent.h>
 #include <atomic>
@@ -233,6 +234,11 @@ std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, 
           return std::make_shared<rnwebos::AsyncStorageModule>(jsInvoker);
         if (name == rnwebos::LegacyAsyncStorageModule::kModuleName)
           return std::make_shared<rnwebos::LegacyAsyncStorageModule>(jsInvoker);
+        if (name == rnwebos::NetInfoModule::kModuleName)
+          return std::make_shared<rnwebos::NetInfoModule>(jsInvoker, [](std::string json) {
+            if (g_host && *g_host)
+              (*g_host)->emitDeviceEvent(folly::dynamic::array("netInfo.networkStatusDidChange", folly::parseJson(json)));
+          });
         if (name == rnwebos::LunaServiceModule::kModuleName)
           return std::make_shared<rnwebos::LunaServiceModule>(jsInvoker, [](std::string event, std::string json) {
             if (g_host && *g_host) (*g_host)->emitDeviceEvent(folly::dynamic::array(event, folly::parseJson(json)));
