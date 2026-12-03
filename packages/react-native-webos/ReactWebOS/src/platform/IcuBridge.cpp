@@ -16,6 +16,13 @@
 #include "unicode/udatpg.h"
 #include "unicode/uenum.h"
 #include "unicode/uloc.h"
+#include "unicode/ucurr.h"
+#include "unicode/unum.h"
+#include "unicode/unumberformatter.h"
+#include "unicode/unumsys.h"
+#include "unicode/uversion.h"
+#include "unicode/ufieldpositer.h"
+#include "unicode/ustring.h"
 
 #include <dirent.h>
 #include <dlfcn.h>
@@ -222,6 +229,68 @@ ICU_BRIDGE(int32_t, uloc_acceptLanguage,
             int32_t acceptListCount, UEnumeration* availableLocales, UErrorCode* status),
            (result, resultAvailable, outResult, acceptList, acceptListCount, availableLocales, status),
            unsupported(status); return 0)
+
+// date parts (ICU 57+: before that, formatToParts gives one literal)
+ICU_BRIDGE(int32_t, udat_formatForFields,
+           (const UDateFormat* format, UDate date, UChar* result, int32_t resultLength, UFieldPositionIterator* iterator,
+            UErrorCode* status),
+           (format, date, result, resultLength, iterator, status), unsupported(status); return 0)
+ICU_BRIDGE(UFieldPositionIterator*, ufieldpositer_open, (UErrorCode* status), (status), unsupported(status); return nullptr)
+ICU_BRIDGE(void, ufieldpositer_close, (UFieldPositionIterator* iterator), (iterator), return)
+ICU_BRIDGE(int32_t, ufieldpositer_next, (UFieldPositionIterator* iterator, int32_t* beginIndex, int32_t* endIndex),
+           (iterator, beginIndex, endIndex), return -1)
+
+// case mapping by locale
+ICU_BRIDGE(int32_t, u_strToUpper,
+           (UChar* dest, int32_t destCapacity, const UChar* src, int32_t srcLength, const char* locale, UErrorCode* status),
+           (dest, destCapacity, src, srcLength, locale, status), unsupported(status); return 0)
+ICU_BRIDGE(int32_t, u_strToLower,
+           (UChar* dest, int32_t destCapacity, const UChar* src, int32_t srcLength, const char* locale, UErrorCode* status),
+           (dest, destCapacity, src, srcLength, locale, status), unsupported(status); return 0)
+
+// version: the TV's (0.0 without ICU)
+ICU_BRIDGE(void, u_getVersion, (UVersionInfo versionArray), (versionArray),
+           std::memset(versionArray, 0, U_MAX_VERSION_LENGTH); return)
+
+// number formatting: skeletons (ICU 62+), and the older formatters (any ICU)
+ICU_BRIDGE(UNumberFormatter*, unumf_openForSkeletonAndLocale,
+           (const UChar* skeleton, int32_t skeletonLen, const char* locale, UErrorCode* status),
+           (skeleton, skeletonLen, locale, status), unsupported(status); return nullptr)
+ICU_BRIDGE(UFormattedNumber*, unumf_openResult, (UErrorCode* status), (status), unsupported(status); return nullptr)
+ICU_BRIDGE(void, unumf_formatDouble,
+           (const UNumberFormatter* formatter, double value, UFormattedNumber* result, UErrorCode* status),
+           (formatter, value, result, status), unsupported(status); return)
+ICU_BRIDGE(int32_t, unumf_resultToString,
+           (const UFormattedNumber* result, UChar* buffer, int32_t capacity, UErrorCode* status),
+           (result, buffer, capacity, status), unsupported(status); return 0)
+ICU_BRIDGE(UBool, unumf_resultNextFieldPosition,
+           (const UFormattedNumber* result, UFieldPosition* position, UErrorCode* status),
+           (result, position, status), unsupported(status); return false)
+ICU_BRIDGE(void, unumf_close, (UNumberFormatter* formatter), (formatter), return)
+ICU_BRIDGE(void, unumf_closeResult, (UFormattedNumber* result), (result), return)
+ICU_BRIDGE(UNumberFormat*, unum_open,
+           (UNumberFormatStyle style, const UChar* pattern, int32_t patternLength, const char* locale,
+            UParseError* parseError, UErrorCode* status),
+           (style, pattern, patternLength, locale, parseError, status), unsupported(status); return nullptr)
+ICU_BRIDGE(void, unum_close, (UNumberFormat* fmt), (fmt), return)
+ICU_BRIDGE(int32_t, unum_formatDouble,
+           (const UNumberFormat* fmt, double number, UChar* result, int32_t resultLength, UFieldPosition* position,
+            UErrorCode* status),
+           (fmt, number, result, resultLength, position, status), unsupported(status); return 0)
+ICU_BRIDGE(void, unum_setAttribute, (UNumberFormat* fmt, UNumberFormatAttribute attr, int32_t value),
+           (fmt, attr, value), return)
+ICU_BRIDGE(void, unum_setTextAttribute,
+           (UNumberFormat* fmt, UNumberFormatTextAttribute tag, const UChar* value, int32_t length, UErrorCode* status),
+           (fmt, tag, value, length, status), unsupported(status); return)
+ICU_BRIDGE(int32_t, unum_getSymbol,
+           (const UNumberFormat* fmt, UNumberFormatSymbol symbol, UChar* buffer, int32_t size, UErrorCode* status),
+           (fmt, symbol, buffer, size, status), unsupported(status); return 0)
+ICU_BRIDGE(UNumberingSystem*, unumsys_open, (const char* locale, UErrorCode* status), (locale, status),
+           unsupported(status); return nullptr)
+ICU_BRIDGE(const char*, unumsys_getName, (const UNumberingSystem* ns), (ns), return "latn")
+ICU_BRIDGE(void, unumsys_close, (UNumberingSystem* ns), (ns), return)
+ICU_BRIDGE(int32_t, ucurr_getDefaultFractionDigits, (const UChar* currency, UErrorCode* status), (currency, status),
+           unsupported(status); return 2)
 
 // ICU 65+; before that, the same list from uloc_getAvailable (ULOC_AVAILABLE_DEFAULT's)
 ICU_BRIDGE(UEnumeration*, uloc_openAvailableByType, (ULocAvailableType type, UErrorCode* status), (type, status), {

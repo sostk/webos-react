@@ -59,12 +59,22 @@ export const JS_CHECKS = [
     const ja = new Intl.DateTimeFormat('ja-JP', {dateStyle: 'long'}).format(d);
     const ny = new Intl.DateTimeFormat('en-US', {timeZone: 'America/New_York', timeStyle: 'long'}).format(d);
     const sorted = ['zebra', 'Äpfel', 'apple', 'Zoo'].sort(new Intl.Collator('de').compare).join(',');
-    return `${ro.locale} ${ro.timeZone} · ${de} · ${ja} · ${ny} · ${sorted} · ${d.toLocaleString()}`;
+    const dp = new Intl.DateTimeFormat('en-US', {dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC'})
+      .formatToParts(Date.UTC(2026, 0, 2, 13, 5)).map(p => `${p.type}:${p.value}`).join('|');
+    const tr = 'istanbul'.toLocaleUpperCase('tr-TR') + '/' + 'İSTANBUL'.toLocaleLowerCase('en-US').length;
+    return `${ro.locale} ${ro.timeZone} · ${de} · ${ja} · ${ny} · ${sorted} · ${d.toLocaleString()} · ${dp} · ${tr}`;
   }},
   {name: 'Intl.NumberFormat', run: async () => {
-    const s = new Intl.NumberFormat('de-DE', {style: 'currency', currency: 'EUR'}).format(1234.5);
+    const N = (l, o, v) => new Intl.NumberFormat(l, o).format(v);
+    const s = N('de-DE', {style: 'currency', currency: 'EUR'}, 1234.5);
     if (s !== '1.234,50\u00a0€') throw new Error(`got ${JSON.stringify(s)}`);
-    return s;
+    const parts = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD'}).formatToParts(-1234.5)
+      .map(p => `${p.type}:${p.value}`).join('|');
+    return [s, N('en-IN', {}, 12345678.9), N('ja-JP', {style: 'currency', currency: 'JPY'}, 5000),
+      N('en', {style: 'percent', maximumFractionDigits: 1}, 0.256), N('en', {notation: 'compact'}, 1234567),
+      N('de', {notation: 'compact', compactDisplay: 'long'}, 2500000), N('en', {style: 'unit', unit: 'kilometer-per-hour'}, 88),
+      N('en', {style: 'unit', unit: 'megabyte', unitDisplay: 'long'}, 1.5), N('en', {maximumSignificantDigits: 3}, 123456),
+      N('en', {signDisplay: 'always'}, 5), N('ar-EG', {}, 1234.5), (1234567.891).toLocaleString(), parts].join(' · ');
   }},
   {name: 'react-native-device-info', run: async () => {
     const D = require('react-native-device-info').default;
