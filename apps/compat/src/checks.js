@@ -1,0 +1,169 @@
+// The checks. Libraries are required inside each check, so one that throws while loading fails
+// only its own check. Render checks call ok() once they have provably done their job.
+import React, {useEffect, useState} from 'react';
+import {Text, View} from 'react-native';
+
+const TINY_LOTTIE = {
+  v: '5.7.4', fr: 30, ip: 0, op: 60, w: 100, h: 100, nm: 'dot', ddd: 0, assets: [],
+  layers: [{ddd: 0, ind: 1, ty: 4, nm: 'c', sr: 1, ks: {o: {a: 0, k: 100}, r: {a: 0, k: 0}, p: {a: 0, k: [50, 50, 0]},
+    a: {a: 0, k: [0, 0, 0]}, s: {a: 0, k: [100, 100, 100]}}, ao: 0,
+    shapes: [{ty: 'gr', it: [{d: 1, ty: 'el', s: {a: 0, k: [60, 60]}, p: {a: 0, k: [0, 0]}, nm: 'e'},
+      {ty: 'fl', c: {a: 0, k: [1, 0.4, 0.2, 1]}, o: {a: 0, k: 100}, r: 1, nm: 'f'},
+      {ty: 'tr', p: {a: 0, k: [0, 0]}, a: {a: 0, k: [0, 0]}, s: {a: 0, k: [100, 100]}, r: {a: 0, k: 0}, o: {a: 0, k: 100},
+       sk: {a: 0, k: 0}, sa: {a: 0, k: 0}, nm: 't'}], nm: 'g'}], ip: 0, op: 60, st: 0, bm: 0}],
+};
+
+export const JS_CHECKS = [
+  {name: 'zustand', run: async () => {
+    const {create} = require('zustand');
+    const useStore = create(set => ({n: 1, inc: () => set(s => ({n: s.n + 1}))}));
+    useStore.getState().inc();
+    if (useStore.getState().n !== 2) throw new Error('state not updated');
+    return 'store updated';
+  }},
+  {name: '@tanstack/react-query', run: async () => {
+    const {QueryClient} = require('@tanstack/react-query');
+    const v = await new QueryClient().fetchQuery({queryKey: ['x'], queryFn: async () => 42});
+    return `fetchQuery -> ${v}`;
+  }},
+  {name: 'axios (https GET)', run: async () => {
+    const axios = require('axios').default ?? require('axios');
+    const r = await axios.get('https://jsonplaceholder.typicode.com/todos/1');
+    return `status ${r.status}, id ${r.data.id}`;
+  }},
+  {name: 'date-fns', run: async () => require('date-fns').format(new Date(2026, 0, 2, 13, 5), "EEEE d MMMM yyyy HH:mm")},
+  {name: 'dayjs', run: async () => require('dayjs')('2026-01-02').add(1, 'month').format('YYYY-MM-DD')},
+  {name: 'lodash', run: async () => JSON.stringify(require('lodash').groupBy([1.2, 1.5, 2.1], Math.floor))},
+  {name: 'immer', run: async () => {
+    const {produce} = require('immer');
+    const a = {list: [1]};
+    const b = produce(a, d => { d.list.push(2); });
+    return `${a.list.length} -> ${b.list.length}, frozen ${Object.isFrozen(b)}`;
+  }},
+  {name: 'uuid (crypto.getRandomValues)', run: async () => require('uuid').v4()},
+  {name: 'i18next', run: async () => {
+    const i18next = require('i18next').default ?? require('i18next');
+    const i = i18next.createInstance();
+    await i.init({lng: 'de', resources: {de: {translation: {hello: 'Hallo {{name}}'}}}});
+    return i.t('hello', {name: 'TV'});
+  }},
+  {name: 'Intl (NumberFormat, DateTimeFormat)', run: async () => {
+    if (typeof Intl === 'undefined') throw new Error('Intl is not defined');
+    return `${new Intl.NumberFormat('de-DE', {style: 'currency', currency: 'EUR'}).format(1234.5)} · ` +
+      new Intl.DateTimeFormat('en-GB', {dateStyle: 'medium'}).format(new Date(2026, 0, 2));
+  }},
+  {name: 'react-native-device-info', run: async () => {
+    const D = require('react-native-device-info').default;
+    return `${D.getModel()} · ${D.getSystemName()} ${D.getSystemVersion()} · ${await D.getUniqueId()}`;
+  }},
+  {name: 'react-native-localize', run: async () => {
+    const L = require('react-native-localize');
+    return `${L.getLocales()[0]?.languageTag} · ${L.getTimeZone()} · ${L.getCountry()}`;
+  }},
+  {name: 'react-native-mmkv', run: async () => {
+    const M = require('react-native-mmkv');
+    const s = M.createMMKV ? M.createMMKV() : new M.MMKV();
+    s.set('k', 'v');
+    return `get -> ${s.getString('k')}`;
+  }},
+];
+
+// helper: ok() after the first layout of something the library drew
+function Laid({ok, detail, children, style}) {
+  return <View style={[{flex: 1}, style]} onLayout={() => ok(detail)}>{children}</View>;
+}
+
+function NavCheck({ok, fail, kind}) {
+  const {NavigationContainer, useNavigation} = require('@react-navigation/native');
+  const create = kind === 'native-stack' ? require('@react-navigation/native-stack').createNativeStackNavigator
+    : kind === 'stack' ? require('@react-navigation/stack').createStackNavigator
+    : require('@react-navigation/bottom-tabs').createBottomTabNavigator;
+  const Nav = React.useMemo(() => create(), [create]);
+  function Home() {
+    const nav = useNavigation();
+    useEffect(() => { const t = setTimeout(() => nav.navigate('Details'), 500); return () => clearTimeout(t); }, [nav]);
+    return <Text style={{color: '#fff'}}>Home</Text>;
+  }
+  function Details() {
+    useEffect(() => { ok('navigated Home -> Details'); }, []);
+    return <Text style={{color: '#fff'}}>Details</Text>;
+  }
+  return (
+    <NavigationContainer onReady={() => {}} onUnhandledAction={a => fail(new Error(`unhandled ${a.type}`))}>
+      <Nav.Navigator>
+        <Nav.Screen name="Home" component={Home} />
+        <Nav.Screen name="Details" component={Details} />
+      </Nav.Navigator>
+    </NavigationContainer>
+  );
+}
+
+export const RENDER_CHECKS = [
+  {name: 'react-native-safe-area-context', Component: ({ok}) => {
+    const {SafeAreaProvider, useSafeAreaInsets} = require('react-native-safe-area-context');
+    function Inner() {
+      const i = useSafeAreaInsets();
+      useEffect(() => { ok(`insets ${i.top},${i.right},${i.bottom},${i.left}`); }, [i]);
+      return null;
+    }
+    return <SafeAreaProvider><Inner /></SafeAreaProvider>;
+  }},
+  {name: 'react-native-gesture-handler', Component: ({ok}) => {
+    const {GestureHandlerRootView} = require('react-native-gesture-handler');
+    return <GestureHandlerRootView style={{flex: 1}}><Laid ok={ok} detail="root view laid out" /></GestureHandlerRootView>;
+  }},
+  {name: '@react-navigation/native-stack', Component: p => <NavCheck {...p} kind="native-stack" />},
+  {name: '@react-navigation/stack', Component: p => {
+    const {GestureHandlerRootView} = require('react-native-gesture-handler');
+    return <GestureHandlerRootView style={{flex: 1}}><NavCheck {...p} kind="stack" /></GestureHandlerRootView>;
+  }},
+  {name: '@react-navigation/bottom-tabs', Component: p => <NavCheck {...p} kind="tabs" />},
+  {name: 'react-native-svg', Component: ({ok}) => {
+    const {default: Svg, Circle, Rect} = require('react-native-svg');
+    return (
+      <Laid ok={ok} detail="laid out (drawn? see screen)">
+        <Svg width={100} height={100} viewBox="0 0 100 100">
+          <Rect x="5" y="5" width="90" height="90" rx="12" fill="#335" />
+          <Circle cx="50" cy="50" r="30" fill="#ff6a3d" />
+        </Svg>
+      </Laid>
+    );
+  }},
+  {name: 'react-native-linear-gradient', Component: ({ok}) => {
+    const LinearGradient = require('react-native-linear-gradient').default;
+    return <LinearGradient colors={['#ff6a3d', '#7c3aed']} style={{flex: 1}}><Laid ok={ok} detail="laid out (drawn? see screen)" /></LinearGradient>;
+  }},
+  {name: 'expo-linear-gradient', Component: ({ok}) => {
+    const {LinearGradient} = require('expo-linear-gradient');
+    return <LinearGradient colors={['#4fc3f7', '#0d47a1']} style={{flex: 1}}><Laid ok={ok} detail="laid out (drawn? see screen)" /></LinearGradient>;
+  }},
+  {name: 'react-native-reanimated', Component: ({ok}) => {
+    const Reanimated = require('react-native-reanimated');
+    const A = Reanimated.default;
+    const v = Reanimated.useSharedValue(0);
+    const style = Reanimated.useAnimatedStyle(() => ({transform: [{translateX: v.value}]}));
+    useEffect(() => { v.value = Reanimated.withTiming(80, {duration: 800}); setTimeout(() => ok(`shared value ${v.value}`), 1500); }, [v]);
+    return <A.View style={[{width: 40, height: 40, backgroundColor: '#4caf50'}, style]} />;
+  }},
+  {name: 'lottie-react-native', Component: ({ok, fail}) => {
+    const LottieView = require('lottie-react-native').default;
+    return <LottieView source={TINY_LOTTIE} autoPlay loop style={{flex: 1}}
+                       onAnimationLoaded={() => ok('animation loaded')} onAnimationFailure={e => fail(new Error(String(e)))} />;
+  }},
+  {name: 'react-native-video', Component: ({ok, fail}) => {
+    const Video = require('react-native-video').default;
+    return <Video source={{uri: 'https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4'}} muted paused={false}
+                  style={{flex: 1}} onLoad={e => ok(`onLoad ${Math.round(e.duration)} s`)} onError={e => fail(new Error(JSON.stringify(e)))} />;
+  }},
+  {name: '@shopify/flash-list', Component: ({ok}) => {
+    const {FlashList} = require('@shopify/flash-list');
+    const [n, setN] = useState(0);
+    useEffect(() => { if (n >= 3) ok(`${n} items rendered`); }, [n]);
+    return <FlashList data={Array.from({length: 30}, (_, i) => i)} estimatedItemSize={24}
+                      renderItem={({item}) => { if (item < 3) setTimeout(() => setN(c => Math.max(c, item + 1))); return <Text style={{color: '#fff'}}>Row {item}</Text>; }} />;
+  }},
+  {name: 'react-native-webview', Component: ({ok, fail}) => {
+    const {WebView} = require('react-native-webview');
+    return <WebView source={{html: '<h1>hi</h1>'}} style={{flex: 1}} onLoad={() => ok('onLoad')} onError={e => fail(new Error(e.nativeEvent?.description))} />;
+  }},
+];
