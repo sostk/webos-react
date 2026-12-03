@@ -24,6 +24,7 @@ export {Luna} from './luna';
 import {Luna} from './luna';
 export {default as Video} from './Video';
 export {activateKeepAwake, deactivateKeepAwake, useKeepAwake} from './keepAwake';
+export {default as TVFocusGuideView} from './TVFocusGuideView';
 
 const NativeWebOSApp = TurboModuleRegistry.get('WebOSApp');
 

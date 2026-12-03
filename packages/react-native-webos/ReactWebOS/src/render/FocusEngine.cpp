@@ -11,36 +11,87 @@ using namespace facebook::react;
 
 namespace rnwebos {
 
-void FocusEngine::collect(const ViewTree& tree, const HostView& node, Point origin,
-                          std::vector<ScrollAncestor>& scrollers, const ScrollOffsets& offsets, int modal) {
+void FocusEngine::collect(const ViewTree& tree, const HostView& node, Point origin, Walk& walk,
+                          const ScrollOffsets& offsets, int modal) {
   const auto& sv = node.view;
   if (sv.componentName && std::strcmp(sv.componentName, "ModalHostView") == 0) {
     // a <Modal>'s content is on screen from the origin, above everything (as it is painted)
     int id = ++modalCount_;
     topLayer_ = id;
-    std::vector<ScrollAncestor> none;
+    Walk inner;
     for (Tag c : node.children)
-      if (const HostView* ch = tree.find(c)) collect(tree, *ch, {0, 0}, none, offsets, id);
+      if (const HostView* ch = tree.find(c)) collect(tree, *ch, {0, 0}, inner, offsets, id);
     return;
   }
   Point o{origin.x + sv.layoutMetrics.frame.origin.x, origin.y + sv.layoutMetrics.frame.origin.y};
+  bool isGuide = false;
   if (sv.props) {
     const auto& p = static_cast<const ViewProps&>(*sv.props);
     if (p.opacity <= 0) return;
+    if (p.tvFocusGuide && p.tvFocusDisabled) return; // focusable={false}: nothing inside takes focus
     if ((p.focusable || p.hasTVPreferredFocus) && sv.eventEmitter)
-      candidates_.push_back({sv, {o, sv.layoutMetrics.frame.size}, p.hasTVPreferredFocus, scrollers, modal});
+      candidates_.push_back({sv, {o, sv.layoutMetrics.frame.size}, p.hasTVPreferredFocus, walk.scrollers, modal,
+                             walk.ancestors, walk.guides});
+    if (p.tvFocusGuide) {
+      isGuide = true;
+      guides_.push_back({sv.tag, {o, sv.layoutMetrics.frame.size}, p.tvFocusDestinations, p.tvAutoFocus,
+                         {p.trapFocusUp, p.trapFocusDown, p.trapFocusLeft, p.trapFocusRight}, modal, walk.guides});
+      walk.guides.push_back(int(guides_.size()) - 1);
+    }
   }
   Point childOrigin = o;
   bool isScroller = false;
   if (auto it = offsets.find(sv.tag); it != offsets.end()) {
     isScroller = true;
-    scrollers.push_back({sv.tag, {o, sv.layoutMetrics.frame.size}, it->second});
+    walk.scrollers.push_back({sv.tag, {o, sv.layoutMetrics.frame.size}, it->second});
     childOrigin.x -= it->second.x;
     childOrigin.y -= it->second.y;
   }
+  walk.ancestors.push_back(sv.tag);
   for (Tag c : node.children)
-    if (const HostView* ch = tree.find(c)) collect(tree, *ch, childOrigin, scrollers, offsets, modal);
-  if (isScroller) scrollers.pop_back();
+    if (const HostView* ch = tree.find(c)) collect(tree, *ch, childOrigin, walk, offsets, modal);
+  walk.ancestors.pop_back();
+  if (isScroller) walk.scrollers.pop_back();
+  if (isGuide) walk.guides.pop_back();
+}
+
+bool FocusEngine::inside(const Candidate& c, int guide) const {
+  return std::find(c.guides.begin(), c.guides.end(), guide) != c.guides.end();
+}
+
+// The top-left focusable view in `tag`'s subtree (the preferred one first).
+const FocusEngine::Candidate* FocusEngine::firstIn(Tag tag) const {
+  const Candidate* best = nullptr;
+  for (const auto& c : candidates_) {
+    if (std::find(c.ancestors.begin(), c.ancestors.end(), tag) == c.ancestors.end()) continue;
+    if (c.preferred) return &c;
+    if (!best || c.frame.origin.y < best->frame.origin.y - 1 ||
+        (std::abs(c.frame.origin.y - best->frame.origin.y) <= 1 && c.frame.origin.x < best->frame.origin.x))
+      best = &c;
+  }
+  return best;
+}
+
+const FocusEngine::Candidate* FocusEngine::resolve(Tag tag, int depth) const {
+  if (tag < 0 || depth > 4) return nullptr;
+  for (size_t i = 0; i < guides_.size(); ++i) // a guide: where entering it leads
+    if (guides_[i].tag == tag) {
+      if (const Candidate* c = enter(guides_[i], depth + 1)) return c;
+      break;
+    }
+  if (const Candidate* c = find(tag)) return c;
+  return firstIn(tag);
+}
+
+const FocusEngine::Candidate* FocusEngine::enter(const Guide& g, int depth) const {
+  for (int d : g.destinations)
+    if (const Candidate* c = resolve(d, depth)) return c;
+  if (g.autoFocus) {
+    if (auto it = guideLast_.find(g.tag); it != guideLast_.end())
+      if (const Candidate* c = find(it->second)) return c;
+    return firstIn(g.tag);
+  }
+  return nullptr;
 }
 
 const FocusEngine::Candidate* FocusEngine::find(Tag tag) const {
@@ -57,9 +108,9 @@ Rect FocusEngine::focusedFrame() const {
 void FocusEngine::update(const std::map<SurfaceId, std::unique_ptr<ViewTree>>& trees,
                          const ScrollOffsets& offsets) {
   candidates_.clear();
+  guides_.clear();
   modalCount_ = 0;
   topLayer_ = 0;
-  std::vector<ScrollAncestor> scrollers;
   bool first = true;
   for (const auto& [sid, tree] : trees) {
     const HostView* root = tree->find(tree->rootTag());
@@ -67,13 +118,17 @@ void FocusEngine::update(const std::map<SurfaceId, std::unique_ptr<ViewTree>>& t
     int layer = 0;
     if (!first && !root->children.empty()) topLayer_ = layer = ++modalCount_; // a surface over the app (LogBox)
     first = false;
-    collect(*tree, *root, {0, 0}, scrollers, offsets, layer);
+    Walk walk;
+    collect(*tree, *root, {0, 0}, walk, offsets, layer);
   }
   // While a <Modal> (or a surface over the app) is shown only its views (the topmost one's) can
   // take focus; when it closes, focus goes back to where it was.
   int top = topLayer_;
   candidates_.erase(std::remove_if(candidates_.begin(), candidates_.end(), [top](const Candidate& c) { return c.modal != top; }),
                     candidates_.end());
+  for (auto it = guideLast_.begin(); it != guideLast_.end();) // forget guides that are gone
+    it = std::any_of(guides_.begin(), guides_.end(), [&](const Guide& g) { return g.tag == it->first; }) ? std::next(it)
+                                                                                                         : guideLast_.erase(it);
   bool inModal = top > 0;
   if (inModal && !inModal_) focusBeforeModal_ = focused_;
   if (!inModal && inModal_) {
@@ -117,6 +172,7 @@ void FocusEngine::setFocus(Tag tag) {
     std::static_pointer_cast<const BaseViewEventEmitter>(old->view.eventEmitter)->onBlur();
   focused_ = tag;
   if (const Candidate* now = find(tag)) {
+    for (int g : now->guides) guideLast_[guides_[size_t(g)].tag] = tag;
     std::static_pointer_cast<const BaseViewEventEmitter>(now->view.eventEmitter)->onFocus();
     if (reveal_ && !now->scrollers.empty()) reveal_(now->scrollers, now->frame);
   }
@@ -125,32 +181,44 @@ void FocusEngine::setFocus(Tag tag) {
 bool FocusEngine::move(FocusDirection dir) {
   const Candidate* cur = find(focused_);
   if (!cur) return false;
+  // 1. the focused view's nextFocus<Dir>
+  if (cur->view.props) {
+    const auto& p = static_cast<const ViewProps&>(*cur->view.props);
+    int next = dir == FocusDirection::Up ? p.nextFocusUp : dir == FocusDirection::Down ? p.nextFocusDown
+             : dir == FocusDirection::Left ? p.nextFocusLeft : p.nextFocusRight;
+    if (const Candidate* c = resolve(next); c && c->view.tag != focused_) {
+      setFocus(c->view.tag);
+      return true;
+    }
+  }
+  // 2. a guide around the focused view that traps this direction: only its views are reachable
+  int trap = -1;
+  for (auto it = cur->guides.rbegin(); it != cur->guides.rend(); ++it)
+    if (guides_[size_t(*it)].trap[int(dir)]) { trap = *it; break; }
+
+  // 3. the best view (or empty guide with destinations) that way
   const Rect a = cur->frame;
   const float acx = a.origin.x + a.size.width / 2, acy = a.origin.y + a.size.height / 2;
-  const Candidate* best = nullptr;
-  float bestScore = std::numeric_limits<float>::max();
-  for (const auto& c : candidates_) {
-    if (c.view.tag == focused_) continue;
-    const Rect b = c.frame;
+  auto score = [&](const Rect& b, float& out) {
     float major, minor; // distance along / across the direction
     switch (dir) {
       case FocusDirection::Left:
-        if (b.origin.x + b.size.width > a.origin.x + 1 && b.origin.x >= a.origin.x) continue;
+        if (b.origin.x + b.size.width > a.origin.x + 1 && b.origin.x >= a.origin.x) return false;
         major = a.origin.x - (b.origin.x + b.size.width);
         minor = std::abs((b.origin.y + b.size.height / 2) - acy);
         break;
       case FocusDirection::Right:
-        if (b.origin.x < a.origin.x + a.size.width - 1 && b.origin.x + b.size.width <= a.origin.x + a.size.width) continue;
+        if (b.origin.x < a.origin.x + a.size.width - 1 && b.origin.x + b.size.width <= a.origin.x + a.size.width) return false;
         major = b.origin.x - (a.origin.x + a.size.width);
         minor = std::abs((b.origin.y + b.size.height / 2) - acy);
         break;
       case FocusDirection::Up:
-        if (b.origin.y + b.size.height > a.origin.y + 1 && b.origin.y >= a.origin.y) continue;
+        if (b.origin.y + b.size.height > a.origin.y + 1 && b.origin.y >= a.origin.y) return false;
         major = a.origin.y - (b.origin.y + b.size.height);
         minor = std::abs((b.origin.x + b.size.width / 2) - acx);
         break;
       case FocusDirection::Down:
-        if (b.origin.y < a.origin.y + a.size.height - 1 && b.origin.y + b.size.height <= a.origin.y + a.size.height) continue;
+        if (b.origin.y < a.origin.y + a.size.height - 1 && b.origin.y + b.size.height <= a.origin.y + a.size.height) return false;
         major = b.origin.y - (a.origin.y + a.size.height);
         minor = std::abs((b.origin.x + b.size.width / 2) - acx);
         break;
@@ -160,11 +228,38 @@ bool FocusEngine::move(FocusDirection dir) {
     bool overlaps = (dir == FocusDirection::Left || dir == FocusDirection::Right)
         ? (b.origin.y < a.origin.y + a.size.height && b.origin.y + b.size.height > a.origin.y)
         : (b.origin.x < a.origin.x + a.size.width && b.origin.x + b.size.width > a.origin.x);
-    float score = (overlaps ? 0 : 1e6f) + 13 * major * major + minor * minor;
-    if (score < bestScore) { bestScore = score; best = &c; }
+    out = (overlaps ? 0 : 1e6f) + 13 * major * major + minor * minor;
+    return true;
+  };
+  const Candidate* best = nullptr;
+  const Guide* bestGuide = nullptr;
+  float bestScore = std::numeric_limits<float>::max();
+  for (const auto& c : candidates_) {
+    if (c.view.tag == focused_ || (trap >= 0 && !inside(c, trap))) continue;
+    float s;
+    if (score(c.frame, s) && s < bestScore) { bestScore = s; best = &c; bestGuide = nullptr; }
   }
-  if (!best) return false;
-  setFocus(best->view.tag);
+  // a guide with destinations takes focus as a region of its own, even with nothing focusable inside
+  for (size_t i = 0; i < guides_.size(); ++i) {
+    const Guide& g = guides_[i];
+    if (g.destinations.empty() || g.modal != topLayer_ || inside(*cur, int(i))) continue;
+    if (trap >= 0 && std::find(g.outer.begin(), g.outer.end(), trap) == g.outer.end()) continue;
+    float s;
+    if (score(g.frame, s) && s < bestScore) { bestScore = s; bestGuide = &g; best = nullptr; }
+  }
+  const Candidate* target = best;
+  if (bestGuide) {
+    target = enter(*bestGuide);
+  } else if (best) {
+    // 4. entering a guide (the outermost one newly entered) may send focus elsewhere
+    for (int gi : best->guides) {
+      if (inside(*cur, gi)) continue;
+      if (const Candidate* c = enter(guides_[size_t(gi)])) target = c;
+      break;
+    }
+  }
+  if (!target || target->view.tag == focused_) return trap >= 0; // trapped: the key is used up
+  setFocus(target->view.tag);
   return true;
 }
 

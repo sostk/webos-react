@@ -4,6 +4,7 @@ import NetInfo from '@react-native-community/netinfo';
 import {Luna, Video, useKeepAwake, addRelaunchListener, useTVEventHandler, getPreviousCrash, launchApp, isAppInstalled} from 'react-native-webos';
 import AsyncStorage, {createAsyncStorage} from '@react-native-async-storage/async-storage';
 
+import FocusScreen from './FocusScreen';
 const DOT = require('./assets/dot.png');
 const PALETTE = ['#e63946', '#f4a261', '#2a9d8f', '#457b9d', '#8338ec', '#d4a20b', '#06d6a0', '#ef476f'];
 const ROWS = ['Continue watching', 'Trending now', 'New releases', 'Documentaries', 'Kids & family', 'Live sports', 'Music', 'Award winners']
@@ -369,6 +370,7 @@ export default function App({launchParams = {}}) {
   useKeepAwake('launch-param', {isEnabled: !!launchParams.keepAwake}); // {"keepAwake": true}: hold off the screensaver
   if (launchParams.crash === 'render') return <ThrowOnRender />;
   if (launchParams.screen === 'bidi') return <BidiScreen />;
+  if (launchParams.screen === 'focus') return <FocusScreen />;
   if (launchParams.screen === 'input') return <InputScreen prompt={launchParams.prompt} />;
   if (launchParams.screen === 'components') return <ComponentsScreen openModal={!!launchParams.modal} />;
   const videoUri = launchParams.video || DEFAULT_VIDEO; // launch with {"video": URL} to try another file

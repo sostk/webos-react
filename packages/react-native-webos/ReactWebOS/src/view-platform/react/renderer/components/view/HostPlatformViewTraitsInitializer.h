@@ -14,12 +14,12 @@ namespace facebook::react::HostPlatformViewTraitsInitializer {
 
 inline bool formsStackingContext(const ViewProps &props)
 {
-  return props.focusable || props.hasTVPreferredFocus;
+  return props.focusable || props.hasTVPreferredFocus || props.tvFocusGuide;
 }
 
 inline bool formsView(const ViewProps &props)
 {
-  return props.focusable || props.hasTVPreferredFocus;
+  return props.focusable || props.hasTVPreferredFocus || props.tvFocusGuide; // a guide is a region on screen
 }
 
 inline bool isKeyboardFocusable(const ViewProps &props)

@@ -120,3 +120,20 @@ export interface VideoProps extends ViewProps {
   ref?: Ref<VideoRef>;
 }
 export declare const Video: ComponentType<VideoProps>;
+
+/** react-native-tvos's TVFocusGuideView: steers the remote's focus into, around and out of a region. */
+export interface TVFocusGuideViewProps extends import('react-native').ViewProps {
+  /** Where focus goes when it enters the guide: refs or tags; the first that can take focus wins. */
+  destinations?: Array<import('react').RefObject<any> | number | null | undefined>;
+  /** Entering, focus goes back to the child focused last in the guide. */
+  autoFocus?: boolean;
+  trapFocusUp?: boolean;
+  trapFocusDown?: boolean;
+  trapFocusLeft?: boolean;
+  trapFocusRight?: boolean;
+  /** false: nothing inside the guide can take focus. */
+  focusable?: boolean;
+}
+export declare const TVFocusGuideView: import('react').ForwardRefExoticComponent<
+  TVFocusGuideViewProps & import('react').RefAttributes<
+    import('react-native').View & {setDestinations(destinations: TVFocusGuideViewProps['destinations']): void}>>;

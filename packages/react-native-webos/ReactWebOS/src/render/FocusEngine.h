@@ -4,6 +4,10 @@
 //  - arrows move to the best candidate in that direction (Android FocusFinder-style scoring)
 //  - focus/blur/click are delivered through each view's EventEmitter, so Pressable/Touchable*
 //    onFocus/onBlur/onPress work unchanged
+//  - nextFocusUp/Down/Left/Right (a view's tag) override the search from the focused view
+//  - focus guides (react-native-webos TVFocusGuideView, react-native-tvos semantics): entering
+//    one sends focus to its destinations, or (autoFocus) back to the child focused last; trapFocus*
+//    keeps focus inside in that direction; a disabled guide's views take no focus
 #pragma once
 #include "ViewTree.h"
 #include <react/renderer/graphics/Rect.h>
@@ -47,13 +51,36 @@ class FocusEngine {
     bool preferred;
     std::vector<ScrollAncestor> scrollers;
     int modal; // the <Modal> it is in (numbered in tree order, 0: none)
+    std::vector<facebook::react::Tag> ancestors; // root first
+    std::vector<int> guides;                     // indices into guides_, outermost first
   };
-  void collect(const ViewTree& tree, const HostView& node, facebook::react::Point origin,
-               std::vector<ScrollAncestor>& scrollers, const ScrollOffsets& offsets, int modal);
+  struct Guide {
+    facebook::react::Tag tag;
+    facebook::react::Rect frame; // absolute, points
+    std::vector<int> destinations;
+    bool autoFocus;
+    bool trap[4]; // FocusDirection order
+    int modal;
+    std::vector<int> outer; // the guides around this one (indices into guides_)
+  };
+  // the walk's state on the way down
+  struct Walk {
+    std::vector<ScrollAncestor> scrollers;
+    std::vector<facebook::react::Tag> ancestors;
+    std::vector<int> guides;
+  };
+  void collect(const ViewTree& tree, const HostView& node, facebook::react::Point origin, Walk& walk,
+               const ScrollOffsets& offsets, int modal);
+  const Candidate* resolve(facebook::react::Tag tag, int depth = 0) const; // a view, or the first focusable in it
+  const Candidate* enter(const Guide& g, int depth = 0) const; // where focus goes into a guide (null: no redirect)
+  const Candidate* firstIn(facebook::react::Tag tag) const;
+  bool inside(const Candidate& c, int guide) const;
   void setFocus(facebook::react::Tag tag);
   const Candidate* find(facebook::react::Tag tag) const;
 
   std::vector<Candidate> candidates_;
+  std::vector<Guide> guides_;
+  std::unordered_map<facebook::react::Tag, facebook::react::Tag> guideLast_; // guide -> child focused last
   facebook::react::Tag focused_{-1};
   facebook::react::Tag lastPreferred_{-1};
   int modalCount_ = 0;

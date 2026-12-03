@@ -39,6 +39,7 @@ webOS projects (Native Jelly/PlxNative, Moonlight, Kodi, Flutter).
 | Views: background, borders, per-corner radii, opacity, transforms, overflow clipping | ✅ |
 | Text: FreeType, LG Smart UI fonts, weights/italic, wrapping, `numberOfLines`, script fallback, HarfBuzz shaping, Unicode bidi (Arabic/Hebrew, mixed direction, `writingDirection`, start/end alignment) | ✅ |
 | Remote: D-pad spatial focus, `focusable`/`hasTVPreferredFocus`, onFocus/onBlur/onPress, BACK → `BackHandler` | ✅ |
+| Focus control (react-native-tvos API): `TVFocusGuideView` (`destinations`, `autoFocus`, `trapFocusUp/Down/Left/Right`, `focusable={false}`, `setDestinations`), `nextFocusUp/Down/Left/Right` | ✅ emulator (webOS 6) |
 | ScrollView / FlatList: native scrolling, reveal-on-focus, `onScroll` (virtualisation), `scrollTo` | ✅ |
 | Image: http(s)/file, resizeMode, rounded corners, onLoad/onError | ✅ |
 | `fetch` / XHR (TV's libcurl + CA store), WebSocket | ✅ |

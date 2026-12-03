@@ -22,6 +22,7 @@
     "luna.js",
     "Video.js",
     "keepAwake.js",
+    "TVFocusGuideView.js",
     "tvEvents.js"
   ],
   "dependencies": {
