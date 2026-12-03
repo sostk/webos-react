@@ -83,7 +83,8 @@ npx react-native run-webos     # bundle + package + install + launch on .webos-d
 - `scripts/tv.sh`: `install IPK`, `launch APPID ['{"params"}']`, `close`, `log rnwebos`,
   `sh 'cmd'`, `shot file [DISPLAY|VIDEO|GRAPHIC]` (the screenshot service has no video plane).
 - Remote keys in dev builds: `echo ok > /tmp/rnwebos-dev/keys` (also `up/down/left/right/back`,
-  `text …`, `backspace`, `pointer x y`, `click`, `wheel n`).
+  `text …`, `backspace`, `home`, `end`, `delete`, `shift+left`, `ctrl+a`, `pointer x y`, `click`,
+  `wheel n`).
 - Developer Mode on Beanjar (LG's real flow; the container's own `ares-*` are Beanjar's native
   clones, not LG's): LG's CLI is in `~/beanjar-lab/home/webos-tools` (npm `@webos-tools/cli`,
   run with the container's node: `. ~/ares-env.sh`). Device `webos6vm` (127.0.1.7:9922, prisoner)
@@ -141,6 +142,7 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 | ScrollView/FlatList, Image, fetch/XHR, WebSocket, Animated (native driver) | ✅ |
 | Luna bus (`Luna.call/subscribe`, media calls via a `com.webos.media.client.*` name) | ✅ |
 | TextInput (single line and `multiline`, `numberOfLines`, `submitBehavior`, TV keyboard; the UI pans above the keyboard), Alert, `Alert.prompt` | ✅ on the TV |
+| TextInput caret and selection: arrows (Shift selects, RTL lines reversed), Home/End, Up/Down by line, Delete, Ctrl+A, a Magic Remote click places the caret; `selection`, `setSelection()`, `onSelectionChange` (UTF-16) | ✅ on the TV with injected keys (`shift+left`, `ctrl+a`, `home`, `delete` in the key FIFO) |
 | CLI (run/dev/log/bundle/package/install, --release, init + template), Metro, Fast Refresh | ✅ |
 | `<Video>` (LG NDL URL player) | ✅ picture seen on the TV (webOS 6.5). Plays on VMs webOS 1, 2, 3, 3.5, 4 (LK), 4.5 (UM7500), 5, 6-k7lp, 22–26 |
 | `<Video>`: `resizeMode` contain/cover/stretch, `volume`/`muted`, `rate`, seek, repeat, HLS | ✅ on webOS 24 VM; resizeMode and rate checked on the TV with vtgrab (volume heard: **untested**) |
@@ -186,9 +188,14 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
    - `NDL_MediaSelectTrack` on webOS < 5 and on the VMs: looked up optionally, only tried on the TV.
    - DRM is out of scope for now.
    - Multiple simultaneous `<Video>` on webOS 5+ (slots exist; untested).
-3. **TextInput follow-ups** (multiline and `Alert.prompt` are done; demo: `{"screen":"input"}`):
-   - The caret is always at the end: no moving it inside the text, no selection (`setSelection`
-     is a no-op). `Alert.prompt` 'login-password' has one (password) field.
+3. **TextInput follow-ups** (multiline, `Alert.prompt`, caret and selection are done; demo:
+   `{"screen":"input"}`):
+   - Not yet checked: whether the TV keyboard panel's own ◁ ▷ cursor buttons reach the app as
+     key codes 37/39 (the injected keys do; a USB keyboard should, also untested). Press them on the TV while
+     editing and look for `[key] code=37` in the log.
+   - No drag-to-select with the Magic Remote, no copy/paste. Backspace deletes one code point
+     (as phones do); Delete and the arrows step over whole clusters.
+   - `Alert.prompt` 'login-password' has one (password) field.
 4. **Performance and memory** (dev builds log a `[perf]` line every 5 s while drawing: render and
    swap ms, text layout, views culled, RSS, image textures, glyph-atlas fill). Done, on the C1
    home screen (8 rows × 24 cards): render 17–19 ms → 4.7 ms a frame, CPU 145% → 30%, RSS
@@ -285,6 +292,14 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
   text-model factory not valid yet; 2 of ~10 launches with an autoFocus input). The TV can also
   close the panel itself (seen shortly after launch, ~1 in 4): SDL_IsScreenKeyboardShown is
   polled and the edit ends as with BACK; OK reopens it.
+- Caret moves use the field's layout from its last paint, laid out again first if the text
+  changed since (keys and text injected together arrive in one batch before a frame). Caret
+  positions come from `TextLayout`: each glyph knows its source index (`PlacedGlyph::source`),
+  each line its source range, trailing spaces and break (`caretPosition`, `caretStops`,
+  `caretFromX`, `selectionSpans`). A final newline now ends with an empty line in the layout
+  (measurement and caret); the old trailing-space trick in measurement is gone.
+- Screenshots (`tv.sh shot`) are 1280 px wide for the 1920 px window: multiply by 1.5 for the
+  key FIFO's `pointer X Y`.
 - While an input is edited the whole UI is panned up (Android's adjustPan) so the input, or a
   tall multiline field's caret line, stays above the panel (top ~620 px of 1080).
 - Mounting commands (focus, scrollTo) run after the same batch's mutations, so they reach views

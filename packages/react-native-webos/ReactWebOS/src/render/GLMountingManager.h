@@ -21,6 +21,8 @@
 
 namespace rnwebos {
 
+enum class CaretMove { Left, Right, Up, Down, Home, End, All };
+
 class GLMountingManager : public facebook::react::IMountingManager {
  public:
   using OnMounted = std::function<void(facebook::react::SurfaceId)>;
@@ -64,8 +66,15 @@ class GLMountingManager : public facebook::react::IMountingManager {
   bool isEditing() const { return editing_ >= 0; }
   float pan() const { return pan_; }      // points the UI is moved up by (pointer input adds it)
   bool hasVideo() const { return !videos_.empty(); }
-  void insertText(const std::string& utf8);
-  void backspace();
+  void insertText(const std::string& utf8);   // replaces the selection
+  void backspace();                           // the selection, else the code point before the caret
+  void deleteForward();                       // the selection, else the cluster after the caret
+  // Left/Right by cluster (in the line's direction), Up/Down a line (multiline; keeps the
+  // column), Home/End of the line, All selects all. extend: Shift, the selection grows.
+  void moveCaret(CaretMove move, bool extend);
+  // A Magic Remote click at p (unpanned points): in the edited field, the caret goes to the
+  // nearest position and true is returned.
+  bool placeCaretAt(facebook::react::Point p);
   void enter();                           // Enter while editing: newline, submit or submit + end (submitBehavior)
   void endEditing(bool submit);
 
@@ -135,7 +144,25 @@ class GLMountingManager : public facebook::react::IMountingManager {
     std::string text;
     int eventCount = 0;
     bool initialized = false;
+    // selection, code point indices: anchor stays, caret moves (equal: no selection)
+    int anchor = 0, caret = 0;
+    bool selectionFromJS = false; // set by JS before editing: kept when editing begins
+    int sentStart = -1, sentEnd = -1; // last onSelectionChange (UTF-16)
+    float goalX = -1;                 // Up/Down: the column to keep (line coordinates)
+    // from its last paint: the layout (text + caret sentinel), each line's x offset, and where
+    // the content box is (unpanned points), for caret moves and pointer hits
+    TextLayoutResult layout;
+    std::vector<float> lineDx;
+    float originX = 0, originY = 0, boxW = 0, boxH = 0, boxX = 0, boxY = 0;
+    bool laidOut = false;
+    std::string laidText; // the text `layout` is of; another (edited since): laid out again
+    float contentW = 0, scale = 1;
   };
+  // ed's layout, brought up to date if its text changed since it was painted (keys and text
+  // arrive in one batch before a frame)
+  void refreshEditorLayout(facebook::react::Tag tag, Editor& ed);
+  void setSelection(facebook::react::Tag tag, int anchor, int caret); // clamps, repaints, emits
+  void replaceSelection(const std::string& utf8);
   std::unordered_map<facebook::react::Tag, Editor> editors_;
   struct VideoSurface;
   void placeVideo(const VideoSurface& v);

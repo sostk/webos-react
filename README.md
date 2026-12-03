@@ -47,7 +47,7 @@ webOS projects (Native Jelly/PlxNative, Moonlight, Kodi, Flutter).
 | Animated with `useNativeDriver` (RN's C++ animated) | ✅ |
 | Magic Remote: hover focus, click, wheel scroll | ✅ |
 | Luna service bus from JS (`react-native-webos` `Luna.call/subscribe`) | ✅ |
-| TextInput: native component + the TV's on-screen keyboard; single-line and `multiline` (wraps, grows or `numberOfLines`), `submitBehavior` | ✅ |
+| TextInput: native component + the TV's on-screen keyboard; single-line and `multiline` (wraps, grows or `numberOfLines`), `submitBehavior`; caret and selection (cursor keys, Shift, Home/End, Magic Remote click; `selection`, `setSelection`, `onSelectionChange`) | ✅ |
 | Alert: native modal dialog driven by the remote; `Alert.prompt` (plain/secure text field, TV keyboard) | ✅ |
 | CLI: `run-webos` / `dev-webos` / `log-webos` / ..., `--release`, `init` + template | ✅ |
 | Developer Mode (LG's ares CLI): install, launch, close, log, dev | ✅ with LG's `@webos-tools/cli` 3.2.6 on a Beanjar webOS 6 VM (real Developer Mode SSH + key server); not yet on a non-rooted TV |

@@ -27,7 +27,7 @@ class WebOSTextInputProps final : public ViewProps, public BaseTextProps {
   std::string text;
   std::string placeholder;
   SharedColor placeholderTextColor;
-  SharedColor selectionColor; // caret
+  SharedColor selectionColor; // caret and (translucent) selection highlight
   bool secureTextEntry{false};
   bool editable{true};
   int maxLength{0}; // 0 = unlimited
@@ -46,6 +46,8 @@ class WebOSTextInputEventEmitter : public ViewEventEmitter {
   void onChange(const std::string& text, int eventCount) const;
   void onSubmitEditing(const std::string& text, int eventCount) const;
   void onEndEditing(const std::string& text, int eventCount) const;
+  // start/end in UTF-16 code units, as JS counts them
+  void onSelectionChange(int start, int end) const;
 };
 
 class WebOSTextInputShadowNode final

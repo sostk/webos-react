@@ -20,6 +20,7 @@ struct RemoteKey {
   int32_t sym;         // SDL keysym as LG's fork reports it
   bool pressed;
   bool repeat;
+  bool shift = false, ctrl = false; // keyboard modifiers (a USB keyboard; injected keys)
 };
 
 class SDLWindow {

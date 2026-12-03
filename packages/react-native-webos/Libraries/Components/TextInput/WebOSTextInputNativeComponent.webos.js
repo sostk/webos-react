@@ -20,6 +20,7 @@ export default NativeComponentRegistry.get('WebOSTextInput', () =>
     directEventTypes: {
       topSubmitEditing: {registrationName: 'onSubmitEditing'},
       topEndEditing: {registrationName: 'onEndEditing'},
+      topSelectionChange: {registrationName: 'onSelectionChange'},
     },
     validAttributes: {
       text: true,

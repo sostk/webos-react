@@ -13,6 +13,7 @@ class DevKeyFifo {
  public:
   void open(const std::string& path);
   // One injected input, in arrival order.
+  static constexpr uint32_t kShiftFlag = 1u << 24, kCtrlFlag = 1u << 25; // on an Event's key code
   struct Event { char kind; uint32_t code; std::string text; float x, y, wheel; }; // kind: k=key t=text m/d/u/w=pointer
   std::vector<Event> pollEvents();
   std::vector<uint32_t> poll(); // webOS key codes received since the last call

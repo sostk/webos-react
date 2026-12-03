@@ -28,6 +28,7 @@ struct Item {         // one codepoint, measured
   uint32_t cp;
   float ascent, descent, lineHeight; // points
   uint8_t level = 0, base = 0;       // bidi level, and its paragraph's base level
+  int source = 0;                    // code point index over all fragments
 };
 
 FontRequest requestFor(const TextAttributes& a) {
@@ -148,6 +149,7 @@ static TextLayoutResult layoutParagraphImpl(const AttributedString& text, const 
     auto metricsItem = [&](uint32_t cp, size_t k) {
       Item it{};
       it.cp = cp;
+      it.source = int(off + k);
       it.level = levels[off + k];
       it.base = bases[off + k];
       it.ascent = m.ascender / scale;
@@ -242,6 +244,7 @@ static TextLayoutResult layoutParagraphImpl(const AttributedString& text, const 
     float x = 0;
     for (size_t k = start; k < end; ++k) {
       PlacedGlyph g = items[k].g;
+      g.source = items[k].source;
       g.level = items[k].level;
       g.clusterStart = items[k].cp != 0;
       g.x = x;
@@ -258,8 +261,18 @@ static TextLayoutResult layoutParagraphImpl(const AttributedString& text, const 
                                        : items[std::min(start, items.size() - 1)];
       asc = ref.ascent; desc = ref.descent; lh = ref.lineHeight;
     }
-    // trailing spaces don't count towards the width
-    while (!line.glyphs.empty() && end > start && items[end - 1].cp == ' ') { x -= items[end - 1].advance; --end; line.glyphs.pop_back(); }
+    // the space a wrap consumed, or the newline: after the glyphs, not drawn
+    if (i > end && (items[i - 1].cp == '\n' || items[i - 1].cp == ' ')) line.breakIndex = items[i - 1].source;
+    // trailing spaces don't count towards the width (the caret still steps over them)
+    while (!line.glyphs.empty() && end > start && items[end - 1].cp == ' ') {
+      x -= items[end - 1].advance;
+      line.trailing.insert(line.trailing.begin(), items[end - 1].advance);
+      line.trailingStart = items[end - 1].source;
+      --end;
+      line.glyphs.pop_back();
+    }
+    line.sourceStart = start < items.size() ? items[start].source : int(all.size());
+    line.sourceEnd = i < items.size() ? items[i].source : int(all.size());
     line.width = x;
     line.height = std::max(lh, asc + desc);
     line.top = y;
@@ -268,6 +281,19 @@ static TextLayoutResult layoutParagraphImpl(const AttributedString& text, const 
     out.width = std::max(out.width, line.width);
     out.lines.push_back(std::move(line));
     if (items.empty()) break;
+  }
+
+  // A final newline starts one more, empty line (as on iOS and Android; the caret goes there).
+  if (!items.empty() && items.back().cp == '\n' && int(out.lines.size()) < maxLines) {
+    const Item& ref = items.back();
+    TextLine line;
+    line.height = std::max(ref.lineHeight, ref.ascent + ref.descent);
+    line.top = y;
+    line.baseline = y + (line.height - (ref.ascent + ref.descent)) / 2 + ref.ascent;
+    line.rtl = ref.base & 1;
+    line.sourceStart = line.sourceEnd = int(all.size());
+    y += line.height;
+    out.lines.push_back(std::move(line));
   }
 
   // 3. Tail ellipsis on the last visible line.
@@ -288,6 +314,7 @@ static TextLayoutResult layoutParagraphImpl(const AttributedString& text, const 
   }
   for (auto& line : out.lines) reorderLine(line);
   out.height = y;
+  out.length = int(all.size());
   return out;
 }
 
@@ -303,4 +330,105 @@ TextLayoutResult layoutParagraph(const facebook::react::AttributedString& text,
   g_layoutStats.ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
   return r;
 }
+} // namespace rnwebos
+
+namespace rnwebos {
+
+namespace {
+struct Cluster { int source; float x0, x1; bool rtl; };
+// A line's clusters (source, extent), in display order.
+std::vector<Cluster> clustersOf(const TextLine& line) {
+  std::vector<Cluster> cs;
+  for (const auto& g : line.glyphs) {
+    if (g.source < 0) continue;
+    if (!cs.empty() && cs.back().source == g.source) {
+      cs.back().x0 = std::min(cs.back().x0, g.x);
+      cs.back().x1 = std::max(cs.back().x1, g.x + g.advance);
+    } else {
+      cs.push_back({g.source, g.x, g.x + g.advance, (g.level & 1) != 0});
+    }
+  }
+  return cs;
+}
+int lineOf(const TextLayoutResult& l, int index) {
+  for (int i = 0; i < int(l.lines.size()); ++i)
+    if (index < l.lines[i].sourceEnd || i + 1 == int(l.lines.size())) return i;
+  return 0;
+}
+} // namespace
+
+CaretPosition caretPosition(const TextLayoutResult& layout, int index) {
+  CaretPosition p;
+  if (layout.lines.empty()) return p;
+  p.line = lineOf(layout, index);
+  const TextLine& line = layout.lines[p.line];
+  auto cs = clustersOf(line);
+  // a cluster starting here: its leading edge
+  for (const auto& c : cs)
+    if (c.source == index) { p.x = c.rtl ? c.x1 : c.x0; return p; }
+  // else after the last cluster before it (its trailing edge), then past trailing spaces
+  const Cluster* prev = nullptr;
+  for (const auto& c : cs)
+    if (c.source < index && (!prev || c.source > prev->source)) prev = &c;
+  float x = prev ? (prev->rtl ? prev->x0 : prev->x1) : (line.rtl ? line.width : 0);
+  if (line.trailingStart >= 0)
+    for (int k = 0; k < int(line.trailing.size()) && line.trailingStart + k < index; ++k)
+      x += line.rtl ? -line.trailing[k] : line.trailing[k];
+  p.x = x;
+  return p;
+}
+
+std::vector<int> caretStops(const TextLayoutResult& layout) {
+  std::vector<int> stops;
+  for (const auto& line : layout.lines) {
+    stops.push_back(line.sourceStart);
+    for (const auto& c : clustersOf(line)) stops.push_back(c.source);
+    for (int k = 0; k <= int(line.trailing.size()); ++k)
+      if (line.trailingStart >= 0) stops.push_back(line.trailingStart + k);
+    if (line.breakIndex >= 0) stops.push_back(line.breakIndex);
+  }
+  stops.push_back(layout.length);
+  std::sort(stops.begin(), stops.end());
+  stops.erase(std::unique(stops.begin(), stops.end()), stops.end());
+  return stops;
+}
+
+int caretFromX(const TextLayoutResult& layout, int lineIndex, float x) {
+  if (layout.lines.empty()) return 0;
+  lineIndex = std::clamp(lineIndex, 0, int(layout.lines.size()) - 1);
+  const TextLine& line = layout.lines[lineIndex];
+  int best = line.sourceStart;
+  float bestD = std::numeric_limits<float>::max();
+  for (int s : caretStops(layout)) {
+    if (s < line.sourceStart || s > line.sourceEnd) continue;
+    auto p = caretPosition(layout, s); // (a wrapped line's end is the next line's start)
+    if (p.line != lineIndex) continue;
+    float d = std::fabs(p.x - x);
+    if (d < bestD) { bestD = d; best = s; }
+  }
+  return best;
+}
+
+std::vector<std::pair<float, float>> selectionSpans(const TextLayoutResult& layout, int lineIndex, int start, int end) {
+  std::vector<std::pair<float, float>> spans;
+  if (lineIndex < 0 || lineIndex >= int(layout.lines.size()) || start >= end) return spans;
+  const TextLine& line = layout.lines[lineIndex];
+  for (const auto& c : clustersOf(line))
+    if (c.source >= start && c.source < end) spans.push_back({c.x0, c.x1});
+  if (line.trailingStart >= 0) { // selected trailing spaces, after the glyphs in the line's direction
+    float x = caretPosition(layout, line.trailingStart).x;
+    for (int k = 0; k < int(line.trailing.size()); ++k) {
+      float nx = x + (line.rtl ? -line.trailing[k] : line.trailing[k]);
+      if (line.trailingStart + k >= start && line.trailingStart + k < end) spans.push_back({std::min(x, nx), std::max(x, nx)});
+      x = nx;
+    }
+  }
+  std::sort(spans.begin(), spans.end());
+  std::vector<std::pair<float, float>> merged;
+  for (const auto& sp : spans)
+    if (!merged.empty() && sp.first <= merged.back().second + 0.5f) merged.back().second = std::max(merged.back().second, sp.second);
+    else merged.push_back(sp);
+  return merged;
+}
+
 } // namespace rnwebos

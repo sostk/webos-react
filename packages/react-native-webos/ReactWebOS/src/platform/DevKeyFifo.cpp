@@ -44,11 +44,18 @@ std::vector<DevKeyFifo::Event> DevKeyFifo::pollEvents() {
     else if (std::sscanf(w.c_str(), "wheel %f", &a) == 1) out.push_back({'w', 0, {}, px_, py_, a});
     else {
       static const std::pair<const char*, uint32_t> names[] = {{"left", 37}, {"up", 38}, {"right", 39}, {"down", 40},
-                                                               {"ok", 13}, {"back", 461}, {"backspace", 8}};
+                                                               {"ok", 13}, {"back", 461}, {"backspace", 8},
+                                                               {"home", 36}, {"end", 35}, {"delete", 46}, {"a", 65}};
+      uint32_t mods = 0; // "shift+left", "ctrl+a": keyboard modifiers (kShiftFlag, kCtrlFlag)
+      for (bool more = true; more;) {
+        more = false;
+        if (w.rfind("shift+", 0) == 0) { mods |= kShiftFlag; w.erase(0, 6); more = true; }
+        if (w.rfind("ctrl+", 0) == 0) { mods |= kCtrlFlag; w.erase(0, 5); more = true; }
+      }
       uint32_t code = 0;
       for (auto& [name, c] : names) if (w == name) code = c;
       if (!code && !w.empty()) code = uint32_t(std::strtoul(w.c_str(), nullptr, 10));
-      if (code) out.push_back({'k', code, {}, 0, 0, 0});
+      if (code) out.push_back({'k', code | mods, {}, 0, 0, 0});
     }
   }
   return out;

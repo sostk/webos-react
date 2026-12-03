@@ -202,6 +202,9 @@ bool SDLWindow::pump(int timeoutMs, const std::function<void(const RemoteKey&)>&
         std::memcpy(&code, raw + 20, 4);
         std::memcpy(&sym, raw + 24, 4);
         RemoteKey k{code, int32_t(sym), (state & 0xff) == 1, (state & 0x100) != 0};
+        SDL_Keymod mod = SDL_GetModState();
+        k.shift = (mod & KMOD_SHIFT) != 0;
+        k.ctrl = (mod & KMOD_CTRL) != 0;
         if (e.type == SDL_KEYUP) k.pressed = false;
         if (onKey) onKey(k);
         break;

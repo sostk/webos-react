@@ -8,6 +8,11 @@
 //
 // `value` makes it controlled, with React Native's usual protocol: native reports each change with
 // an event count, and the `text` it receives back with mostRecentEventCount >= that count wins.
+//
+// While editing there is a caret: the keyboard's cursor keys (or a USB keyboard's arrows,
+// Home/End, Shift to select) move it, a Magic Remote click places it, typing replaces the
+// selection. `selection`, `setSelection()` and `onSelectionChange` work as on the other platforms
+// (UTF-16 offsets).
 import * as React from 'react';
 import {useCallback, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import StyleSheet from '../../StyleSheet/StyleSheet';
@@ -29,6 +34,8 @@ function TextInputImpl(props, forwardedRef) {
     onChangeText,
     onSubmitEditing,
     onEndEditing,
+    onSelectionChange,
+    selection,
     onFocus,
     onBlur,
     editable = true,
@@ -73,7 +80,8 @@ function TextInputImpl(props, forwardedRef) {
         instance.clear = () => Commands.setTextAndSelection(instance, eventCountRef.current, '', 0, 0);
         instance.isFocused = () => TextInputState.currentlyFocusedInput() === instance;
         instance.getNativeRef = () => instance;
-        instance.setSelection = () => {};
+        instance.setSelection = (start, end = start) =>
+          Commands.setTextAndSelection(instance, eventCountRef.current, null, start, end);
       }
       if (typeof forwardedRef === 'function') forwardedRef(instance);
       else if (forwardedRef != null) forwardedRef.current = instance;
@@ -92,6 +100,14 @@ function TextInputImpl(props, forwardedRef) {
     },
     [onChange, onChangeText],
   );
+
+  // a `selection` prop applies when it changes (like the other platforms: then the user moves it)
+  const selectionStart = selection?.start;
+  const selectionEnd = selection?.end ?? selectionStart;
+  useLayoutEffect(() => {
+    if (selectionStart == null || hostRef.current == null) return;
+    Commands.setTextAndSelection(hostRef.current, eventCountRef.current, null, selectionStart, selectionEnd);
+  }, [selectionStart, selectionEnd]);
 
   const handleFocus = useCallback(
     event => {
@@ -129,6 +145,7 @@ function TextInputImpl(props, forwardedRef) {
       onChange={handleChange}
       onSubmitEditing={onSubmitEditing}
       onEndEditing={onEndEditing}
+      onSelectionChange={onSelectionChange}
       onFocus={handleFocus}
       onBlur={handleBlur}
     />

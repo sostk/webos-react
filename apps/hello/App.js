@@ -101,9 +101,10 @@ function InputScreen({prompt}) {
         <Text style={label}>multiline, grows with its text (Enter = new line, BACK = done)</Text>
         <TextInput style={field} multiline placeholder="Notes…" placeholderTextColor="#6b7c8f" value={notes}
           onChangeText={t => { setNotes(t); note(`notes: ${JSON.stringify(t)}`); }}
+          onSelectionChange={e => { const {start, end} = e.nativeEvent.selection; note(`notes selection: ${start}-${end}`); }}
           onEndEditing={e => note(`notes end: ${e.nativeEvent.text.split('\n').length} lines`)} autoFocus={!prompt || prompt === 'later'} />
         <Text style={label}>multiline, numberOfLines 4 (scrolls to the caret)</Text>
-        <TextInput style={field} multiline numberOfLines={4} defaultValue={'one\ntwo\nthree'}
+        <TextInput style={field} multiline numberOfLines={4} defaultValue={'one\ntwo\nthree'} selection={{start: 4, end: 7}}
           onEndEditing={e => note(`fixed end: ${JSON.stringify(e.nativeEvent.text)}`)} />
         <Text style={label}>multiline, submitBehavior "submit"</Text>
         <TextInput style={field} multiline submitBehavior="submit"

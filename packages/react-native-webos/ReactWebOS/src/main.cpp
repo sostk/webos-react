@@ -5,6 +5,7 @@
 // Launched by the webOS app manager it gets no arguments: the bundle is <app dir>/index.hbc and
 // output goes to /tmp/<binary>.log.
 #include "LoggingMountingManager.h"
+#include <optional>
 #include <GLES2/gl2.h>
 #include "platform/DevKeyFifo.h"
 #include "platform/SDLWindow.h"
@@ -274,6 +275,15 @@ int main(int argc, char** argv) {
       // While a TextInput is being edited the keyboard panel owns the remote: backspace edits,
       // Enter/OK submits (or starts a new line: submitBehavior), BACK ends editing.
       if (gl->isEditing()) {
+        // the caret: the keyboard panel's cursor keys and a USB keyboard's (Shift selects)
+        using M = rnwebos::CaretMove;
+        auto is = [&](uint32_t code, SDL_Keycode sym) { return k.webosCode == code || k.sym == sym; };
+        std::optional<M> move = is(37, SDLK_LEFT) ? M::Left : is(39, SDLK_RIGHT) ? M::Right
+            : is(38, SDLK_UP) ? M::Up : is(40, SDLK_DOWN) ? M::Down
+            : is(36, SDLK_HOME) ? M::Home : is(35, SDLK_END) ? M::End
+            : (k.ctrl && is(65, SDLK_a)) ? M::All : std::optional<M>();
+        if (move) { gl->moveCaret(*move, k.shift); return; }
+        if (is(46, SDLK_DELETE)) { gl->deleteForward(); return; }
         if (k.webosCode == 8 || k.sym == SDLK_BACKSPACE) gl->backspace();
         else if (k.webosCode == 13 || k.sym == SDLK_RETURN) { if (!k.repeat) gl->enter(); }
         else if (!k.repeat && (k.webosCode == 461 || k.sym == SDLK_ESCAPE || k.sym == SDLK_AC_BACK)) gl->endEditing(false);
@@ -307,7 +317,10 @@ int main(int argc, char** argv) {
       switch (p.kind) {
         case rnwebos::PointerEvent::Kind::Move: gl->focus().focusAt(pt); break;
         case rnwebos::PointerEvent::Kind::Down: break;
-        case rnwebos::PointerEvent::Kind::Up: if (gl->focus().focusAt(pt)) gl->focus().activate(); break;
+        case rnwebos::PointerEvent::Kind::Up:
+          if (gl->isEditing() && gl->placeCaretAt(pt)) break; // a click in the edited field: the caret goes there
+          if (gl->focus().focusAt(pt)) gl->focus().activate();
+          break;
         case rnwebos::PointerEvent::Kind::Wheel: gl->scrollAt(pt, p.wheel * 120); break;
       }
     };
@@ -377,7 +390,14 @@ int main(int argc, char** argv) {
       for (const auto& ev : devKeys.pollEvents()) { // injected input, in order (dev builds)
         using K = rnwebos::PointerEvent::Kind;
         switch (ev.kind) {
-          case 'k': onKey({ev.code, 0, true, false}); onKey({ev.code, 0, false, false}); break;
+          case 'k': {
+            using F = rnwebos::DevKeyFifo;
+            rnwebos::RemoteKey key{ev.code & 0xffffff, 0, true, false, (ev.code & F::kShiftFlag) != 0, (ev.code & F::kCtrlFlag) != 0};
+            onKey(key);
+            key.pressed = false;
+            onKey(key);
+            break;
+          }
           case 't': onText(ev.text); break;
           default:
             onPointer({ev.kind == 'm' ? K::Move : ev.kind == 'd' ? K::Down : ev.kind == 'u' ? K::Up : K::Wheel, ev.x, ev.y, ev.wheel});

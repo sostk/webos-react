@@ -29,6 +29,39 @@ using namespace facebook::react;
 
 namespace rnwebos {
 
+// TextInput text is UTF-8; the editor counts code points; JS counts UTF-16 code units.
+static int cpCount(const std::string& s) {
+  int n = 0;
+  for (unsigned char c : s) n += (c & 0xC0) != 0x80;
+  return n;
+}
+static size_t byteOf(const std::string& s, int cp) { // byte offset of code point cp (or the end)
+  int n = 0;
+  for (size_t i = 0; i < s.size(); ++i)
+    if ((static_cast<unsigned char>(s[i]) & 0xC0) != 0x80 && n++ == cp) return i;
+  return s.size();
+}
+static size_t utf8Len(unsigned char c) { return c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1; }
+static int u16Of(const std::string& s, int cp) {
+  int u = 0, n = 0;
+  for (size_t i = 0; i < s.size() && n < cp; ++n) {
+    size_t len = utf8Len(s[i]);
+    u += len == 4 ? 2 : 1;
+    i += len;
+  }
+  return u;
+}
+static int cpOfU16(const std::string& s, int u16) {
+  int u = 0, n = 0;
+  for (size_t i = 0; i < s.size() && u < u16; ++n) {
+    size_t len = utf8Len(s[i]);
+    u += len == 4 ? 2 : 1;
+    i += len;
+  }
+  return n;
+}
+
+
 static int imageBoxW(const ShadowView& sv, const Mat4& m, const ImageProps& p, float scale);
 static int imageBoxH(const ShadowView& sv, const Mat4& m, const ImageProps& p, float scale);
 
@@ -122,8 +155,23 @@ bool GLMountingManager::drainPending() {
       if (c.name == "focus") beginEditing(c.tag);
       else if (c.name == "blur") { if (editing_ == c.tag) endEditing(false); }
       else if (c.name == "setTextAndSelection" && c.args.isArray() && c.args.size() >= 2) {
+        // [eventCount, text or null, start, end]: ignored if the user has typed since (as Android)
+        auto& e = ed->second;
         int count = c.args[0].isNumber() ? int(c.args[0].asDouble()) : 0;
-        if (count >= ed->second.eventCount && c.args[1].isString()) ed->second.text = c.args[1].asString();
+        if (count < e.eventCount) continue;
+        bool textChanged = c.args[1].isString() && c.args[1].asString() != e.text;
+        if (textChanged) e.text = c.args[1].asString();
+        auto num = [&](size_t i) { return c.args.size() > i && c.args[i].isNumber() ? int(c.args[i].asDouble()) : -1; };
+        int start = num(2), end = num(3);
+        if (start >= 0) {
+          if (end < 0) end = start;
+          if (editing_ != c.tag) e.selectionFromJS = true;
+          setSelection(c.tag, cpOfU16(e.text, start), cpOfU16(e.text, end));
+        } else if (textChanged) {
+          int n = cpCount(e.text);
+          setSelection(c.tag, n, n);
+        }
+        editorDirty_ = true;
       }
       continue;
     }
@@ -650,6 +698,7 @@ const HostView* GLMountingManager::findView(Tag tag) const {
 
 // Controlled input: JS's `text` wins when it answers our latest change (mostRecentEventCount).
 void GLMountingManager::syncEditors() {
+  std::vector<Tag> replaced; // text set by JS: the caret goes to its end
   std::unordered_map<Tag, bool> seen;
   for (auto& [tag, ed] : editors_) seen[tag] = false;
   std::function<void(const ViewTree&, const HostView&)> walk = [&](const ViewTree& tree, const HostView& n) {
@@ -658,6 +707,8 @@ void GLMountingManager::syncEditors() {
       auto& ed = editors_[n.view.tag];
       if (!ed.initialized || (p.mostRecentEventCount >= ed.eventCount && p.text != ed.text)) {
         ed.text = p.text;
+        if (ed.initialized) replaced.push_back(n.view.tag);
+        else ed.anchor = ed.caret = cpCount(ed.text);
         ed.initialized = true;
       }
       seen[n.view.tag] = true;
@@ -671,6 +722,11 @@ void GLMountingManager::syncEditors() {
     if (!alive) {
       if (editing_ == tag) endEditing(false);
       editors_.erase(tag);
+    }
+  for (Tag t : replaced)
+    if (auto it = editors_.find(t); it != editors_.end()) {
+      int n = cpCount(it->second.text);
+      setSelection(t, n, n);
     }
 }
 
@@ -691,7 +747,30 @@ void GLMountingManager::beginEditing(Tag tag) {
   caretEpoch_ = lastTick_;
   caretOn_ = true;
   editorDirty_ = true;
+  auto& ed = editors_[tag];
+  ed.goalX = -1;
+  if (ed.selectionFromJS) setSelection(tag, ed.anchor, ed.caret);
+  else setSelection(tag, cpCount(ed.text), cpCount(ed.text));
+  ed.selectionFromJS = false;
   if (keyboard_) keyboard_(true);
+}
+
+void GLMountingManager::setSelection(Tag tag, int anchor, int caret) {
+  auto it = editors_.find(tag);
+  if (it == editors_.end()) return;
+  auto& ed = it->second;
+  const int n = cpCount(ed.text);
+  ed.anchor = std::clamp(anchor, 0, n);
+  ed.caret = std::clamp(caret, 0, n);
+  editorDirty_ = true;
+  if (editing_ == tag) { caretEpoch_ = lastTick_; caretOn_ = true; }
+  int a = u16Of(ed.text, std::min(ed.anchor, ed.caret)), b = u16Of(ed.text, std::max(ed.anchor, ed.caret));
+  if (a == ed.sentStart && b == ed.sentEnd) return;
+  ed.sentStart = a;
+  ed.sentEnd = b;
+  const HostView* v = findView(tag);
+  if (v && v->view.eventEmitter)
+    std::static_pointer_cast<const WebOSTextInputEventEmitter>(v->view.eventEmitter)->onSelectionChange(a, b);
 }
 
 void GLMountingManager::emitChange(Tag tag) {
@@ -705,38 +784,153 @@ void GLMountingManager::emitChange(Tag tag) {
 
 void GLMountingManager::insertText(const std::string& utf8) {
   if (editing_ < 0 || utf8.empty()) return;
+  replaceSelection(utf8);
+}
+
+// The selection becomes utf8 (whole code points, up to maxLength; newlines only when multiline);
+// the caret goes after it.
+void GLMountingManager::replaceSelection(const std::string& utf8) {
+  if (editing_ < 0) return;
   const HostView* v = findView(editing_);
   auto& ed = editors_[editing_];
-  int maxLength = v && v->view.props ? static_cast<const WebOSTextInputProps&>(*v->view.props).maxLength : 0;
-  bool multiline = v && v->view.props && static_cast<const WebOSTextInputProps&>(*v->view.props).multiline;
+  const auto* props = v && v->view.props ? &static_cast<const WebOSTextInputProps&>(*v->view.props) : nullptr;
+  const int maxLength = props ? props->maxLength : 0;
+  const bool multiline = props && props->multiline;
+  const int lo = std::min(ed.anchor, ed.caret), hi = std::max(ed.anchor, ed.caret);
+  int count = cpCount(ed.text) - (hi - lo);
   std::string add;
-  size_t count = 0;
-  for (unsigned char ch : ed.text) count += (ch & 0xC0) != 0x80;
-  for (size_t i = 0; i < utf8.size();) { // append whole code points up to maxLength
-    size_t len = 1;
+  int added = 0;
+  for (size_t i = 0; i < utf8.size();) {
     unsigned char c = utf8[i];
-    if (c >= 0xF0) len = 4; else if (c >= 0xE0) len = 3; else if (c >= 0xC0) len = 2;
-    if (maxLength > 0 && int(count) >= maxLength) break;
+    size_t len = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
+    if (maxLength > 0 && count >= maxLength) break;
     if (c == '\r' || (c == '\n' && !multiline)) { i += len; continue; } // one line, or \n only
     add.append(utf8, i, len);
     i += len;
     count++;
+    added++;
   }
-  if (add.empty()) return;
-  ed.text += add;
-  caretEpoch_ = lastTick_;
+  if (add.empty() && lo == hi) return;
+  const size_t b0 = byteOf(ed.text, lo), b1 = byteOf(ed.text, hi);
+  ed.text.replace(b0, b1 - b0, add);
+  ed.goalX = -1;
+  ed.anchor = ed.caret = lo + added; // before the change event, which reads it
   emitChange(editing_);
+  setSelection(editing_, lo + added, lo + added);
+}
+
+// Caret stops from the field's last layout (cluster boundaries), up to n; every code point if it
+// hasn't been painted yet.
+static std::vector<int> stopsFor(const TextLayoutResult& layout, bool laidOut, int n) {
+  std::vector<int> stops;
+  if (laidOut) {
+    for (int s : caretStops(layout))
+      if (s <= n) stops.push_back(s);
+  }
+  if (stops.empty() || stops.back() != n) {
+    stops.clear();
+    for (int i = 0; i <= n; ++i) stops.push_back(i);
+  }
+  return stops;
 }
 
 void GLMountingManager::backspace() {
   if (editing_ < 0) return;
   auto& ed = editors_[editing_];
-  if (ed.text.empty()) return;
-  size_t i = ed.text.size() - 1;
-  while (i > 0 && (static_cast<unsigned char>(ed.text[i]) & 0xC0) == 0x80) --i; // whole code point
-  ed.text.erase(i);
-  caretEpoch_ = lastTick_;
-  emitChange(editing_);
+  if (ed.anchor == ed.caret) {
+    if (ed.caret == 0) return;
+    ed.anchor = ed.caret - 1; // one code point, as phones do (a cluster's marks one by one)
+  }
+  replaceSelection({});
+}
+
+void GLMountingManager::deleteForward() {
+  if (editing_ < 0) return;
+  auto& ed = editors_[editing_];
+  if (ed.anchor == ed.caret) {
+    const int n = cpCount(ed.text);
+    if (ed.caret >= n) return;
+    refreshEditorLayout(editing_, ed);
+    int next = n;
+    for (int st : stopsFor(ed.layout, ed.laidOut, n))
+      if (st > ed.caret) { next = st; break; }
+    ed.anchor = next; // a whole cluster
+  }
+  replaceSelection({});
+}
+
+void GLMountingManager::moveCaret(CaretMove move, bool extend) {
+  if (editing_ < 0) return;
+  auto& ed = editors_[editing_];
+  const HostView* v = findView(editing_);
+  const bool multiline = v && v->view.props && static_cast<const WebOSTextInputProps&>(*v->view.props).multiline;
+  const int n = cpCount(ed.text);
+  if (move == CaretMove::All) { ed.goalX = -1; setSelection(editing_, 0, n); return; }
+  refreshEditorLayout(editing_, ed);
+  const auto stops = stopsFor(ed.layout, ed.laidOut, n);
+  const bool laidOut = ed.laidOut && !ed.layout.lines.empty();
+  const CaretPosition at = laidOut ? caretPosition(ed.layout, ed.caret) : CaretPosition{};
+  const TextLine* line = laidOut ? &ed.layout.lines[at.line] : nullptr;
+  const int lo = std::min(ed.anchor, ed.caret), hi = std::max(ed.anchor, ed.caret);
+  int to = ed.caret;
+  float goal = -1;
+  switch (move) {
+    case CaretMove::Left:
+    case CaretMove::Right: {
+      // the arrow's direction on screen: backwards in a right-to-left line
+      const bool forward = (move == CaretMove::Right) != (line && line->rtl);
+      if (!extend && lo != hi) { to = forward ? hi : lo; break; } // collapse the selection
+      if (forward) {
+        to = n;
+        for (int st : stops) if (st > ed.caret) { to = st; break; }
+      } else {
+        to = 0;
+        for (int st : stops) if (st < ed.caret) to = st;
+      }
+      break;
+    }
+    case CaretMove::Home:
+    case CaretMove::End:
+      if (!line) { to = move == CaretMove::Home ? 0 : n; break; }
+      if (move == CaretMove::Home) to = line->sourceStart;
+      else if (line->breakIndex >= 0) to = line->breakIndex;              // before the newline
+      else if (at.line + 1 < int(ed.layout.lines.size())) {               // a wrapped line: before its end
+        to = line->sourceStart;
+        for (int st : stops) if (st < line->sourceEnd) to = std::max(to, st);
+      } else to = n;
+      break;
+    case CaretMove::Up:
+    case CaretMove::Down: {
+      if (!multiline || !line) return; // one line: nothing above or below
+      auto dxOf = [&](int l) { return l < int(ed.lineDx.size()) ? ed.lineDx[l] : 0.0f; };
+      goal = ed.goalX >= 0 ? ed.goalX : at.x + dxOf(at.line); // on screen, so alignment is kept
+      const int target = at.line + (move == CaretMove::Up ? -1 : 1);
+      if (target < 0) to = 0;
+      else if (target >= int(ed.layout.lines.size())) to = n;
+      else to = std::min(n, caretFromX(ed.layout, target, goal - dxOf(target)));
+      break;
+    }
+    case CaretMove::All: break;
+  }
+  setSelection(editing_, extend ? ed.anchor : to, to);
+  ed.goalX = goal;
+}
+
+bool GLMountingManager::placeCaretAt(Point p) {
+  if (editing_ < 0) return false;
+  auto& ed = editors_[editing_];
+  if (!ed.laidOut || ed.layout.lines.empty()) return false;
+  refreshEditorLayout(editing_, ed);
+  if (p.x < ed.boxX || p.y < ed.boxY || p.x >= ed.boxX + ed.boxW || p.y >= ed.boxY + ed.boxH) return false;
+  const auto& lines = ed.layout.lines;
+  const float y = p.y - ed.originY;
+  int l = 0;
+  while (l + 1 < int(lines.size()) && y >= lines[l].top + lines[l].height) ++l;
+  const float dx = l < int(ed.lineDx.size()) ? ed.lineDx[l] : 0;
+  const int at = std::min(cpCount(ed.text), caretFromX(ed.layout, l, p.x - ed.originX - dx));
+  ed.goalX = -1;
+  setSelection(editing_, at, at);
+  return true;
 }
 
 void GLMountingManager::enter() {
@@ -771,6 +965,37 @@ void GLMountingManager::endEditing(bool submit) {
   }
 }
 
+// A TextInput line's width without the caret sentinel, and its x offset for the alignment.
+static float editorLineWidth(const TextLine& line, int sentinel) {
+  float w = line.width;
+  for (const auto& g : line.glyphs)
+    if (g.fragment == sentinel) w -= g.advance;
+  return std::max(0.0f, w);
+}
+static float editorLineDx(const TextLine& line, float w, TextAlignment align, float cw) {
+  if (align == TextAlignment::Center) return (cw - w) / 2;
+  if (alignsRight(align, line.rtl)) return cw - w;
+  return 0.0f;
+}
+
+void GLMountingManager::refreshEditorLayout(Tag tag, Editor& ed) {
+  if (!ed.laidOut || ed.laidText == ed.text) return;
+  const HostView* v = findView(tag);
+  if (!v || !v->view.props) return;
+  const auto& props = static_cast<const WebOSTextInputProps&>(*v->view.props);
+  ParagraphAttributes para;
+  para.maximumNumberOfLines = props.multiline ? 0 : 1;
+  const float wrap = props.multiline ? ed.contentW : std::numeric_limits<float>::infinity();
+  AttributedString body = webosTextInputCaretString(props, ed.text);
+  const int sentinel = int(body.getFragments().size()) - 1;
+  ed.layout = layoutParagraph(body, para, wrap, ed.scale);
+  const TextAlignment align = props.textAttributes.alignment.value_or(TextAlignment::Natural);
+  ed.lineDx.clear();
+  for (const auto& line : ed.layout.lines)
+    ed.lineDx.push_back(editorLineDx(line, editorLineWidth(line, sentinel), align, ed.contentW));
+  ed.laidText = ed.text;
+}
+
 void GLMountingManager::paintTextInput(const ShadowView& sv, const Mat4& model, float opacity, float scale) {
   const auto& props = static_cast<const WebOSTextInputProps&>(*sv.props);
   auto it = editors_.find(sv.tag);
@@ -796,23 +1021,21 @@ void GLMountingManager::paintTextInput(const ShadowView& sv, const Mat4& model, 
     placeholderLayout = layoutParagraph(*placeholder, para, wrap, scale);
   }
 
-  // the caret: where the sentinel landed
+  // the caret (the selection's moving end); at the end of the text it is where the sentinel landed
   const TextLine* caretLine = nullptr;
   float caretX = 0;
-  for (const auto& line : layout.lines)
-    for (const auto& g : line.glyphs)
-      if (g.fragment == sentinel) { caretLine = &line; caretX = g.x; }
-  auto lineWidth = [&](const TextLine& line) { // without the sentinel
-    float w = line.width;
-    for (const auto& g : line.glyphs)
-      if (g.fragment == sentinel) w -= g.advance;
-    return std::max(0.0f, w);
-  };
-  auto lineDx = [&](const TextLine& line, float w) {
-    if (align == TextAlignment::Center) return (cw - w) / 2;
-    if (alignsRight(align, line.rtl)) return cw - w;
-    return 0.0f;
-  };
+  int selLo = 0, selHi = 0;
+  if (editing && it != editors_.end() && !layout.lines.empty()) {
+    const int n = cpCount(text);
+    const auto& ed = it->second;
+    selLo = std::clamp(std::min(ed.anchor, ed.caret), 0, n);
+    selHi = std::clamp(std::max(ed.anchor, ed.caret), 0, n);
+    CaretPosition cp = caretPosition(layout, std::clamp(ed.caret, 0, n));
+    caretLine = &layout.lines[cp.line];
+    caretX = cp.x;
+  }
+  auto lineWidth = [&](const TextLine& line) { return editorLineWidth(line, sentinel); };
+  auto lineDx = [&](const TextLine& line, float w) { return editorLineDx(line, w, align, cw); };
 
   // offsets: single line, vertically centred and scrolled left to keep the caret in view; multiline,
   // from the top and scrolled up to keep the caret's line in view
@@ -840,6 +1063,24 @@ void GLMountingManager::paintTextInput(const ShadowView& sv, const Mat4& model, 
   }
 
   pushClip(model[12] + in.left * scale, model[13] + in.top * scale, cw * scale, ch * scale);
+  auto attrs = TextAttributes::defaultTextAttributes();
+  attrs.apply(props.textAttributes);
+  const SharedColor caretColor = props.selectionColor ? props.selectionColor
+      : (attrs.foregroundColor ? attrs.foregroundColor : colorFromRGBA(0, 0, 0, 255));
+  if (editing && selHi > selLo) { // the selection, under the text: selectionColor (else the caret's) at 40%
+    BoxStyle hl;
+    hl.fill = toRGBA(caretColor);
+    hl.opacity = opacity * 0.4f;
+    for (int l = 0; l < int(layout.lines.size()); ++l) {
+      const auto& line = layout.lines[l];
+      float lx = in.left + sx + lineDx(line, lineWidth(line));
+      for (auto [x0, x1] : selectionSpans(layout, l, selLo, selHi)) {
+        hl.width = (x1 - x0) * scale;
+        hl.height = line.height * scale;
+        painter_.drawBox(mat4Mul(model, mat4Translate((lx + x0) * scale, (in.top + dy + line.top) * scale)), hl);
+      }
+    }
+  }
   std::vector<GLPainter::GlyphQuad> quads;
   auto addGlyphs = [&](const TextLayoutResult& l, const AttributedString& s, int skip) {
     const auto& frags = s.getFragments();
@@ -857,21 +1098,34 @@ void GLMountingManager::paintTextInput(const ShadowView& sv, const Mat4& model, 
   if (placeholderLayout) addGlyphs(*placeholderLayout, *placeholder, -1);
   addGlyphs(layout, body, sentinel);
   painter_.drawGlyphs(model, quads, opacity);
-  if (editing && caretOn_ && caretLine) {
-    auto attrs = TextAttributes::defaultTextAttributes();
-    attrs.apply(props.textAttributes);
+  if (editing && caretOn_ && caretLine && selHi == selLo) {
     float h = caretLine->height;
     BoxStyle caret;
     caret.width = std::max(2.0f, scale * 2);
     caret.height = h * 0.8f * scale;
-    caret.fill = toRGBA(props.selectionColor ? props.selectionColor
-                        : (attrs.foregroundColor ? attrs.foregroundColor : colorFromRGBA(0, 0, 0, 255)));
+    caret.fill = toRGBA(caretColor);
     caret.opacity = opacity;
     float cx = in.left + sx + lineDx(*caretLine, lineWidth(*caretLine)) + caretX;
     float cy = in.top + dy + caretLine->top + h * 0.1f;
     painter_.drawBox(mat4Mul(model, mat4Translate(cx * scale, cy * scale)), caret);
   }
   popClip();
+  if (editing && it != editors_.end()) { // for caret moves and pointer hits
+    auto& ed = it->second;
+    ed.layout = layout;
+    ed.lineDx.clear();
+    for (const auto& line : layout.lines) ed.lineDx.push_back(lineDx(line, lineWidth(line)));
+    ed.originX = model[12] / scale + in.left + sx;
+    ed.originY = model[13] / scale + pan_ + in.top + dy;
+    ed.boxX = model[12] / scale;
+    ed.boxY = model[13] / scale + pan_;
+    ed.boxW = lm.frame.size.width;
+    ed.boxH = lm.frame.size.height;
+    ed.laidOut = true;
+    ed.laidText = text;
+    ed.contentW = cw;
+    ed.scale = scale;
+  }
 }
 
 } // namespace rnwebos

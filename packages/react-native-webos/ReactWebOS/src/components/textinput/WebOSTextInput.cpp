@@ -59,6 +59,10 @@ void WebOSTextInputEventEmitter::onSubmitEditing(const std::string& text, int ev
 void WebOSTextInputEventEmitter::onEndEditing(const std::string& text, int eventCount) const {
   dispatchEvent("endEditing", textPayload(text, eventCount), RawEvent::Category::Discrete);
 }
+void WebOSTextInputEventEmitter::onSelectionChange(int start, int end) const {
+  dispatchEvent("selectionChange", folly::dynamic::object("selection", folly::dynamic::object("start", start)("end", end)),
+                RawEvent::Category::Discrete);
+}
 
 static std::string shownText(const WebOSTextInputProps& props, const std::string& text) {
   if (!props.secureTextEntry) return text;
@@ -92,8 +96,6 @@ AttributedString webosTextInputDisplayString(const WebOSTextInputProps& props, c
   std::string shown;
   if (!text.empty()) {
     shown = shownText(props, text);
-    // measured, a trailing newline already starts the next line
-    if (forMeasure && props.multiline && shown.back() == '\n') shown += ' ';
   } else if (!props.placeholder.empty()) {
     shown = props.placeholder;
     attrs.foregroundColor = props.placeholderTextColor ? props.placeholderTextColor : colorFromRGBA(128, 128, 128, 255);
