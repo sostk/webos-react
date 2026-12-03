@@ -1,0 +1,4 @@
+{
+  "react-native-nitro-modules": ["libNitroModules.so"],
+  "react-native-mmkv": ["libNitroMmkv.so"]
+}

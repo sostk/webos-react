@@ -51,6 +51,16 @@ for p in "$ROOT"/patches/hermes/*.patch; do
   if patch -d "$TP/hermes" -p1 -R --dry-run -s -f < "$p" >/dev/null 2>&1; then continue; fi   # already applied
   patch -d "$TP/hermes" -p1 -s < "$p" && echo "applied $(basename "$p")"
 done
+# Tencent's MMKV core (BSD-3-Clause), for react-native-mmkv's webOS native module
+# (packages/react-native-webos/modules/react-native-mmkv): the version its Android build pins
+MMKV=2.4.1
+get "https://github.com/Tencent/MMKV/archive/refs/tags/v$MMKV.tar.gz" mmkv.tgz
+if [ ! -f "$TP/mmkv/.done" ] || [ "$(cat "$TP/mmkv/.done")" != "$MMKV" ]; then
+  rm -rf "$TP/mmkv"; mkdir -p "$TP/mmkv"
+  tar -xzf "$DL/mmkv.tgz" -C "$TP/mmkv" --strip-components=1 "MMKV-$MMKV/Core" "MMKV-$MMKV/LICENSE.TXT"
+  echo "$MMKV" > "$TP/mmkv/.done"
+fi
+
 # ICU headers: common/unicode and i18n/unicode -> third_party/icu/include/unicode
 if [ ! -f "$TP/icu/.done" ]; then
   rm -rf "$TP/icu"; mkdir -p "$TP/icu/include/unicode"; T=$(mktemp -d)

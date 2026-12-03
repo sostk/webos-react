@@ -12,3 +12,4 @@ examples/*/build/
 /third_party/webos-userland/
 /third_party/sheenbidi/
 /third_party/icu/
+/third_party/mmkv/

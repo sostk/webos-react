@@ -125,7 +125,15 @@ export const JS_CHECKS = [
     const M = require('react-native-mmkv');
     const s = M.createMMKV ? M.createMMKV() : new M.MMKV();
     s.set('k', 'v');
-    return `get -> ${s.getString('k')}`;
+    // kept across launches (and reinstalls) in the app's data directory
+    const launches = (s.getNumber('launches') ?? 0) + 1;
+    s.set('launches', launches);
+    const e = M.createMMKV ? M.createMMKV({id: 'secret', encryptionKey: 'k3y'}) : new M.MMKV({id: 'secret', encryptionKey: 'k3y'});
+    e.set('pin', 1234);
+    const buf = new Uint8Array([1, 2, 3]).buffer;
+    s.set('bytes', buf);
+    if (s.getString('k') !== 'v' || e.getNumber('pin') !== 1234) throw new Error('read back wrong');
+    return `get -> ${s.getString('k')} · launch #${launches} · encrypted ${e.getNumber('pin')} · bytes ${new Uint8Array(s.getBuffer('bytes')).join(',')} · keys ${s.getAllKeys().sort().join(',')}`;
   }},
 ];
 

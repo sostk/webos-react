@@ -3,10 +3,14 @@
 #include <react-native-webos/NativeModule.h>
 
 #include <dirent.h>
+#include <errno.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <dlfcn.h>
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -21,10 +25,28 @@ std::map<std::string, NativeModuleFactory> g_factories;
 
 } // namespace
 
+// The app's data directory for modules (RNW_DATA_DIR): <app>/.data when the app's directory is
+// writable (Developer Mode and Homebrew installs: it survives reinstalls and firmware updates and
+// goes with the app), else /.data in the app's jail (a store install's directory is read-only; the
+// jail survives reinstalls), else /tmp (lost at reboot).
+static std::string dataDirectory(const std::string& appDir) {
+  for (const std::string& base : {appDir, std::string("/")}) {
+    if (access(base.c_str(), W_OK) != 0) continue;
+    std::string dir = base == "/" ? "/.data" : base + "/.data";
+    if (mkdir(dir.c_str(), 0700) == 0 || errno == EEXIST)
+      if (access(dir.c_str(), W_OK) == 0) return dir;
+  }
+  std::string dir = "/tmp/" + std::to_string(getuid()) + "-data";
+  mkdir(dir.c_str(), 0700);
+  std::printf("[modules] no persistent data directory: %s (lost at reboot)\n", dir.c_str());
+  return dir;
+}
+
 void loadNativeModuleLibraries(const std::string& appDir) {
   std::lock_guard lock(g_mutex);
   if (g_loaded) return;
   g_loaded = true;
+  if (!std::getenv("RNW_DATA_DIR")) setenv("RNW_DATA_DIR", dataDirectory(appDir).c_str(), 1);
   const std::string dir = appDir + "/lib/modules";
   DIR* d = opendir(dir.c_str());
   if (!d) return;

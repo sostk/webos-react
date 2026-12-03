@@ -114,9 +114,30 @@ function createProject(options = {}) {
     try {
       deps = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).dependencies ?? {};
     } catch {}
-    for (const name of Object.keys(deps)) {
+    // every installed package the app depends on, directly or through others (Nitro comes with
+    // the libraries built on it): its own webos/modules, and react-native-webos's prebuilt
+    // modules for it (scripts/build-modules.sh) when they were built from the installed version
+    const rnw = packageDir(root, 'react-native-webos');
+    const seenPkgs = new Set();
+    const queue = Object.keys(deps);
+    while (queue.length) {
+      const name = queue.shift();
+      if (seenPkgs.has(name)) continue;
+      seenPkgs.add(name);
       const dir = packageDir(root, name);
-      if (dir) sources.push(path.join(dir, 'webos', 'modules'));
+      if (!dir) continue;
+      sources.push(path.join(dir, 'webos', 'modules'));
+      let pkg = {};
+      try {
+        pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+      } catch {}
+      queue.push(...Object.keys(pkg.dependencies ?? {}), ...Object.keys(pkg.peerDependencies ?? {}));
+      const prebuilt = rnw && path.join(rnw, 'prebuilt', name);
+      if (prebuilt && fs.existsSync(prebuilt)) {
+        const built = fs.readFileSync(path.join(prebuilt, 'version'), 'utf8').trim();
+        if (built === pkg.version) sources.push(prebuilt);
+        else console.warn(`warning: ${name} is ${pkg.version}, react-native-webos's native module for it was built from ${built}: not packaged (rebuild with scripts/build-modules.sh)`);
+      }
     }
     const dest = path.join(stage, 'lib', 'modules');
     const seen = new Map();

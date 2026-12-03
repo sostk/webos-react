@@ -12,6 +12,13 @@
 //     return std::make_shared<Hello>(jsInvoker);
 //   }});
 //
+// A library that registers no TurboModules (only, say, Nitro Hybrid Objects from a static
+// initializer) still says it was built for this runtime: RNW_NATIVE_MODULES().
+//
+// The runtime sets RNW_DATA_DIR to the app's data directory, where a module may keep files: the
+// app's own directory when it is writable (it survives reinstalls and goes with the app), else its
+// jail's root.
+//
 // The runtime loads a module only if it was built for the same ABI (RNW_MODULE_ABI: this API's
 // version, React Native's, the compiler's and the C++ string ABI): rebuild modules with each runtime.
 #include <ReactCommon/CallInvoker.h>
@@ -48,7 +55,7 @@ struct NativeModuleLibrary {
 #define RNW_NATIVE_MODULES(...)                                                                \
   extern "C" __attribute__((visibility("default"))) const rnwebos::NativeModuleLibrary*         \
   rnw_native_modules() {                                                                       \
-    static const rnwebos::NativeModuleEntry entries[] = {__VA_ARGS__, {nullptr, nullptr}};     \
+    static const rnwebos::NativeModuleEntry entries[] = {__VA_ARGS__ __VA_OPT__(, ){nullptr, nullptr}}; \
     static const rnwebos::NativeModuleLibrary library{RNW_MODULE_ABI, entries};                \
     return &library;                                                                           \
   }

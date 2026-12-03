@@ -48,6 +48,22 @@ The toolchain is the runtime's: the webosbrew NDK (`WEBOS_SDK`, default `~/webos
 2.12, so a module loads on webOS 1 and later. The headers come from this repository's
 `third_party` (run `scripts/fetch-deps.sh` once).
 
+## Files
+
+The runtime sets `RNW_DATA_DIR` before it loads modules: the app's data directory, where a module
+may keep files. It is `<app>/.data` when the app's directory is writable (Developer Mode and
+Homebrew Channel installs: kept across reinstalls and firmware updates, removed with the app), else
+`/.data` in the app's jail. Apps run jailed, as their own user: `/tmp` is writable but cleared at
+reboot.
+
+## Libraries other modules link against
+
+`rnwebos_native_module(<target> SHARED_API ...)` keeps a library's symbols visible, for a core that
+other modules link with `target_link_libraries` (as `packages/react-native-webos/modules` does for
+Nitro: `libNitroMmkv.so` needs `libNitroModules.so`, so both share one registry). Every module
+finds such libraries beside it (`$ORIGIN`). A library that registers no TurboModules of its own
+still declares `RNW_NATIVE_MODULES()`.
+
 ## Packaging
 
 `react-native package-webos` / `run-webos` copy `webos/modules/*.so` from the app and from each of
