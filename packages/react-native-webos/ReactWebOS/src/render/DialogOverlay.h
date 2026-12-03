@@ -33,6 +33,10 @@ class DialogOverlay {
   bool isOpen() const { return open_; }
   bool onKey(uint32_t webosCode);                     // UI thread; true = consumed, repaint
   bool onText(const std::string& utf8);               // UI thread: typed text, while the field is edited
+  // Magic Remote (points): hovering a button focuses it, a click chooses it (on the field: edits
+  // it); a click elsewhere is the OK key (the highlighted button). Returns true if the dialog
+  // changed (repaint). With the pointer shown, the remote's OK is a click, not a key.
+  bool onPointer(float x, float y, bool click);
   bool isEditing() const { return open_ && editing_; }
   void keyboardClosed() { editing_ = false; } // the TV closed the panel: the field stays, unedited
   void setKeyboardHandler(std::function<void(bool)> h) { keyboard_ = std::move(h); }
@@ -51,6 +55,9 @@ class DialogOverlay {
   std::vector<std::pair<DialogSpec, DialogResult>> queue_; // shown one after another
   bool open_ = false;
   int focused_ = 0;
+  struct HitRect { float x, y, w, h; bool contains(float px, float py) const { return px >= x && py >= y && px < x + w && py < y + h; } };
+  std::vector<HitRect> buttonRects_; // as last painted (points)
+  HitRect fieldRect_{0, 0, 0, 0};
 };
 
 } // namespace rnwebos

@@ -63,6 +63,37 @@ bool DialogOverlay::onText(const std::string& utf8) {
   return true;
 }
 
+bool DialogOverlay::onPointer(float x, float y, bool click) {
+  if (!open_) return false;
+  for (size_t i = 0; i < buttonRects_.size(); ++i) {
+    if (!buttonRects_[i].contains(x, y)) continue;
+    bool changed = focused_ != int(i) || fieldFocused_;
+    focused_ = int(i);
+    if (fieldFocused_) {
+      if (editing_) setEditing(false);
+      fieldFocused_ = false;
+    }
+    if (click) {
+      finish(int(i));
+      return true;
+    }
+    return changed;
+  }
+  if (queue_.front().first.prompt && fieldRect_.contains(x, y)) {
+    bool changed = !fieldFocused_;
+    fieldFocused_ = true;
+    if (click && !editing_) {
+      setEditing(true);
+      return true;
+    }
+    return changed;
+  }
+  // a click on neither: OK with the pointer shown is a click wherever the pointer is, so it does
+  // what the OK key does (the highlighted button), as the viewer expects from what they see
+  if (click) return onKey(13);
+  return false;
+}
+
 bool DialogOverlay::onKey(uint32_t code) {
   if (!open_) return false;
   const auto& s = queue_.front().first;
@@ -184,6 +215,7 @@ void DialogOverlay::paint(GLPainter& painter, int fbW, int fbH, float scale) {
     for (float& w : field.borderWidths) w = 3 * scale;
     field.border = fieldFocused_ ? rgba(97, 218, 251) : rgba(45, 58, 74);
     painter.drawBox(mat4Translate(fx * scale, y * scale), field);
+    fieldRect_ = {fx, y, fw, fieldH};
     // the text and, while editing, a caret after it (a sentinel fragment marks where)
     std::string shown;
     if (s.secure) { for (unsigned char c : text_) if ((c & 0xC0) != 0x80) shown += "\xE2\x80\xA2"; }
@@ -223,6 +255,7 @@ void DialogOverlay::paint(GLPainter& painter, int fbW, int fbH, float scale) {
   }
   y += 40;
   float bx = x0 + W - pad - buttonsW; // right-aligned row
+  buttonRects_.clear();
   for (size_t i = 0; i < s.buttons.size(); ++i) {
     bool focused = int(i) == focused_ && !fieldFocused_;
     bool destructive = std::find(s.destructive.begin(), s.destructive.end(), int(i)) != s.destructive.end();
@@ -230,6 +263,7 @@ void DialogOverlay::paint(GLPainter& painter, int fbW, int fbH, float scale) {
     BoxStyle btn;
     btn.width = bw * scale;
     btn.height = bH * scale;
+    buttonRects_.push_back({bx, y, bw, bH});
     for (float& r : btn.radii) r = 14 * scale;
     btn.fill = focused ? (destructive ? rgba(230, 57, 70) : rgba(97, 218, 251)) : rgba(45, 58, 74);
     painter.drawBox(mat4Translate(bx * scale, y * scale), btn);

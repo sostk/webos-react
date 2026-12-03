@@ -507,7 +507,12 @@ int main(int argc, char** argv) {
     // Magic Remote: hovering focuses (LG convention), click = OK on what is under the pointer,
     // wheel scrolls the ScrollView under the pointer. Window pixels -> RN points via scale.
     auto onPointer = [&](const rnwebos::PointerEvent& p) {
-      if (gl->dialog().isOpen()) return; // modal
+      if (gl->dialog().isOpen()) { // modal: the pointer chooses among its buttons (OK is a click then)
+        using K = rnwebos::PointerEvent::Kind;
+        if ((p.kind == K::Move || p.kind == K::Up) && gl->dialog().onPointer(p.x / scale, p.y / scale, p.kind == K::Up))
+          dirty = true;
+        return;
+      }
       Point pt{p.x / scale, p.y / scale + gl->pan()}; // the UI may be panned up above the keyboard
       switch (p.kind) {
         case rnwebos::PointerEvent::Kind::Move: gl->focus().focusAt(pt); break;
