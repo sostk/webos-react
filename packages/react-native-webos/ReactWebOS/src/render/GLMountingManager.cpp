@@ -383,9 +383,7 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
       }
       if (clips || node.children.empty()) return;
     }
-    if (visible && (box.fill.a > 0 || (box.border.a > 0 && (box.borderWidths[0] > 0 || box.borderWidths[1] > 0 ||
-                                                box.borderWidths[2] > 0 || box.borderWidths[3] > 0))))
-      painter_.drawBox(model, box);
+    if (visible) paintBox(props, model, box, scale);
     if (!visible) {
     } else if (sv.state && std::strcmp(sv.componentName, "Paragraph") == 0) paintParagraph(sv, model, opacity, scale);
     else if (std::strcmp(sv.componentName, "Image") == 0) paintImage(sv, model, box.radii, opacity, scale);
@@ -425,6 +423,172 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
     if (const HostView* c = tree.find(child)) paint(tree, *c, childModel, opacity, scale);
   }
   if (clips) popClip();
+}
+
+// CSS colour stops -> at most kMaxStops positions in 0..1 of `length` (px): a missing first is 0,
+// a missing last 1, missing ones between are spread evenly, none goes back before the one before.
+// Transition hints (stops without a colour) are dropped.
+static void resolveStops(const std::vector<ColorStop>& in, float length, float scale, GradientStyle& g) {
+  std::vector<std::pair<RGBA, std::optional<float>>> stops;
+  for (const auto& s : in) {
+    if (!s.color) continue;
+    std::optional<float> p;
+    if (s.position.unit == UnitType::Percent) p = s.position.value / 100.0f;
+    else if (s.position.unit == UnitType::Point && length > 0) p = s.position.value * scale / length;
+    stops.push_back({toRGBA(s.color), p});
+  }
+  if (stops.empty()) { g.count = 0; return; }
+  if (!stops.front().second) stops.front().second = 0.0f;
+  if (stops.size() > 1 && !stops.back().second) stops.back().second = 1.0f;
+  float maxSoFar = *stops.front().second;
+  for (auto& s : stops)
+    if (s.second) s.second = maxSoFar = std::max(maxSoFar, *s.second);
+  for (size_t i = 1; i < stops.size(); ++i) {
+    if (stops[i].second) continue;
+    size_t j = i;
+    while (!stops[j].second) ++j; // the last one is set
+    float a = *stops[i - 1].second, b = *stops[j].second;
+    for (size_t k = i; k < j; ++k) stops[k].second = a + (b - a) * float(k - i + 1) / float(j - i + 1);
+    i = j;
+  }
+  if (stops.size() > size_t(GradientStyle::kMaxStops)) {
+    static bool warned = false;
+    if (!warned) std::printf("[gradient] more than %d colour stops: the rest are dropped\n", GradientStyle::kMaxStops);
+    warned = true;
+    stops.resize(GradientStyle::kMaxStops);
+  }
+  g.count = int32_t(stops.size());
+  for (size_t i = 0; i < stops.size(); ++i) {
+    g.colors[i] = stops[i].first;
+    g.stops[i] = *stops[i].second;
+  }
+}
+
+static bool toGradient(const BackgroundImage& image, float w, float h, float scale, GradientStyle& g) {
+  auto res = [scale](const ValueUnit& v, float ref) {
+    return v.unit == UnitType::Point ? v.value * scale : v.unit == UnitType::Percent ? v.value * ref / 100.0f : 0.0f;
+  };
+  if (const auto* lin = std::get_if<LinearGradient>(&image)) {
+    float deg = 180;
+    if (const auto* a = std::get_if<Float>(&lin->direction)) deg = float(*a);
+    else {
+      // the corner keywords: the line is perpendicular to the diagonal between the other corners
+      float c = float(std::atan2(h, w) * 180 / M_PI);
+      switch (std::get<GradientKeyword>(lin->direction)) {
+        case GradientKeyword::ToTopRight: deg = c; break;
+        case GradientKeyword::ToBottomRight: deg = 180 - c; break;
+        case GradientKeyword::ToBottomLeft: deg = 180 + c; break;
+        case GradientKeyword::ToTopLeft: deg = 360 - c; break;
+      }
+    }
+    float th = float(deg * M_PI / 180), sx = std::sin(th), cy = -std::cos(th);
+    float length = std::abs(w * sx) + std::abs(h * cy);
+    if (length <= 0) return false;
+    g.radial = 0;
+    g.geom[0] = sx; g.geom[1] = cy; g.geom[2] = 1 / length; g.geom[3] = 0;
+    resolveStops(lin->colorStops, length, scale, g);
+    return g.count > 0;
+  }
+  const auto& rad = std::get<RadialGradient>(image);
+  const auto& pos = rad.position;
+  float cx = pos.left ? res(*pos.left, w) : pos.right ? w - res(*pos.right, w) : w / 2;
+  float cy = pos.top ? res(*pos.top, h) : pos.bottom ? h - res(*pos.bottom, h) : h / 2;
+  float nearX = std::min(std::abs(cx), std::abs(w - cx)), farX = std::max(std::abs(cx), std::abs(w - cx));
+  float nearY = std::min(std::abs(cy), std::abs(h - cy)), farY = std::max(std::abs(cy), std::abs(h - cy));
+  bool circle = rad.shape == RadialGradientShape::Circle;
+  float rx = 0, ry = 0;
+  using K = RadialGradientSize::SizeKeyword;
+  if (const auto* k = std::get_if<K>(&rad.size.value)) {
+    switch (*k) {
+      case K::ClosestSide: rx = nearX; ry = nearY; if (circle) rx = ry = std::min(nearX, nearY); break;
+      case K::FarthestSide: rx = farX; ry = farY; if (circle) rx = ry = std::max(farX, farY); break;
+      case K::ClosestCorner:
+        if (circle) rx = ry = std::hypot(nearX, nearY);
+        else { rx = nearX * float(M_SQRT2); ry = nearY * float(M_SQRT2); }
+        break;
+      case K::FarthestCorner:
+        if (circle) rx = ry = std::hypot(farX, farY);
+        else { rx = farX * float(M_SQRT2); ry = farY * float(M_SQRT2); }
+        break;
+    }
+  } else {
+    const auto& d = std::get<RadialGradientSize::Dimensions>(rad.size.value);
+    rx = res(d.x, w);
+    ry = circle ? rx : res(d.y, h);
+  }
+  rx = std::max(rx, 0.01f);
+  ry = std::max(ry, 0.01f);
+  g.radial = 1;
+  g.geom[0] = cx; g.geom[1] = cy; g.geom[2] = 1 / rx; g.geom[3] = 1 / ry;
+  resolveStops(rad.colorStops, rx, scale, g);
+  return g.count > 0;
+}
+
+void GLMountingManager::paintBox(const ViewProps& props, const Mat4& model, const BoxStyle& box, float scale) {
+  const float w = box.width, h = box.height;
+  bool hasBorder = box.border.a > 0 && (box.borderWidths[0] > 0 || box.borderWidths[1] > 0 ||
+                                        box.borderWidths[2] > 0 || box.borderWidths[3] > 0);
+  auto shadowOf = [&](float dx, float dy, float spread, float blur, const SharedColor& color, ShadowStyle::Mode mode) {
+    ShadowStyle s;
+    s.mode = mode;
+    float sp = mode == ShadowStyle::Inset ? -spread : spread; // an inset shadow's shape shrinks
+    s.rect[0] = dx - sp; s.rect[1] = dy - sp; s.rect[2] = w + 2 * sp; s.rect[3] = h + 2 * sp;
+    for (int i = 0; i < 4; ++i) {
+      s.radii[i] = std::max(0.0f, box.radii[i] + (box.radii[i] > 0 ? sp : 0));
+      s.boxRadii[i] = box.radii[i];
+    }
+    s.radii[0] = std::min(s.radii[0], std::min(s.rect[2], s.rect[3]) / 2); // a shrunk shape keeps sane radii
+    for (int i = 1; i < 4; ++i) s.radii[i] = std::min(s.radii[i], std::max(0.0f, std::min(s.rect[2], s.rect[3]) / 2));
+    s.box[2] = w; s.box[3] = h;
+    s.color = color ? toRGBA(color) : RGBA{0, 0, 0, 1};
+    s.sigma = blur / 2;
+    s.opacity = box.opacity;
+    painter_.drawShadow(model, s);
+  };
+  // outer shadows: the first listed on top
+  for (auto it = props.boxShadow.rbegin(); it != props.boxShadow.rend(); ++it)
+    if (!it->inset)
+      shadowOf(it->offsetX * scale, it->offsetY * scale, it->spreadDistance * scale, it->blurRadius * scale, it->color,
+               ShadowStyle::Outer);
+  // iOS's shadow*: follows a view with a background or border (a layer's content), not cut by it
+  if (props.shadowOpacity > 0 && (box.fill.a > 0 || hasBorder)) {
+    RGBA c = props.shadowColor ? toRGBA(props.shadowColor) : RGBA{0, 0, 0, 1};
+    c.a *= std::min(1.0f, float(props.shadowOpacity));
+    ShadowStyle s;
+    s.mode = ShadowStyle::Plain;
+    s.rect[0] = props.shadowOffset.width * scale; s.rect[1] = props.shadowOffset.height * scale;
+    s.rect[2] = w; s.rect[3] = h;
+    std::copy(box.radii, box.radii + 4, s.radii);
+    s.box[2] = w; s.box[3] = h;
+    s.color = c;
+    s.sigma = props.shadowRadius * scale; // iOS's radius ~ CSS blur 2x
+    s.opacity = box.opacity;
+    painter_.drawShadow(model, s);
+  }
+  bool layered = !props.backgroundImage.empty() || std::any_of(props.boxShadow.begin(), props.boxShadow.end(),
+                                                                [](const BoxShadow& b) { return b.inset; });
+  if (!layered) { // the common case: one call
+    if (box.fill.a > 0 || hasBorder) painter_.drawBox(model, box);
+    return;
+  }
+  BoxStyle fill = box;
+  fill.border = {};
+  std::fill(std::begin(fill.borderWidths), std::end(fill.borderWidths), 0.0f);
+  if (fill.fill.a > 0) painter_.drawBox(model, fill);
+  // background images: the first listed on top
+  for (auto it = props.backgroundImage.rbegin(); it != props.backgroundImage.rend(); ++it) {
+    GradientStyle g;
+    if (toGradient(*it, w, h, scale, g)) painter_.drawGradient(model, w, h, box.radii, g, box.opacity);
+  }
+  for (auto it = props.boxShadow.rbegin(); it != props.boxShadow.rend(); ++it)
+    if (it->inset)
+      shadowOf(it->offsetX * scale, it->offsetY * scale, it->spreadDistance * scale, it->blurRadius * scale, it->color,
+               ShadowStyle::Inset);
+  if (hasBorder) {
+    BoxStyle border = box;
+    border.fill = {};
+    painter_.drawBox(model, border);
+  }
 }
 
 // The axis-aligned box a w x h view (pixels) covers on screen under `model` (2D part), against the

@@ -91,6 +91,62 @@ void main() {
   gl_FragColor = texture2D(uTex, t) * (mask * inside * uOpacity);
 })";
 
+// Shadow: the shape's signed distance d, covered by a Gaussian's CDF (the logistic approximation
+// 1 / (1 + e^(1.702 d / sigma))): exact along straight edges, close enough at the corners.
+static const char* kShadowFS = R"(
+precision mediump float;
+varying vec2 vLocal;
+uniform vec2 uSize;
+uniform vec4 uRect, uRadii, uBox, uBoxRadii;
+uniform vec4 uColor;           // premultiplied, opacity applied
+uniform float uSigma;
+uniform float uMode;           // 0 plain, 1 outer (not inside the box), 2 inset (only inside it)
+float sdRound(vec2 p, vec2 b, vec4 r) {
+  float rad = p.x < 0.0 ? (p.y < 0.0 ? r.x : r.w) : (p.y < 0.0 ? r.y : r.z);
+  vec2 q = abs(p) - b + vec2(rad);
+  return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - rad;
+}
+float cover(vec4 rect, vec4 radii, float sigma) {
+  vec2 hs = rect.zw * 0.5;
+  float d = sdRound(vLocal - rect.xy - hs, hs, radii);
+  if (sigma < 0.5) return clamp(0.5 - d, 0.0, 1.0);
+  return 1.0 / (1.0 + exp(clamp(1.702 * d / sigma, -15.0, 15.0)));
+}
+void main() {
+  float a = cover(uRect, uRadii, uSigma);
+  if (uMode > 1.5) a = (1.0 - a) * cover(uBox, uBoxRadii, 0.0);
+  else if (uMode > 0.5) a *= 1.0 - cover(uBox, uBoxRadii, 0.0);
+  gl_FragColor = uColor * a;
+})";
+
+// Gradient: t along the line (linear) or the ray (radial), the colour between the stops around it,
+// interpolated premultiplied (as CSS), cut to the rounded box.
+static const char* kGradientFS = R"(
+precision mediump float;
+varying vec2 vLocal;
+uniform vec2 uSize;
+uniform vec4 uRadii;
+uniform vec4 uGeom;
+uniform float uRadial, uCount, uOpacity;
+uniform vec4 uColors[8];       // premultiplied
+uniform float uStops[8];
+float sdRound(vec2 p, vec2 b, vec4 r) {
+  float rad = p.x < 0.0 ? (p.y < 0.0 ? r.x : r.w) : (p.y < 0.0 ? r.y : r.z);
+  vec2 q = abs(p) - b + vec2(rad);
+  return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - rad;
+}
+void main() {
+  vec2 hs = uSize * 0.5;
+  float mask = clamp(0.5 - sdRound(vLocal - hs, hs, uRadii), 0.0, 1.0);
+  float t = uRadial > 0.5 ? length((vLocal - uGeom.xy) * uGeom.zw) : dot(vLocal - hs, uGeom.xy) * uGeom.z + 0.5;
+  vec4 c = uColors[0];
+  for (int i = 1; i < 8; ++i) {
+    if (float(i) >= uCount) break;
+    float p0 = uStops[i - 1], p1 = uStops[i];
+    if (t >= p0) c = p1 > p0 ? mix(uColors[i - 1], uColors[i], clamp((t - p0) / (p1 - p0), 0.0, 1.0)) : uColors[i];
+  }
+  gl_FragColor = c * (mask * uOpacity);
+})";
 
 static const char* kBlitVS = R"(
 attribute vec2 aPos;
@@ -172,6 +228,42 @@ bool GLPainter::init() {
   iDest_ = glGetUniformLocation(imageProgram_, "uDest");
   iOpacity_ = glGetUniformLocation(imageProgram_, "uOpacity");
   iTex_ = glGetUniformLocation(imageProgram_, "uTex");
+
+  auto link = [](const char* fs, const char* name) -> GLuint {
+    GLuint p = glCreateProgram();
+    glAttachShader(p, compile(GL_VERTEX_SHADER, kVS));
+    glAttachShader(p, compile(GL_FRAGMENT_SHADER, fs));
+    glBindAttribLocation(p, 0, "aPos");
+    glLinkProgram(p);
+    GLint linked = 0;
+    glGetProgramiv(p, GL_LINK_STATUS, &linked);
+    if (!linked) { std::fprintf(stderr, "[gl] %s program link failed\n", name); return 0; }
+    return p;
+  };
+  if ((shadowProgram_ = link(kShadowFS, "shadow"))) { // without it shadows are skipped
+    sProj_ = glGetUniformLocation(shadowProgram_, "uProj");
+    sModel_ = glGetUniformLocation(shadowProgram_, "uModel");
+    sSize_ = glGetUniformLocation(shadowProgram_, "uSize");
+    sRect_ = glGetUniformLocation(shadowProgram_, "uRect");
+    sRadii_ = glGetUniformLocation(shadowProgram_, "uRadii");
+    sBox_ = glGetUniformLocation(shadowProgram_, "uBox");
+    sBoxRadii_ = glGetUniformLocation(shadowProgram_, "uBoxRadii");
+    sColor_ = glGetUniformLocation(shadowProgram_, "uColor");
+    sSigma_ = glGetUniformLocation(shadowProgram_, "uSigma");
+    sMode_ = glGetUniformLocation(shadowProgram_, "uMode");
+  }
+  if ((gradientProgram_ = link(kGradientFS, "gradient"))) {
+    gProj_ = glGetUniformLocation(gradientProgram_, "uProj");
+    gModel_ = glGetUniformLocation(gradientProgram_, "uModel");
+    gSize_ = glGetUniformLocation(gradientProgram_, "uSize");
+    gRadii_ = glGetUniformLocation(gradientProgram_, "uRadii");
+    gGeom_ = glGetUniformLocation(gradientProgram_, "uGeom");
+    gRadial_ = glGetUniformLocation(gradientProgram_, "uRadial");
+    gCount_ = glGetUniformLocation(gradientProgram_, "uCount");
+    gColors_ = glGetUniformLocation(gradientProgram_, "uColors");
+    gStops_ = glGetUniformLocation(gradientProgram_, "uStops");
+    gOpacity_ = glGetUniformLocation(gradientProgram_, "uOpacity");
+  }
 
   blitProgram_ = glCreateProgram();
   glAttachShader(blitProgram_, compile(GL_VERTEX_SHADER, kBlitVS));
@@ -305,6 +397,54 @@ void GLPainter::execImage(const Mat4& model, float w, float h, const float radii
   glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
+void GLPainter::bindQuad() {
+  glBindBuffer(GL_ARRAY_BUFFER, vbo_);
+  glDisableVertexAttribArray(1);
+  glDisableVertexAttribArray(2);
+  glEnableVertexAttribArray(0);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
+}
+
+void GLPainter::execShadow(const Mat4& model, const BoxStyle& quad, const ShadowStyle& s) {
+  boxActive_ = false;
+  glUseProgram(shadowProgram_);
+  glUniformMatrix4fv(sProj_, 1, GL_FALSE, proj_.data());
+  glUniformMatrix4fv(sModel_, 1, GL_FALSE, model.data());
+  glUniform2f(sSize_, quad.width, quad.height);
+  glUniform4fv(sRect_, 1, s.rect);
+  glUniform4fv(sRadii_, 1, s.radii);
+  glUniform4fv(sBox_, 1, s.box);
+  glUniform4fv(sBoxRadii_, 1, s.boxRadii);
+  float a = s.color.a * s.opacity;
+  glUniform4f(sColor_, s.color.r * a, s.color.g * a, s.color.b * a, a);
+  glUniform1f(sSigma_, s.sigma);
+  glUniform1f(sMode_, float(s.mode));
+  bindQuad();
+  glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+
+void GLPainter::execGradient(const Mat4& model, const BoxStyle& box, const GradientStyle& g, float opacity) {
+  boxActive_ = false;
+  glUseProgram(gradientProgram_);
+  glUniformMatrix4fv(gProj_, 1, GL_FALSE, proj_.data());
+  glUniformMatrix4fv(gModel_, 1, GL_FALSE, model.data());
+  glUniform2f(gSize_, box.width, box.height);
+  glUniform4fv(gRadii_, 1, box.radii);
+  glUniform4fv(gGeom_, 1, g.geom);
+  glUniform1f(gRadial_, float(g.radial));
+  glUniform1f(gCount_, float(g.count));
+  float colors[GradientStyle::kMaxStops * 4];
+  for (int i = 0; i < GradientStyle::kMaxStops; ++i) {
+    const RGBA& c = g.colors[i];
+    colors[i * 4] = c.r * c.a; colors[i * 4 + 1] = c.g * c.a; colors[i * 4 + 2] = c.b * c.a; colors[i * 4 + 3] = c.a;
+  }
+  glUniform4fv(gColors_, GradientStyle::kMaxStops, colors);
+  glUniform1fv(gStops_, GradientStyle::kMaxStops, g.stops);
+  glUniform1f(gOpacity_, opacity);
+  bindQuad();
+  glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+
 void GLPainter::execHole(const Mat4& model, float w, float h, const float radii[4]) {
   useBoxProgram();
   glBlendFunc(GL_ONE, GL_ZERO); // replace, don't blend: alpha 0 reaches the framebuffer
@@ -335,6 +475,9 @@ void GLPainter::beginFrame(int w, int h, RGBA clear) {
   clear_ = clear;
   cmds_.clear();
   glyphsUsed_ = 0;
+  // (the previous frame's calls may still point into these, but are only compared, not drawn)
+  shadows_.clear();
+  gradients_.clear();
   clip_[0] = clip_[1] = 0;
   clip_[2] = clip_[3] = -1;
 }
@@ -404,6 +547,40 @@ void GLPainter::drawImage(const Mat4& model, float w, float h, const float radii
   c.opacity = opacity;
   c.hash = version;
   record(c, 0, 0, w, h); // the image is cut to the box
+}
+
+void GLPainter::drawShadow(const Mat4& model, const ShadowStyle& s) {
+  if (!shadowProgram_ || s.color.a * s.opacity <= 0.001f) return;
+  // the quad: the shape grown by 3 sigma (the blur's reach); an inset shadow stays in the box
+  float x, y, w, h;
+  if (s.mode == ShadowStyle::Inset) { x = s.box[0]; y = s.box[1]; w = s.box[2]; h = s.box[3]; }
+  else {
+    float e = 3 * s.sigma + 1;
+    x = s.rect[0] - e; y = s.rect[1] - e; w = s.rect[2] + 2 * e; h = s.rect[3] + 2 * e;
+  }
+  if (w <= 0 || h <= 0) return;
+  ShadowStyle local = s; // rects relative to the quad
+  local.rect[0] -= x; local.rect[1] -= y;
+  local.box[0] -= x; local.box[1] -= y;
+  Cmd c{Kind::Shadow, mat4Mul(model, mat4Translate(x, y)), {}};
+  c.box.width = w;
+  c.box.height = h;
+  c.glyphs = uint32_t(shadows_.size());
+  c.hash = mix(1469598103934665603ull, &local, sizeof local);
+  if (record(c, 0, 0, w, h)) shadows_.push_back(local);
+}
+
+void GLPainter::drawGradient(const Mat4& model, float w, float h, const float radii[4], const GradientStyle& g,
+                             float opacity) {
+  if (!gradientProgram_ || g.count < 1 || opacity <= 0.001f || w <= 0 || h <= 0) return;
+  Cmd c{Kind::Gradient, model, {}};
+  c.box.width = w;
+  c.box.height = h;
+  std::copy(radii, radii + 4, c.box.radii);
+  c.opacity = opacity;
+  c.glyphs = uint32_t(gradients_.size());
+  c.hash = mix(1469598103934665603ull, &g, sizeof g);
+  if (record(c, 0, 0, w, h)) gradients_.push_back(g);
 }
 
 void GLPainter::drawGlyphs(const Mat4& model, const std::vector<GlyphQuad>& glyphs, float opacity) {
@@ -541,6 +718,8 @@ bool GLPainter::endFrame() {
         case Kind::Hole: execHole(c.model, c.box.width, c.box.height, c.box.radii); break;
         case Kind::Glyphs: execGlyphs(c.model, glyphPool_[c.glyphs], c.opacity); break;
         case Kind::Image: execImage(c.model, c.box.width, c.box.height, c.box.radii, c.texture, c.dest, c.opacity); break;
+        case Kind::Shadow: execShadow(c.model, c.box, shadows_[c.glyphs]); break;
+        case Kind::Gradient: execGradient(c.model, c.box, gradients_[c.glyphs], c.opacity); break;
       }
     }
   }

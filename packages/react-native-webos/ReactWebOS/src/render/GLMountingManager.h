@@ -9,6 +9,7 @@
 #include "ViewTree.h"
 #include "../text/TextLayout.h"
 #include <react/renderer/uimanager/IMountingManager.h>
+#include <react/renderer/components/view/ViewProps.h>
 #include <functional>
 #include <map>
 #include <memory>
@@ -101,6 +102,8 @@ class GLMountingManager : public facebook::react::IMountingManager {
   void emitChange(facebook::react::Tag tag);
   void paintParagraph(const facebook::react::ShadowView& sv, const Mat4& model, float opacity, float scale);
   void paint(const ViewTree& tree, const HostView& node, const Mat4& parent, float opacity, float scale);
+  // A view's box in CSS order: outer shadows, background colour, gradients, inset shadows, border.
+  void paintBox(const facebook::react::ViewProps& props, const Mat4& model, const BoxStyle& box, float scale);
 
   // Paragraph layouts by Text view, reused while its state (text + attributes), width and scale
   // are the same: laying text out (shaping, bidi, wrapping) was ~40% of a frame. The state is held

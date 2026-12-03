@@ -23,6 +23,30 @@ struct BoxStyle {
   float opacity{1};
 };
 
+// A blurred rounded rect (box-shadow / iOS shadow*). Rects are relative to the model's origin, in
+// pixels. `box` is the view's own box: an outer CSS shadow is not drawn inside it, an inset one only
+// inside it. sigma: the Gaussian's standard deviation (CSS blur radius / 2).
+struct ShadowStyle {
+  float rect[4]{};        // x, y, w, h of the shadow's shape (offset and spread applied)
+  float radii[4]{};       // its corner radii
+  float box[4]{};         // the view's box
+  float boxRadii[4]{};
+  RGBA color;
+  float sigma{0};
+  enum Mode : int32_t { Plain, Outer, Inset } mode{Outer}; // Plain: not cut by the box (iOS)
+  float opacity{1};
+};
+
+// A linear or radial gradient filling a rounded box (backgroundImage). Up to kMaxStops stops.
+struct GradientStyle {
+  static constexpr int kMaxStops = 8;
+  int32_t radial{0};
+  float geom[4]{};        // linear: direction x, y, 1/length; radial: centre x, y, 1/rx, 1/ry (px)
+  int32_t count{0};
+  RGBA colors[kMaxStops]; // straight alpha
+  float stops[kMaxStops]{}; // 0..1 along the gradient line / ray, ascending
+};
+
 // Partial redraw: the draw calls of a frame are recorded, each with the screen rect it can touch
 // (cut to its clip) and a hash of everything that decides its pixels. endFrame() compares them
 // with the previous frame's: the rects of calls added, removed or changed are the damage. Only the
@@ -60,9 +84,12 @@ class GLPainter {
   // `version` changes whenever the texture's pixels do (a recycled texture id is otherwise unseen).
   void drawImage(const Mat4& model, float width, float height, const float radii[4], GLuint texture,
                  const float dest[4], float opacity, uint64_t version = 0);
+  void drawShadow(const Mat4& model, const ShadowStyle& s);
+  void drawGradient(const Mat4& model, float width, float height, const float radii[4], const GradientStyle& g,
+                    float opacity);
 
  private:
-  enum class Kind : uint8_t { Box, Hole, Glyphs, Image };
+  enum class Kind : uint8_t { Box, Hole, Glyphs, Image, Shadow, Gradient };
   struct Cmd {
     Kind kind;
     Mat4 model;
@@ -70,7 +97,7 @@ class GLPainter {
     GLuint texture = 0;    // Image
     float dest[4]{};       // Image
     float opacity = 1;     // Glyphs, Image
-    uint32_t glyphs = 0;   // Glyphs: index into glyphPool_
+    uint32_t glyphs = 0;   // Glyphs: index into glyphPool_; Shadow, Gradient: into shadows_, gradients_
     int clip[4]{0, 0, -1, -1}; // scissor when drawn (x, y, w, h; top-left origin), w < 0: none
     int bbox[4]{};         // x0, y0, x1, y1: pixels it may touch (inside clip and framebuffer)
     uint64_t hash = 0;
@@ -81,6 +108,16 @@ class GLPainter {
   void execGlyphs(const Mat4& model, const std::vector<GlyphQuad>& glyphs, float opacity);
   void execImage(const Mat4& model, float width, float height, const float radii[4], GLuint texture,
                  const float dest[4], float opacity);
+  void execShadow(const Mat4& model, const BoxStyle& quad, const ShadowStyle& s);
+  void execGradient(const Mat4& model, const BoxStyle& box, const GradientStyle& g, float opacity);
+  void bindQuad();
+  std::vector<ShadowStyle> shadows_;
+  std::vector<GradientStyle> gradients_;
+  GLuint shadowProgram_{0}, gradientProgram_{0};
+  GLint sProj_{-1}, sModel_{-1}, sSize_{-1}, sRect_{-1}, sRadii_{-1}, sBox_{-1}, sBoxRadii_{-1}, sColor_{-1},
+      sSigma_{-1}, sMode_{-1};
+  GLint gProj_{-1}, gModel_{-1}, gSize_{-1}, gRadii_{-1}, gGeom_{-1}, gRadial_{-1}, gCount_{-1}, gColors_{-1},
+      gStops_{-1}, gOpacity_{-1};
   void glScissorTopLeft(int x, int y, int w, int h);
   bool ensureTarget();
   std::vector<Cmd> cmds_, prevCmds_;

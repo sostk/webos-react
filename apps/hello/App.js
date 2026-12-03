@@ -87,6 +87,8 @@ function ComponentsScreen({openModal}) {
         <View style={[C.card, {boxShadow: '0 0 24px 4px #4fc3f7'}]}><Text style={C.label}>glow</Text></View>
         <View style={[C.card, {experimental_backgroundImage: 'linear-gradient(135deg, #ff7043, #8e24aa)'}]}><Text style={C.label}>linear-gradient</Text></View>
         <View style={[C.card, {experimental_backgroundImage: 'radial-gradient(circle, #4fc3f7, #0d47a1)'}]}><Text style={C.label}>radial-gradient</Text></View>
+        <View style={[C.card, {boxShadow: 'inset 0 0 20px 2px rgba(79,195,247,0.8)', borderWidth: 2, borderColor: '#4fc3f7'}]}><Text style={C.label}>inset + border</Text></View>
+        <View style={[C.card, {experimental_backgroundImage: 'linear-gradient(to bottom right, #ffd54f, #ff7043 40%, transparent)'}]}><Text style={C.label}>to bottom right</Text></View>
       </View>
       <FocusButton preferred title="Open modal" onPress={() => setModal(true)} />
       <Modal visible={modal} transparent animationType="fade" onRequestClose={() => { console.log('modal onRequestClose'); setModal(false); }}
