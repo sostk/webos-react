@@ -10,12 +10,15 @@ export const isWebOS = NativeLuna != null;
 /** webOS release (e.g. "6.5.3"), or null outside webOS. */
 export const webOSVersion = isWebOS ? Platform.constants.osVersion : null;
 
-/** Remote control key codes as delivered by webOS. */
+/** The remote's keys as web key codes (TV events' keyCode). */
 export const Keys = Object.freeze({
   LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, OK: 13, BACK: 461,
   RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406,
-  PLAY: 415, PAUSE: 19, STOP: 413, REWIND: 412, FAST_FORWARD: 417,
+  PLAY: 415, PAUSE: 19, PLAY_PAUSE: 179, STOP: 413, REWIND: 412, FAST_FORWARD: 417,
+  NEXT: 176, PREVIOUS: 177, CHANNEL_UP: 427, CHANNEL_DOWN: 428, INFO: 457,
 });
+
+export {TVEventHandler, LegacyTVEventHandler, useTVEventHandler} from './tvEvents';
 
 export {Luna} from './luna';
 import {Luna} from './luna';

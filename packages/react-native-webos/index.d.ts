@@ -2,7 +2,24 @@ export declare const isWebOS: boolean;
 export declare const webOSVersion: string | null;
 export declare const Keys: Readonly<Record<
   'LEFT' | 'UP' | 'RIGHT' | 'DOWN' | 'OK' | 'BACK' | 'RED' | 'GREEN' | 'YELLOW' | 'BLUE' |
-  'PLAY' | 'PAUSE' | 'STOP' | 'REWIND' | 'FAST_FORWARD', number>>;
+  'PLAY' | 'PAUSE' | 'PLAY_PAUSE' | 'STOP' | 'REWIND' | 'FAST_FORWARD' | 'NEXT' | 'PREVIOUS' |
+  'CHANNEL_UP' | 'CHANNEL_DOWN' | 'INFO', number>>;
+/** A remote key event, as react-native-tvos delivers it. */
+export interface HWEvent {
+  eventType: 'up' | 'down' | 'left' | 'right' | 'select' | 'play' | 'pause' | 'playPause' | 'stop' |
+    'rewind' | 'fastForward' | 'next' | 'previous' | 'red' | 'green' | 'yellow' | 'blue' |
+    'channelUp' | 'channelDown' | 'info';
+  /** 0 pressed, 1 released */
+  eventKeyAction: 0 | 1;
+  keyCode: number;
+  repeat: boolean;
+}
+export declare const TVEventHandler: {addListener(listener: (event: HWEvent) => void): {remove(): void}};
+export declare class LegacyTVEventHandler {
+  enable(component: unknown, callback: (component: unknown, event: HWEvent) => void): void;
+  disable(): void;
+}
+export declare function useTVEventHandler(handler: (event: HWEvent) => void): void;
 export declare const Luna: {
   call<T = Record<string, unknown>>(uri: string, params?: object): Promise<T & {returnValue: boolean}>;
   subscribe<T = Record<string, unknown>>(uri: string, params: object | undefined, onReply: (payload: T) => void): () => void;

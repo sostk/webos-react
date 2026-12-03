@@ -1,6 +1,6 @@
 import React, {useEffect, useState, memo} from 'react';
 import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, Platform, Animated, Easing, TextInput, Alert, StyleSheet, TurboModuleRegistry, AppState, Linking} from 'react-native';
-import {Luna, Video, useKeepAwake, addRelaunchListener} from 'react-native-webos';
+import {Luna, Video, useKeepAwake, addRelaunchListener, useTVEventHandler} from 'react-native-webos';
 import AsyncStorage, {createAsyncStorage} from '@react-native-async-storage/async-storage';
 
 const DOT = require('./assets/dot.png');
@@ -256,6 +256,20 @@ export default function App({launchParams = {}}) {
   const [videoStatus, setVideoStatus] = useState('');
   const [videoPaused, setVideoPaused] = useState(false); // {"pauseAt": seconds}: pauses there (compare frame, time, subtitle)
   const videoRef = React.useRef(null);
+  const videoTime = React.useRef(0);
+  // The remote's media keys drive the player; every key event is logged ("tv event ...")
+  useTVEventHandler(evt => {
+    console.log('tv event', evt.eventType, evt.eventKeyAction === 0 ? 'down' : 'up', evt.keyCode, evt.repeat ? 'repeat' : '');
+    if (!playing || evt.eventKeyAction !== 0) return;
+    switch (evt.eventType) {
+      case 'play': setVideoPaused(false); break;
+      case 'pause': setVideoPaused(true); break;
+      case 'playPause': setVideoPaused(p => !p); break;
+      case 'stop': setPlaying(null); break;
+      case 'rewind': videoRef.current?.seek(Math.max(0, videoTime.current - 10)); break;
+      case 'fastForward': videoRef.current?.seek(videoTime.current + 10); break;
+    }
+  });
   const [audioLanguage, setAudioLanguage] = useState(launchParams.audioLanguage);
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -322,6 +336,7 @@ export default function App({launchParams = {}}) {
             }}
             paused={videoPaused}
             onProgress={e => {
+              videoTime.current = e.currentTime;
               setVideoStatus(`${e.currentTime.toFixed(2)} / ${e.duration.toFixed(1)} s`);
               if (launchParams.pauseAt != null && !videoPaused && e.currentTime >= launchParams.pauseAt) setVideoPaused(true);
             }}
@@ -329,7 +344,7 @@ export default function App({launchParams = {}}) {
             onError={e => { console.log('video error', JSON.stringify(e)); setVideoStatus('error'); }}
             onMediaEvent={e => { const k = Object.keys(e)[0]; if (k === 'warning') console.log('media warning', e.warning.errorText); else if (k !== 'currentTime' && k !== 'bufferRange') console.log('media event', k); }}
           />
-          <Text style={styles.playerTitle}>{playing} · {videoStatus || 'loading…'} · BACK to close</Text>
+          <Text style={styles.playerTitle}>{playing} · {videoStatus || 'loading…'}{videoPaused ? ' · paused' : ''} · ▶ ❚❚ ◀◀ ▶▶ ■ on the remote · BACK to close</Text>
         </View>
       )}
     </View>

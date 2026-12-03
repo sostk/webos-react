@@ -153,6 +153,7 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 | Screensaver allowed by default (OLED burn-in); held off while a `<Video>` plays and by `useKeepAwake`/`activateKeepAwake` (expo-keep-awake names), by resetting the TV's `[TIMER]ScreenSaver:<s>` in `com.webos.service.nop` every 30 s | ✅ Beanjar webOS 6 (ls-monitor: the timer expires without a request, is reset with one). The TV and the playing-video path: to check |
 | AsyncStorage (`@react-native-async-storage/async-storage` v3 `RNAsyncStorage` incl. `legacy_*`, and v2 `RNCAsyncStorage`) on DB8, kind `<appId>.asyncstorage:1`, in the app's own name through libhelpers' `HLunaServiceCall`; needs `database.operation` (in the template) | ✅ Beanjar webOS 6: get/set/remove/merge/keys/clear, Unicode, 2 MB values, 1000 keys in 0.8 s; kept across relaunch, reinstall and a VM reboot; first read 60–90 ms. Demo `{"storage":true}`. The TV and other webOS versions: to check |
 | App lifecycle: `AppState` ('background' when another app or Home is in front, 'active' back; `blur`/`focus`), relaunch parameters (`addRelaunchListener`, `Linking` 'url' and `getInitialURL()` from `contentTarget`/`target`/`url`; the window is raised), close quits cleanly (players released first), `<Video>` pauses in the background and plays on, nothing is drawn in the background, `Linking.openURL` (http(s) in the browser), SIGPIPE ignored | ✅ Beanjar webOS 6 and 24 (24 with a playing video: paused at background, playing again from the same position on relaunch). The TV: to check (Recent list, power off/on, `ares-launch --close`) |
+| Remote keys to JS as react-native-tvos sends them (`useTVEventHandler`, `TVEventHandler.addListener`, `LegacyTVEventHandler`; 'onHWKeyEvent'): play, pause, playPause, stop, rewind, fastForward, next, previous, colours, channelUp/Down, info, and the arrows/select after focus. All keys go through `webKeyCode()` (LG's SDL scancodes, then keysyms) | ✅ Beanjar webOS 6 and 24 with its IR remote (`beanjar vnc start`, `beanjar remote press`): every key's code and event; the hello player's Pause/Play/FF/RW/Stop on webOS 24. The TV's own remote: to check |
 | Developer Mode (ares) transport | ✅ install/launch/close/log/dev with LG's `@webos-tools/cli` 3.2.6 against Beanjar webOS 6's Developer Mode (prisoner@9922, key server 9991, encrypted key + passphrase); a real non-rooted TV still untested |
 
 ### How video works (short)
@@ -176,6 +177,8 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 0. **Real-app readiness** (from the webos-native-app-kit survey, GPL-3.0: its findings only, no
    code): done so far the screensaver, AsyncStorage and the app lifecycle (§6). Next:
    - Lifecycle on the TV, and `Linking.openURL` / `openSettings` (written, not yet run).
+   - The TV's own remote: press OK, BACK, the arrows and the media keys, and compare the
+     `[key] code=… sym=… -> …` lines with the emulator's (§8).
    - Remote playback keys (Play/Pause/Stop/FF/RW) to JS through `TVEventHandler`.
    - AsyncStorage: DB8 keeps an app's data after uninstall (unlike Android/iOS). The kit tells a
      reinstall apart with a mode-1777 directory shipped in the ipk (writable by the jailed app,
@@ -287,6 +290,13 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 
 ## 8. Gotchas learned
 
+- Remote keys from LG's input stack (Beanjar's IR remote on webOS 6 and 24) arrive with an SDL
+  **scancode** in `RemoteKey::webosCode`, not a web key code: UP 82, DOWN 81, LEFT 80, RIGHT 79,
+  OK 40 (keysym 13), BACK 482, Play 450, Pause 72, Stop 120, Rewind 452, Fast-forward 451,
+  red/green/yellow/blue 486-489, channel up/down 480/481, Info 499 (the TV's own keys have keysym
+  0). Until `webKeyCode()` the runtime read that field as a web key code, so OK (40) moved focus
+  down and BACK (482) did nothing; only the dev key FIFO (web codes) had been tested. Number keys,
+  LIST, CC, SAP, FAVORITES, GUIDE didn't reach the app on webOS 6.
 - The application manager sends its messages ("relaunch", "close") to the app's **latest**
   `registerApp` subscription only. LG's SDL makes one; ours (after the first frame) replaces it,
   so the runtime must do SDL's part: raise the window on a relaunch (`SDLWindow::requestRaise`:

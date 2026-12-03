@@ -191,6 +191,46 @@ void SDLWindow::applyKeyboard() {
   keyboardShownAt_ = keyboardCheckedAt_ = SDL_GetTicks();
 }
 
+uint32_t webKeyCode(const RemoteKey& k) {
+  if (k.webCode) return k.webosCode;
+  // the TV's own keys (LG's SDL scancodes; their keysym is 0)
+  switch (k.webosCode) {
+    case 482: return 461;                         // BACK
+    case 450: return 415;                         // Play
+    case 72: return 19;                           // Pause (SDL_SCANCODE_PAUSE)
+    case 120: case 260: return 413;               // Stop (SDL_SCANCODE_STOP, AUDIOSTOP)
+    case 452: return 412;                         // Rewind
+    case 451: return 417;                         // Fast-forward
+    case 261: return 179;                         // Play/Pause (AUDIOPLAY)
+    case 258: return 176;                         // Next (AUDIONEXT)
+    case 259: return 177;                         // Previous (AUDIOPREV)
+    case 486: case 487: case 488: case 489: return 403 + (k.webosCode - 486); // red, green, yellow, blue
+    case 480: return 427;                         // Channel up
+    case 481: return 428;                         // Channel down
+    case 499: return 457;                         // Info
+    default: break;
+  }
+  // keysyms: the remote's arrows and OK, keyboards
+  switch (k.sym) {
+    case SDLK_LEFT: return 37;
+    case SDLK_UP: return 38;
+    case SDLK_RIGHT: return 39;
+    case SDLK_DOWN: return 40;
+    case SDLK_RETURN: case SDLK_KP_ENTER: return 13;
+    case SDLK_ESCAPE: case SDLK_AC_BACK: return 461;
+    case SDLK_BACKSPACE: return 8;
+    case SDLK_HOME: return 36;
+    case SDLK_END: return 35;
+    case SDLK_DELETE: return 46;
+    case SDLK_AUDIOPLAY: return 179;
+    case SDLK_AUDIOSTOP: return 413;
+    default: break;
+  }
+  if (k.sym >= SDLK_a && k.sym <= SDLK_z) return uint32_t(65 + (k.sym - SDLK_a));
+  if (k.sym >= SDLK_0 && k.sym <= SDLK_9) return uint32_t(48 + (k.sym - SDLK_0));
+  return 0;
+}
+
 void SDLWindow::requestRaise() {
   if (!g_raiseEvent) return;
   SDL_Event e{};

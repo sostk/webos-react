@@ -305,16 +305,46 @@ int main(int argc, char** argv) {
   } else {
     bool dirty = true;
     int frames = 0;
+    // Keys to JS as react-native-tvos sends them ('onHWKeyEvent' {eventType, eventKeyAction:
+    // 0 down / 1 up}; react-native-webos's useTVEventHandler/TVEventHandler): the media, colour,
+    // channel and Info keys, and the arrows and OK after focus has handled them. Not while a
+    // TextInput is edited or an Alert is open; BACK stays BackHandler's.
+    auto tvEventType = [](uint32_t code) -> const char* {
+      switch (code) {
+        case 37: return "left";
+        case 38: return "up";
+        case 39: return "right";
+        case 40: return "down";
+        case 13: return "select";
+        case 415: return "play";
+        case 19: return "pause";
+        case 179: return "playPause";
+        case 413: return "stop";
+        case 412: return "rewind";
+        case 417: return "fastForward";
+        case 176: return "next";
+        case 177: return "previous";
+        case 403: return "red";
+        case 404: return "green";
+        case 405: return "yellow";
+        case 406: return "blue";
+        case 427: return "channelUp";
+        case 428: return "channelDown";
+        case 457: return "info";
+        default: return nullptr;
+      }
+    };
+    auto emitTVEvent = [&](uint32_t code, const rnwebos::RemoteKey& k) {
+      if (const char* type = tvEventType(code))
+        host->emitDeviceEvent(folly::dynamic::array("onHWKeyEvent", folly::dynamic::object("eventType", type)
+            ("eventKeyAction", k.pressed ? 0 : 1)("keyCode", code)("repeat", k.repeat)));
+    };
     auto onKey = [&](const rnwebos::RemoteKey& k) {
-      std::printf("[key] code=%u sym=%d %s%s\n", k.webosCode, k.sym, k.pressed ? "down" : "up",
+      const uint32_t code = rnwebos::webKeyCode(k); // the web key code (37 left ... 461 BACK, 415 Play)
+      std::printf("[key] code=%u sym=%d -> %u %s%s\n", k.webosCode, k.sym, code, k.pressed ? "down" : "up",
                   k.repeat ? " repeat" : "");
-      if (!k.pressed) return;
       if (gl->dialog().isOpen()) { // a modal Alert owns the remote
-        uint32_t code = k.webosCode ? k.webosCode
-            : k.sym == SDLK_LEFT ? 37 : k.sym == SDLK_RIGHT ? 39 : k.sym == SDLK_UP ? 38 : k.sym == SDLK_DOWN ? 40
-            : k.sym == SDLK_RETURN ? 13 : k.sym == SDLK_BACKSPACE ? 8
-            : (k.sym == SDLK_ESCAPE || k.sym == SDLK_AC_BACK) ? 461 : 0;
-        if (k.repeat && code != 8) return; // held keys repeat only backspace
+        if (!k.pressed || (k.repeat && code != 8)) return; // held keys repeat only backspace
         if (gl->dialog().onKey(code)) dirty = true;
         return;
       }
@@ -323,39 +353,31 @@ int main(int argc, char** argv) {
       // While a TextInput is being edited the keyboard panel owns the remote: backspace edits,
       // Enter/OK submits (or starts a new line: submitBehavior), BACK ends editing.
       if (gl->isEditing()) {
+        if (!k.pressed) return;
         // the caret: the keyboard panel's cursor keys and a USB keyboard's (Shift selects)
         using M = rnwebos::CaretMove;
-        auto is = [&](uint32_t code, SDL_Keycode sym) { return k.webosCode == code || k.sym == sym; };
-        std::optional<M> move = is(37, SDLK_LEFT) ? M::Left : is(39, SDLK_RIGHT) ? M::Right
-            : is(38, SDLK_UP) ? M::Up : is(40, SDLK_DOWN) ? M::Down
-            : is(36, SDLK_HOME) ? M::Home : is(35, SDLK_END) ? M::End
-            : (k.ctrl && is(65, SDLK_a)) ? M::All : std::optional<M>();
+        std::optional<M> move = code == 37 ? M::Left : code == 39 ? M::Right : code == 38 ? M::Up
+            : code == 40 ? M::Down : code == 36 ? M::Home : code == 35 ? M::End
+            : (k.ctrl && code == 65) ? M::All : std::optional<M>();
         if (move) { gl->moveCaret(*move, k.shift); return; }
-        if (is(46, SDLK_DELETE)) { gl->deleteForward(); return; }
-        if (k.webosCode == 8 || k.sym == SDLK_BACKSPACE) gl->backspace();
-        else if (k.webosCode == 13 || k.sym == SDLK_RETURN) { if (!k.repeat) gl->enter(); }
-        else if (!k.repeat && (k.webosCode == 461 || k.sym == SDLK_ESCAPE || k.sym == SDLK_AC_BACK)) gl->endEditing(false);
+        if (code == 46) gl->deleteForward();
+        else if (code == 8) gl->backspace();
+        else if (code == 13) { if (!k.repeat) gl->enter(); }
+        else if (code == 461 && !k.repeat) gl->endEditing(false);
         return;
       }
-      // webOS key codes first; SDL keysyms as a fallback (keyboards, emulators)
-      switch (k.webosCode ? int(k.webosCode) : -1) {
-        case 37: focus.move(D::Left); return;
-        case 38: focus.move(D::Up); return;
-        case 39: focus.move(D::Right); return;
-        case 40: focus.move(D::Down); return;
-        case 13: if (!k.repeat && !gl->beginEditingFocused()) focus.activate(); return;
-        case 461: if (!k.repeat) host->emitDeviceEvent(folly::dynamic::array("hardwareBackPress")); return;
-        default: break;
+      if (k.pressed) {
+        switch (code) {
+          case 37: focus.move(D::Left); break;
+          case 38: focus.move(D::Up); break;
+          case 39: focus.move(D::Right); break;
+          case 40: focus.move(D::Down); break;
+          case 13: if (!k.repeat && !gl->beginEditingFocused()) focus.activate(); break;
+          case 461: if (!k.repeat) host->emitDeviceEvent(folly::dynamic::array("hardwareBackPress")); return;
+          default: break;
+        }
       }
-      switch (k.sym) {
-        case SDLK_LEFT: focus.move(D::Left); break;
-        case SDLK_UP: focus.move(D::Up); break;
-        case SDLK_RIGHT: focus.move(D::Right); break;
-        case SDLK_DOWN: focus.move(D::Down); break;
-        case SDLK_RETURN: if (!k.repeat && !gl->beginEditingFocused()) focus.activate(); break;
-        case SDLK_ESCAPE: case SDLK_AC_BACK: if (!k.repeat) host->emitDeviceEvent(folly::dynamic::array("hardwareBackPress")); break;
-        default: break;
-      }
+      emitTVEvent(code, k);
     };
     // Magic Remote: hovering focuses (LG convention), click = OK on what is under the pointer,
     // wheel scrolls the ScrollView under the pointer. Window pixels -> RN points via scale.
@@ -456,7 +478,7 @@ int main(int argc, char** argv) {
         switch (ev.kind) {
           case 'k': {
             using F = rnwebos::DevKeyFifo;
-            rnwebos::RemoteKey key{ev.code & 0xffffff, 0, true, false, (ev.code & F::kShiftFlag) != 0, (ev.code & F::kCtrlFlag) != 0};
+            rnwebos::RemoteKey key{ev.code & 0xffffff, 0, true, false, (ev.code & F::kShiftFlag) != 0, (ev.code & F::kCtrlFlag) != 0, true};
             onKey(key);
             key.pressed = false;
             onKey(key);

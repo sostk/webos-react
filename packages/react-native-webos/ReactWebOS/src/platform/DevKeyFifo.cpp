@@ -45,7 +45,11 @@ std::vector<DevKeyFifo::Event> DevKeyFifo::pollEvents() {
     else {
       static const std::pair<const char*, uint32_t> names[] = {{"left", 37}, {"up", 38}, {"right", 39}, {"down", 40},
                                                                {"ok", 13}, {"back", 461}, {"backspace", 8},
-                                                               {"home", 36}, {"end", 35}, {"delete", 46}, {"a", 65}};
+                                                               {"home", 36}, {"end", 35}, {"delete", 46}, {"a", 65},
+                                                               {"play", 415}, {"pause", 19}, {"stop", 413}, {"rewind", 412},
+                                                               {"fastforward", 417}, {"playpause", 179}, {"red", 403},
+                                                               {"green", 404}, {"yellow", 405}, {"blue", 406}, {"info", 457},
+                                                               {"channelup", 427}, {"channeldown", 428}};
       uint32_t mods = 0; // "shift+left", "ctrl+a": keyboard modifiers (kShiftFlag, kCtrlFlag)
       for (bool more = true; more;) {
         more = false;

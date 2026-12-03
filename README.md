@@ -54,6 +54,7 @@ webOS projects (Native Jelly/PlxNative, Moonlight, Kodi, Flutter).
 | `<Video>`: LG NDL media player (webOS 1-26), MP4 and HLS, `resizeMode`, `volume`/`muted`, `rate`, seek + `onSeek`, repeat, reopen, audio tracks (`audioTracks`, `selectedAudioTrack`), `onBuffer`, `loadTimeout`; HTTPS on webOS 1 via a loopback bridge | ✅ picture verified on a webOS 6.5 TV; playback on Beanjar webOS 1-26 (see docs/MATRIX.md) |
 | Partial redraw | ✅ |
 | `<Video>` subtitles: sidecar WebVTT/SRT (`textTracks`), HLS WebVTT renditions, `selectedTextTrack` (default: the TV's caption setting), `onTextTracks`, `onTextTrackDataChanged`, `subtitleStyle` | ✅ on the TV |
+| Remote keys: `useTVEventHandler` / `TVEventHandler` (react-native-tvos names: play, pause, playPause, stop, rewind, fastForward, colours, channel, info, arrows, select) | ✅ emulator IR remote (webOS 6, 24); TV to check |
 | App lifecycle: `AppState` (background/active, blur/focus), relaunch parameters (`addRelaunchListener`, `Linking` 'url' / `getInitialURL`), clean close; `<Video>` pauses in the background | ✅ emulator (webOS 6, 24); TV to check |
 | AsyncStorage (`@react-native-async-storage/async-storage` v2 and v3) on DB8; needs `database.operation` in appinfo.json | ✅ emulator (kept across relaunch, reinstall, reboot); TV to check |
 | Screensaver: allowed by default (OLED burn-in); held off while a `<Video>` plays and by `useKeepAwake` / `activateKeepAwake` (expo-keep-awake names) | ✅ emulator (timer resets seen); TV to check |

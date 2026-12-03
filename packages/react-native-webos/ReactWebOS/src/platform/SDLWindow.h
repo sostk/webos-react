@@ -16,12 +16,19 @@ struct PointerEvent {
 };
 
 struct RemoteKey {
-  uint32_t webosCode;  // LG key code (e.g. 13 OK, 461 BACK, 37..40 arrows) — see docs/input.md
-  int32_t sym;         // SDL keysym as LG's fork reports it
+  uint32_t webosCode;  // the SDL scancode LG's SDL reports (BACK 482, Play 450...), or with webCode a web key code
+  int32_t sym;         // SDL keysym as LG's fork reports it (0 for the TV's own keys)
   bool pressed;
   bool repeat;
   bool shift = false, ctrl = false; // keyboard modifiers (a USB keyboard; injected keys)
+  bool webCode = false;             // webosCode is already a web key code (the dev key FIFO)
 };
+
+// A key as the web key code webOS web apps get for it (37-40 arrows, 13 OK, 461 BACK, 415 Play,
+// 19 Pause, 413 Stop, 412 Rewind, 417 Fast-forward, 179 Play/Pause, 403-406 colours, 427/428
+// channel, 457 Info, 8 backspace, 36/35 Home/End, 46 Delete, letters 65-90, digits 48-57), or
+// 0 for keys the app doesn't get. Measured with Beanjar's IR remote on webOS 6.
+uint32_t webKeyCode(const RemoteKey& k);
 
 class SDLWindow {
  public:

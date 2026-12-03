@@ -21,7 +21,8 @@
     "README.md",
     "luna.js",
     "Video.js",
-    "keepAwake.js"
+    "keepAwake.js",
+    "tvEvents.js"
   ],
   "dependencies": {
     "@react-native-webos/cli": "0.1.0"
