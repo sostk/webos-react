@@ -13,6 +13,7 @@
     "index.js",
     "index.d.ts",
     "metro.js",
+    "compat",
     "react-native.config.js",
     "Libraries",
     "src",

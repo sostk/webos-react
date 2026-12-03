@@ -11,6 +11,11 @@
  * react-native-webos/Libraries/.../Foo.webos.js stands for react-native/Libraries/.../Foo.js when
  * bundling for `--platform webos`. A variant is written as if it sat next to the module it
  * replaces: its relative imports resolve inside react-native, so RN is neither forked nor copied.
+ *
+ * Community libraries whose native side is iOS / Android only are swapped, by exact package name,
+ * for webOS implementations of the same API in compat/ (react-native-device-info answered from
+ * the TV, gradients drawn by the runtime, ...). An app that brings its own takes a library out:
+ *   withWebOS(config, {compat: {exclude: ['react-native-video']}})   // or {compat: false}
  */
 const fs = require('fs');
 const path = require('path');
@@ -25,9 +30,22 @@ function variantFor(rnDir, absTarget) {
   const candidate = path.join(PKG, rel.replace(/\.js$/, '') + '.webos.js');
   return MIRRORED.some(d => candidate.startsWith(d)) && fs.existsSync(candidate) ? candidate : null;
 }
+// package name -> compat/<file>: webOS implementations of libraries with iOS / Android native code
+const COMPAT = {
+  'react-native-device-info': 'react-native-device-info.js',
+  'react-native-localize': 'react-native-localize.js',
+  'react-native-safe-area-context': 'react-native-safe-area-context.js',
+  'react-native-linear-gradient': 'react-native-linear-gradient.js',
+  'expo-linear-gradient': 'expo-linear-gradient.js',
+  'react-native-video': 'react-native-video.js',
+};
+
 const isVariant = file => file.endsWith('.webos.js') && MIRRORED.some(d => file.startsWith(d));
 
-function withWebOS(config) {
+function withWebOS(config, options = {}) {
+  const exclude = new Set(options.compat === false ? Object.keys(COMPAT) : options.compat?.exclude ?? []);
+  const compat = new Map(Object.entries(COMPAT).filter(([name]) => !exclude.has(name))
+    .map(([name, file]) => [name, path.join(PKG, 'compat', file)]));
   const projectRoot = config.projectRoot || process.cwd();
   const rnDir = path.dirname(require.resolve('react-native/package.json', {paths: [projectRoot]}));
   const upstream = config.resolver && config.resolver.resolveRequest;
@@ -50,6 +68,8 @@ function withWebOS(config) {
       }
       const variant = target && variantFor(rnDir, target);
       if (variant) return {type: 'sourceFile', filePath: variant};
+      const shim = compat.get(moduleName);
+      if (shim) return {type: 'sourceFile', filePath: shim};
     }
     return next(context, moduleName, platform);
   }
@@ -74,4 +94,4 @@ function withWebOS(config) {
   };
 }
 
-module.exports = {withWebOS};
+module.exports = {withWebOS, COMPAT};
