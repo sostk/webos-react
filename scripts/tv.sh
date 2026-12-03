@@ -3,7 +3,7 @@
 #   tv.sh install out/app.ipk      install/upgrade an ipk (appinstalld)
 #   tv.sh launch  <appId>          launch through the app manager (like the launcher tile)
 #   tv.sh close   <appId>
-#   tv.sh log     <main-binary>    show /tmp/<main>.log written by the runtime
+#   tv.sh log     <appId>          show /tmp/<appId>.log written by the runtime
 #   tv.sh shot    file.png [M]     screenshot of the panel output; M = DISPLAY (UI + video plane,
 #                                  default) | VIDEO | GRAPHIC
 #   tv.sh sh      'cmd'            run a shell command

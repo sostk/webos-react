@@ -312,14 +312,19 @@ int main(int argc, char** argv) {
   std::signal(SIGPIPE, SIG_IGN);
   std::string logPath;
   if (!isatty(STDOUT_FILENO)) {
-    std::string log = "/tmp/" + std::string(std::strrchr(argv[0], '/') ? std::strrchr(argv[0], '/') + 1 : argv[0]) + ".log";
+    // One log per app: each app's jail runs as its own user, so a file another app created
+    // (a shared /tmp/rnwebos.log) cannot be opened, and fclose(NULL) ended the app unseen.
+    const std::string& id = rnwebos::launchedAppId();
+    std::string log = "/tmp/" + (id.empty() ? std::string(std::strrchr(argv[0], '/') ? std::strrchr(argv[0], '/') + 1 : argv[0]) : id) + ".log";
     // Both in append mode: one opened "w" writes at its own offset, over the other's lines.
-    std::fclose(std::fopen(log.c_str(), "w"));
-    std::freopen(log.c_str(), "a", stdout);
-    std::freopen(log.c_str(), "a", stderr);
-    setvbuf(stdout, nullptr, _IOLBF, 0);
-    setvbuf(stderr, nullptr, _IOLBF, 0); // freopen leaves it fully buffered: errors came out only at exit
-    logPath = log;
+    if (FILE* f = std::fopen(log.c_str(), "w")) {
+      std::fclose(f);
+      std::freopen(log.c_str(), "a", stdout);
+      std::freopen(log.c_str(), "a", stderr);
+      setvbuf(stdout, nullptr, _IOLBF, 0);
+      setvbuf(stderr, nullptr, _IOLBF, 0); // freopen leaves it fully buffered: errors came out only at exit
+      logPath = log;
+    }
   }
   rnwebos::installCrashHandler(rnwebos::launchedAppId(), logPath);
   google::InitGoogleLogging(argv[0]);

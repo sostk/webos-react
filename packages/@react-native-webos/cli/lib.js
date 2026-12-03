@@ -200,10 +200,11 @@ function createProject(options = {}) {
   }
 
   function log() {
-    const main = appInfo().main || 'rnwebos';
+    // one log per app (/tmp/<appId>.log): each app's jail runs as its own user
+    const file = `/tmp/${appInfo().id}.log`;
     process.stdout.write(aresDevice()
-      ? aresRun(`cat /tmp/${main}.log`, {capture: true, allowFail: true})
-      : tvShell(`cat /tmp/${main}.log`, {capture: true, allowFail: true}));
+      ? aresRun(`cat ${file}`, {capture: true, allowFail: true})
+      : tvShell(`cat ${file}`, {capture: true, allowFail: true}));
   }
 
   function run() {

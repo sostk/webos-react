@@ -93,7 +93,7 @@ npx react-native run-webos     # bundle + package + install + launch on .webos-d
   tty; `ares-setup-device -m NAME -i privatekey=NAME_webos -i passphrase=XXXXXX` sets it. The
   host can't reach the VMs (pasta network), so run the CLI inside the container:
   `~/beanjar-lab/home/arestest` (cli + webos/ + the ipk, `.webos-device` = `ares:webos6vm`).
-- Runtime log: `/tmp/rnwebos.log` (`npx react-native log-webos`). stdout and stderr both append to it (with stdout opened "w" they overwrote each other's lines).
+- Runtime log: `/tmp/<appId>.log`, one per app (each app's jail runs as its own user, so a shared file was unwritable for a second app) (`npx react-native log-webos`). stdout and stderr both append to it (with stdout opened "w" they overwrote each other's lines).
 - `vtgrab` (dev app `org.reactnative.webos.vtgrab`; build and install steps in
   `tools/vtgrab/README.md`, reinstall if it is missing) grabs a decoded video frame:
   `/media/developer/apps/usr/palm/applications/org.reactnative.webos.vtgrab/vtgrab display /tmp/f.ppm`.
