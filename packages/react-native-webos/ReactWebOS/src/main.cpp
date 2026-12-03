@@ -17,6 +17,7 @@
 #include "platform/DevKeyFifo.h"
 #include "platform/SDLWindow.h"
 #include "modules/AlertModule.h"
+#include "modules/DeviceInfoModule.h"
 #include "modules/LunaServiceModule.h"
 #include "modules/MediaPlayerModule.h"
 #include "modules/LunaServiceModule.h"
@@ -131,6 +132,7 @@ Options parse(int argc, char** argv) {
 }
 
 std::unique_ptr<ReactHost>* g_host = nullptr;
+float g_pointScale = 1.0f; // drawable pixels per layout point (the surface is 1920x1080 points)
 bool g_restart = false; // the error screen's Restart: run again after the clean close
 
 // A JS error reported to native (ExceptionsManager, or the C++ pipeline before JS is ready). A fatal
@@ -225,6 +227,8 @@ std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, 
       [onDefaultBack, devMode](const std::string& name, const std::shared_ptr<CallInvoker>& jsInvoker) -> std::shared_ptr<TurboModule> {
         if (name == rnwebos::PlatformConstantsModule::kModuleName)
           return std::make_shared<rnwebos::PlatformConstantsModule>(jsInvoker);
+        if (name == rnwebos::DeviceInfoModule::kModuleName)
+          return std::make_shared<rnwebos::DeviceInfoModule>(jsInvoker, 1920, 1080, g_pointScale);
         if (!devMode && name == rnwebos::DevSettingsStubModule::kModuleName)
           return std::make_shared<rnwebos::DevSettingsStubModule>(jsInvoker);
         if (name == rnwebos::WebOSAppModule::kModuleName)
@@ -364,6 +368,7 @@ int main(int argc, char** argv) {
     mounting = std::make_shared<rnwebos::LoggingMountingManager>(reportMount);
   } else {
     if (!window.create("React Native")) return 1;
+    g_pointScale = window.height() / 1080.0f;
     gl = std::make_shared<rnwebos::GLMountingManager>(reportMount);
     if (!gl->initGL()) return 1;
     gl->images().setAppDir(exeDir());
@@ -529,7 +534,7 @@ int main(int argc, char** argv) {
   };
 
   // Layout in RN points: 1920x1080 at scale 1 on a 1080p drawable.
-  const float scale = opt.headless ? 1.0f : window.height() / 1080.0f;
+  const float scale = g_pointScale;
   LayoutConstraints constraints{.minimumSize = {1920, 1080}, .maximumSize = {1920, 1080}};
   LayoutContext layoutContext{.pointScaleFactor = scale};
   // launch parameters (deep links, devServer...) reach the app as initialProps.launchParams

@@ -186,6 +186,7 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 | Third-party native modules: `webos/modules/*.so` of the app and of every package it depends on (transitively) → `lib/modules/`, dlopened at start (`ModuleLoader`), their TurboModules after the runtime's. SDK in `sdk/`: a module carries its own static libstdc++ and copies of JSI's/TurboModule's out-of-line code, exports only `rnw_native_modules`; the runtime exports nothing (exporting its C++ would cost 1.2–2.3 MB). ABI string (module API, RN, GCC, C++ string ABI) checked at load. `RNW_DATA_DIR`: `<app>/.data` if the app dir is writable (kept across reinstalls), else `/.data` in the jail | ✅ TV, Beanjar webOS 1, 6, 26 (example module; an altered ABI refused on the TV) |
 | Nitro Modules (`libNitroModules.so`: Nitro's C++ core + webOS ThreadUtils/logger + the `NitroModules` TurboModule) and react-native-mmkv 4 (`libNitroMmkv.so` + MMKV core 2.4.1), built from node_modules by `scripts/build-modules.sh`, packaged only into apps with the same library version. Nitro views are not supported (they need Fabric's C++) | ✅ TV: get/set, encryption, buffers, kept across launches and a reinstall; Beanjar webOS 1, 26 |
 | Memory pressure: the TV's level (normal/medium/low/critical) by polling `com.webos.memorymanager/getCurrentMemState` every 2 s (webOS 3+), the `/com/webos/memory` signal on webOS 1–2; each level halves the image texture budget; entering low/critical sends `AppState` 'memoryWarning' and runs Hermes's GC; `addMemoryLevelListener` | ✅ Beanjar webOS 1, 6, 26 with RAM filled until the manager reports low |
+| `Dimensions`/`PixelRatio`/`useWindowDimensions`: window and screen 1920×1080 points, scale = drawable pixels per point, fontScale 1 (RN's C++ `DeviceInfo` is a 1280×720 placeholder with scale 0: `PixelRatio.get()` was 0 and pixel rounding NaN) | ✅ TV |
 | Security: the `devServer` launch parameter only for Developer Mode installs (`/media/developer/`) | ✅ TV |
 | webOS 1–3 lifecycle: no `registerApp` there ("Unknown method"): `registerNativeApp`, whose replies say `message` not `event` and add `nid`/`launchHidden`/`@system_native_app` to the parameters | ✅ Beanjar webOS 1, 3 (relaunch, close), 4 and the TV (registerApp) |
 | Developer Mode (ares) transport | ✅ install/launch/close/log/dev with LG's `@webos-tools/cli` 3.2.6 against Beanjar webOS 6's Developer Mode (prisoner@9922, key server 9991, encrypted key + passphrase); a real non-rooted TV still untested |
@@ -224,9 +225,9 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 
 **Agreed next (2026-12-04), from the review of github.com/webosbrew/react-native-webos (MIT; same
 native approach on the TV's Qt5):**
-- Community libraries still failing in `apps/compat` (25/29 on the TV): react-native-reanimated 4
+- Community libraries still failing in `apps/compat` (26/29 on the TV): react-native-reanimated 4
   (needs react-native-worklets' native runtime: the biggest gap), lottie-react-native,
-  @shopify/flash-list, react-native-webview. More Nitro libraries can follow MMKV's recipe in
+  react-native-webview. (@shopify/flash-list 2 works since `DeviceInfo` reports a real scale.) More Nitro libraries can follow MMKV's recipe in
   `packages/react-native-webos/modules` (a webOS platform file + modules.json).
 - Stuck keys: a key held while a system dialog opens may never get its key-up (webosbrew tracks
   keys down and clears them on focus out); check with SDL on the TV.
