@@ -373,7 +373,9 @@ int main(int argc, char** argv) {
           case 39: focus.move(D::Right); break;
           case 40: focus.move(D::Down); break;
           case 13: if (!k.repeat && !gl->beginEditingFocused()) focus.activate(); break;
-          case 461: if (!k.repeat) host->emitDeviceEvent(folly::dynamic::array("hardwareBackPress")); return;
+          case 461: // a shown <Modal> gets onRequestClose; else BackHandler
+            if (!k.repeat && !gl->requestCloseModal()) host->emitDeviceEvent(folly::dynamic::array("hardwareBackPress"));
+            return;
           default: break;
         }
       }

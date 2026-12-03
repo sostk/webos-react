@@ -1,5 +1,5 @@
 import React, {useEffect, useState, memo} from 'react';
-import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, Platform, Animated, Easing, TextInput, Alert, StyleSheet, TurboModuleRegistry, AppState, Linking} from 'react-native';
+import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, Platform, Animated, Easing, TextInput, Alert, StyleSheet, TurboModuleRegistry, AppState, Linking, Modal, ActivityIndicator, Switch} from 'react-native';
 import {Luna, Video, useKeepAwake, addRelaunchListener, useTVEventHandler} from 'react-native-webos';
 import AsyncStorage, {createAsyncStorage} from '@react-native-async-storage/async-storage';
 
@@ -59,6 +59,74 @@ const BIDI_SAMPLES = [
   {label: 'textAlign: left on Arabic', text: 'محاذاة إلى اليسار', align: 'left'},
   {label: 'writingDirection: rtl on Latin', text: 'abc 123 (rtl base)', dir: 'rtl'},
 ];
+
+// Modal, ActivityIndicator, Switch, shadows and gradients: {"screen":"components"} ({"modal":true} opens the modal)
+function ComponentsScreen({openModal}) {
+  const [modal, setModal] = useState(openModal);
+  const [on, setOn] = useState(true);
+  const [loading, setLoading] = useState(true);
+  const C = componentStyles;
+  return (
+    <View style={C.screen}>
+      <Text style={C.h1}>Components</Text>
+      <View style={C.row}>
+        <View style={C.cell}><ActivityIndicator size="large" color="#4fc3f7" animating={loading} /><Text style={C.label}>large</Text></View>
+        <View style={C.cell}><ActivityIndicator /><Text style={C.label}>small, default colour</Text></View>
+        <View style={C.cell}><ActivityIndicator size={72} color="#ff7043" /><Text style={C.label}>size 72</Text></View>
+        <FocusButton title={loading ? 'Stop spinner' : 'Start spinner'} onPress={() => setLoading(l => !l)} />
+      </View>
+      <View style={C.row}>
+        <Switch value={on} onValueChange={v => { console.log('switch', v); setOn(v); }} />
+        <Text style={C.label}>Switch: {on ? 'on' : 'off'}</Text>
+        <Switch value={!on} disabled trackColor={{false: '#555', true: '#7cb342'}} thumbColor="#fff" />
+        <Text style={C.label}>disabled</Text>
+      </View>
+      <View style={C.row}>
+        <View style={[C.card, {shadowColor: '#000', shadowOffset: {width: 0, height: 12}, shadowOpacity: 0.6, shadowRadius: 24}]}><Text style={C.label}>shadow*</Text></View>
+        <View style={[C.card, {boxShadow: '0 16px 32px rgba(0,0,0,0.7)'}]}><Text style={C.label}>boxShadow</Text></View>
+        <View style={[C.card, {boxShadow: '0 0 24px 4px #4fc3f7'}]}><Text style={C.label}>glow</Text></View>
+        <View style={[C.card, {experimental_backgroundImage: 'linear-gradient(135deg, #ff7043, #8e24aa)'}]}><Text style={C.label}>linear-gradient</Text></View>
+        <View style={[C.card, {experimental_backgroundImage: 'radial-gradient(circle, #4fc3f7, #0d47a1)'}]}><Text style={C.label}>radial-gradient</Text></View>
+      </View>
+      <FocusButton preferred title="Open modal" onPress={() => setModal(true)} />
+      <Modal visible={modal} transparent animationType="fade" onRequestClose={() => { console.log('modal onRequestClose'); setModal(false); }}
+             onShow={() => console.log('modal shown')} onDismiss={() => console.log('modal dismissed')}>
+        <View style={C.backdrop}>
+          <View style={C.sheet}>
+            <Text style={C.h1}>A modal</Text>
+            <Text style={C.label}>BACK or the button closes it. Focus stays inside.</Text>
+            <FocusButton preferred title="Close" onPress={() => setModal(false)} />
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+function FocusButton({title, onPress, preferred}) {
+  const [focused, setFocused] = useState(false);
+  const C = componentStyles;
+  return (
+    <Pressable hasTVPreferredFocus={preferred} onPress={onPress} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+               style={[C.button, focused && C.focused]}>
+      <Text style={[C.buttonText, focused && {color: '#06121a'}]}>{title}</Text>
+    </Pressable>
+  );
+}
+
+const componentStyles = StyleSheet.create({
+  screen: {flex: 1, backgroundColor: '#101820', padding: 60, gap: 40},
+  h1: {color: '#fff', fontSize: 40, fontWeight: '700'},
+  row: {flexDirection: 'row', alignItems: 'center', gap: 40},
+  cell: {alignItems: 'center', gap: 10, width: 220},
+  label: {color: '#ddd', fontSize: 24},
+  card: {width: 240, height: 140, borderRadius: 16, backgroundColor: '#263238', alignItems: 'center', justifyContent: 'center'},
+  button: {paddingHorizontal: 32, paddingVertical: 16, borderRadius: 12, backgroundColor: '#37474f', alignSelf: 'flex-start'},
+  focused: {backgroundColor: '#4fc3f7'},
+  buttonText: {color: '#fff', fontSize: 28},
+  backdrop: {flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center'},
+  sheet: {width: 900, padding: 48, gap: 24, borderRadius: 24, backgroundColor: '#1e2a33'},
+});
 
 function BidiScreen() {
   return (
@@ -236,6 +304,7 @@ export default function App({launchParams = {}}) {
   useKeepAwake('launch-param', {isEnabled: !!launchParams.keepAwake}); // {"keepAwake": true}: hold off the screensaver
   if (launchParams.screen === 'bidi') return <BidiScreen />;
   if (launchParams.screen === 'input') return <InputScreen prompt={launchParams.prompt} />;
+  if (launchParams.screen === 'components') return <ComponentsScreen openModal={!!launchParams.modal} />;
   const videoUri = launchParams.video || DEFAULT_VIDEO; // launch with {"video": URL} to try another file
   const [selected, setSelected] = useState(null);
   const [query, setQuery] = useState('');

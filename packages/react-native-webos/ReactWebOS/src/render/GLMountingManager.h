@@ -14,6 +14,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <react/renderer/graphics/Transform.h>
 #include <react/renderer/graphics/Color.h>
 #include <unordered_map>
@@ -64,6 +65,8 @@ class GLMountingManager : public facebook::react::IMountingManager {
   void setKeyboardHandler(std::function<void(bool show)> h) { keyboard_ = std::move(h); }
   bool beginEditingFocused();             // OK on a focused TextInput; false if it isn't one
   bool isEditing() const { return editing_ >= 0; }
+  // BACK while a <Modal> is shown: its onRequestClose (as on Android). False when none is shown.
+  bool requestCloseModal();
   float pan() const { return pan_; }      // points the UI is moved up by (pointer input adds it)
   bool hasVideo() const { return !videos_.empty(); }
   void insertText(const std::string& utf8);   // replaces the selection
@@ -88,6 +91,12 @@ class GLMountingManager : public facebook::react::IMountingManager {
   const HostView* findView(facebook::react::Tag tag) const;
   void syncEditors();
   void syncVideos();
+  // <Modal>: its content is laid out at the screen's size (ModalHostViewState, which the C++
+  // platform leaves at 0x0), painted above everything at the screen's origin, and gets onShow.
+  void syncModals();
+  std::set<facebook::react::Tag> shownModals_;
+  std::vector<std::pair<const ViewTree*, const HostView*>> modalsToPaint_; // during render()
+  std::vector<facebook::react::ShadowView> paintedModals_;                 // the last frame's, bottom to top
   void beginEditing(facebook::react::Tag tag);
   void emitChange(facebook::react::Tag tag);
   void paintParagraph(const facebook::react::ShadowView& sv, const Mat4& model, float opacity, float scale);

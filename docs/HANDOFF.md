@@ -154,6 +154,8 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 | AsyncStorage (`@react-native-async-storage/async-storage` v3 `RNAsyncStorage` incl. `legacy_*`, and v2 `RNCAsyncStorage`) on DB8, kind `<appId>.asyncstorage:1`, in the app's own name through libhelpers' `HLunaServiceCall`; needs `database.operation` (in the template) | ✅ Beanjar webOS 6: get/set/remove/merge/keys/clear, Unicode, 2 MB values, 1000 keys in 0.8 s; kept across relaunch, reinstall and a VM reboot; first read 60–90 ms. Demo `{"storage":true}`. The TV and other webOS versions: to check |
 | App lifecycle: `AppState` ('background' when another app or Home is in front, 'active' back; `blur`/`focus`), relaunch parameters (`addRelaunchListener`, `Linking` 'url' and `getInitialURL()` from `contentTarget`/`target`/`url`; the window is raised), close quits cleanly (players released first), `<Video>` pauses in the background and plays on, nothing is drawn in the background, `Linking.openURL` (http(s) in the browser), SIGPIPE ignored | ✅ Beanjar webOS 6 and 24 (24 with a playing video: paused at background, playing again from the same position on relaunch). The TV: to check (Recent list, power off/on, `ares-launch --close`) |
 | Remote keys to JS as react-native-tvos sends them (`useTVEventHandler`, `TVEventHandler.addListener`, `LegacyTVEventHandler`; 'onHWKeyEvent'): play, pause, playPause, stop, rewind, fastForward, next, previous, colours, channelUp/Down, info, and the arrows/select after focus. All keys go through `webKeyCode()` (LG's SDL scancodes, then keysyms) | ✅ Beanjar webOS 6 and 24 with its IR remote (`beanjar vnc start`, `beanjar remote press`): every key's code and event; the hello player's Pause/Play/FF/RW/Stop on webOS 24. The TV's own remote: to check |
+| `<Modal>`: content laid out at the screen's size (the native side updates `ModalHostViewState`, which RN's C++ platform leaves at 0x0), painted above every surface from the screen's origin, focus held in the topmost modal and given back on close, BACK → `onRequestClose` (not BackHandler) while one is shown, `onShow` | ✅ Beanjar webOS 6 (`{"screen":"components","modal":true}`) |
+| `ActivityIndicator` (`.webos.js`: a ring of dots turned by the native driver; small 20, large 36, a number; `animating`, `hidesWhenStopped`, `color`) and `Switch` (`.webos.js`: focusable track and thumb, OK toggles, `trackColor`, `thumbColor`, `ios_backgroundColor`, `disabled`, `onValueChange`/`onChange`) | ✅ Beanjar webOS 6 (`{"screen":"components"}`) |
 | Developer Mode (ares) transport | ✅ install/launch/close/log/dev with LG's `@webos-tools/cli` 3.2.6 against Beanjar webOS 6's Developer Mode (prisoner@9922, key server 9991, encrypted key + passphrase); a real non-rooted TV still untested |
 
 ### How video works (short)
@@ -184,8 +186,9 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
      reinstall apart with a mode-1777 directory shipped in the ipk (writable by the jailed app,
      removed with it); not done. Check on the TV and other webOS versions (DB8 quotas, libhelpers
      on webOS 1–5).
-   - Then: Modal, ActivityIndicator, an error screen and crash reporting, shadows and gradients,
-     Linking (`com.webos.applicationManager/launch`), Switch, network status
+   - Modal, ActivityIndicator, Switch: done (§6).
+   - Then: shadows and gradients, an error screen and crash reporting,
+     Linking (`com.webos.applicationManager/launch`), network status
      (`connectionmanager`), and LG's App Self Checklist (BACK at the root, EXIT, soak test).
 
 1. **Listen on the real TV** (needs a person in the room): launch with `{"cycle":true}`, open

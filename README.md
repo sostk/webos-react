@@ -57,6 +57,7 @@ webOS projects (Native Jelly/PlxNative, Moonlight, Kodi, Flutter).
 | Remote keys: `useTVEventHandler` / `TVEventHandler` (react-native-tvos names: play, pause, playPause, stop, rewind, fastForward, colours, channel, info, arrows, select) | ✅ emulator IR remote (webOS 6, 24); TV to check |
 | App lifecycle: `AppState` (background/active, blur/focus), relaunch parameters (`addRelaunchListener`, `Linking` 'url' / `getInitialURL`), clean close; `<Video>` pauses in the background | ✅ emulator (webOS 6, 24); TV to check |
 | AsyncStorage (`@react-native-async-storage/async-storage` v2 and v3) on DB8; needs `database.operation` in appinfo.json | ✅ emulator (kept across relaunch, reinstall, reboot); TV to check |
+| `<Modal>` (above everything, focus kept inside, BACK → `onRequestClose`, `onShow`), `ActivityIndicator`, `Switch` (focusable, OK toggles) | ✅ emulator (webOS 6); TV to check |
 | Screensaver: allowed by default (OLED burn-in); held off while a `<Video>` plays and by `useKeepAwake` / `activateKeepAwake` (expo-keep-awake names) | ✅ emulator (timer resets seen); TV to check |
 
 Verified on a real LG TV (webOS 6.5.3, Mali-G51) and on Beanjar VMs (see `docs/MATRIX.md`).

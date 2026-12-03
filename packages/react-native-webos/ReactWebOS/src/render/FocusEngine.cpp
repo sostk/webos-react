@@ -1,7 +1,9 @@
 #include "FocusEngine.h"
 #include <react/renderer/components/view/ViewEventEmitter.h>
 #include <react/renderer/components/view/ViewProps.h>
+#include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <cstdio>
 #include <limits>
 
@@ -10,14 +12,22 @@ using namespace facebook::react;
 namespace rnwebos {
 
 void FocusEngine::collect(const ViewTree& tree, const HostView& node, Point origin,
-                          std::vector<ScrollAncestor>& scrollers, const ScrollOffsets& offsets) {
+                          std::vector<ScrollAncestor>& scrollers, const ScrollOffsets& offsets, int modal) {
   const auto& sv = node.view;
+  if (sv.componentName && std::strcmp(sv.componentName, "ModalHostView") == 0) {
+    // a <Modal>'s content is on screen from the origin, above everything (as it is painted)
+    int id = ++modalCount_;
+    std::vector<ScrollAncestor> none;
+    for (Tag c : node.children)
+      if (const HostView* ch = tree.find(c)) collect(tree, *ch, {0, 0}, none, offsets, id);
+    return;
+  }
   Point o{origin.x + sv.layoutMetrics.frame.origin.x, origin.y + sv.layoutMetrics.frame.origin.y};
   if (sv.props) {
     const auto& p = static_cast<const ViewProps&>(*sv.props);
     if (p.opacity <= 0) return;
     if ((p.focusable || p.hasTVPreferredFocus) && sv.eventEmitter)
-      candidates_.push_back({sv, {o, sv.layoutMetrics.frame.size}, p.hasTVPreferredFocus, scrollers});
+      candidates_.push_back({sv, {o, sv.layoutMetrics.frame.size}, p.hasTVPreferredFocus, scrollers, modal});
   }
   Point childOrigin = o;
   bool isScroller = false;
@@ -28,7 +38,7 @@ void FocusEngine::collect(const ViewTree& tree, const HostView& node, Point orig
     childOrigin.y -= it->second.y;
   }
   for (Tag c : node.children)
-    if (const HostView* ch = tree.find(c)) collect(tree, *ch, childOrigin, scrollers, offsets);
+    if (const HostView* ch = tree.find(c)) collect(tree, *ch, childOrigin, scrollers, offsets, modal);
   if (isScroller) scrollers.pop_back();
 }
 
@@ -46,9 +56,29 @@ Rect FocusEngine::focusedFrame() const {
 void FocusEngine::update(const std::map<SurfaceId, std::unique_ptr<ViewTree>>& trees,
                          const ScrollOffsets& offsets) {
   candidates_.clear();
+  modalCount_ = 0;
   std::vector<ScrollAncestor> scrollers;
   for (const auto& [sid, tree] : trees)
-    if (const HostView* root = tree->find(tree->rootTag())) collect(*tree, *root, {0, 0}, scrollers, offsets);
+    if (const HostView* root = tree->find(tree->rootTag())) collect(*tree, *root, {0, 0}, scrollers, offsets, 0);
+  // While a <Modal> is shown only its views (the topmost one's) can take focus; when it closes,
+  // focus goes back to where it was.
+  int top = 0;
+  for (const auto& c : candidates_) top = std::max(top, c.modal);
+  if (top > 0)
+    candidates_.erase(std::remove_if(candidates_.begin(), candidates_.end(), [top](const Candidate& c) { return c.modal != top; }),
+                      candidates_.end());
+  bool inModal = modalCount_ > 0;
+  if (inModal && !inModal_) focusBeforeModal_ = focused_;
+  if (!inModal && inModal_) {
+    inModal_ = false;
+    Tag back = focusBeforeModal_;
+    focusBeforeModal_ = -1;
+    if (back >= 0 && find(back)) {
+      setFocus(back);
+      return;
+    }
+  }
+  inModal_ = inModal;
 
   static size_t lastCount = size_t(-1);
   if (candidates_.size() != lastCount) {

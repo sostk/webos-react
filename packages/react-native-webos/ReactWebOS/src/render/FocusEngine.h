@@ -46,15 +46,19 @@ class FocusEngine {
     facebook::react::Rect frame; // absolute, points
     bool preferred;
     std::vector<ScrollAncestor> scrollers;
+    int modal; // the <Modal> it is in (numbered in tree order, 0: none)
   };
   void collect(const ViewTree& tree, const HostView& node, facebook::react::Point origin,
-               std::vector<ScrollAncestor>& scrollers, const ScrollOffsets& offsets);
+               std::vector<ScrollAncestor>& scrollers, const ScrollOffsets& offsets, int modal);
   void setFocus(facebook::react::Tag tag);
   const Candidate* find(facebook::react::Tag tag) const;
 
   std::vector<Candidate> candidates_;
   facebook::react::Tag focused_{-1};
   facebook::react::Tag lastPreferred_{-1};
+  int modalCount_ = 0;
+  bool inModal_ = false;
+  facebook::react::Tag focusBeforeModal_{-1}; // given back when the modal closes
   RevealRequest reveal_;
 };
 

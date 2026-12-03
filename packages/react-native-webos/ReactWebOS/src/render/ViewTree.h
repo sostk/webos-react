@@ -20,6 +20,7 @@ class ViewTree {
   const HostView* find(facebook::react::Tag tag) const;
   facebook::react::Tag rootTag() const { return rootTag_; }
   size_t size() const { return views_.size(); }
+  const std::unordered_map<facebook::react::Tag, HostView>& views() const { return views_; }
 
  private:
   facebook::react::Tag rootTag_;

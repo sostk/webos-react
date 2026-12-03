@@ -17,6 +17,8 @@
 #include <react/renderer/graphics/conversions.h>
 #include <react/utils/ContextContainer.h>
 #include <react/renderer/core/ConcreteState.h>
+#include <react/renderer/components/modal/ModalHostViewState.h>
+#include <react/renderer/components/FBReactNativeSpec/EventEmitters.h>
 #include <react/renderer/graphics/Color.h>
 #include <algorithm>
 #include <cstdio>
@@ -147,6 +149,7 @@ bool GLMountingManager::drainPending() {
   if (!batch.empty()) { // before the commands: they may address a view mounted in this batch (autoFocus)
     syncEditors();
     syncVideos();
+    syncModals();
     refreshScrollers();
   }
   bool commandsChanged = !commands.empty();
@@ -196,6 +199,38 @@ bool GLMountingManager::drainPending() {
   if ((imagesChanged || commandsChanged) && batch.empty()) return true;
   if (!batch.empty()) focus_.update(trees_, targetOffsets());
   return !batch.empty();
+}
+
+void GLMountingManager::syncModals() {
+  std::set<Tag> present;
+  for (auto& [sid, tree] : trees_) {
+    const HostView* root = tree->find(tree->rootTag());
+    Size screen = root ? root->view.layoutMetrics.frame.size : Size{};
+    if (screen.width <= 0 || screen.height <= 0) screen = {1920, 1080};
+    for (const auto& [tag, hv] : tree->views()) {
+      const auto& sv = hv.view;
+      if (!sv.componentName || std::strcmp(sv.componentName, "ModalHostView") != 0) continue;
+      present.insert(tag);
+      if (auto st = std::dynamic_pointer_cast<const ConcreteState<ModalHostViewState>>(sv.state)) {
+        const Size s = st->getData().screenSize;
+        if (s.width != screen.width || s.height != screen.height) st->updateState(ModalHostViewState{screen});
+      }
+      if (shownModals_.insert(tag).second && sv.eventEmitter)
+        std::static_pointer_cast<const ModalHostViewEventEmitter>(sv.eventEmitter)->onShow({});
+    }
+  }
+  for (auto it = shownModals_.begin(); it != shownModals_.end();) it = present.count(*it) ? std::next(it) : shownModals_.erase(it);
+}
+
+bool GLMountingManager::requestCloseModal() {
+  if (shownModals_.empty()) return false;
+  // the topmost: painted last
+  for (auto it = paintedModals_.rbegin(); it != paintedModals_.rend(); ++it) {
+    if (!shownModals_.count(it->tag) || !it->eventEmitter) continue;
+    std::static_pointer_cast<const ModalHostViewEventEmitter>(it->eventEmitter)->onRequestClose({});
+    return true;
+  }
+  return true; // shown but not painted yet: BACK still belongs to it
 }
 
 // Image textures kept (least recently drawn dropped first): 1/32 of RAM, 32-96 MB. Images are drawn
@@ -267,11 +302,21 @@ bool GLMountingManager::render(int fbWidth, int fbHeight, float scale) {
   painter_.beginFrame(fbWidth, fbHeight, videos_.empty() ? RGBA{0, 0, 0, 1} : RGBA{0, 0, 0, 0});
   if (editing_ < 0) panTarget_ = 0; // else paintTextInput sets it for the edited input
   const Mat4 panned = mat4Translate(0, -pan_ * scale);
+  modalsToPaint_.clear();
   for (auto& [sid, tree] : trees_) {
     if (const HostView* root = tree->find(tree->rootTag())) {
       paint(*tree, *root, panned, 1.0f, scale);
     }
   }
+  // <Modal> content, above the app, from the screen's origin (a modal inside one is added on)
+  paintedModals_.clear();
+  for (size_t i = 0; i < modalsToPaint_.size(); ++i) {
+    auto [tree, modal] = modalsToPaint_[i];
+    paintedModals_.push_back(modal->view);
+    for (Tag child : modal->children)
+      if (const HostView* c = tree->find(child)) paint(*tree, *c, panned, 1.0f, scale);
+  }
+  modalsToPaint_.clear();
   painter_.setScissor(0, 0, -1, -1);
   dialog_.paint(painter_, fbWidth, fbHeight, scale); // modal, above every surface
   painter_.setScissor(0, 0, -1, -1);
@@ -282,6 +327,10 @@ bool GLMountingManager::render(int fbWidth, int fbHeight, float scale) {
 void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const Mat4& parent,
                               float opacity, float scale) {
   const auto& sv = node.view;
+  if (sv.componentName && std::strcmp(sv.componentName, "ModalHostView") == 0) {
+    modalsToPaint_.push_back({&tree, &node}); // painted last, above everything
+    return;
+  }
   const auto& frame = sv.layoutMetrics.frame;
   Mat4 model = mat4Mul(parent, mat4Translate(frame.origin.x * scale, frame.origin.y * scale));
 
