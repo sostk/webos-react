@@ -5,6 +5,7 @@
 // Launched by the webOS app manager it gets no arguments: the bundle is <app dir>/index.hbc and
 // output goes to /tmp/<binary>.log.
 #include "platform/CrashReport.h"
+#include "modules/IntlModule.h"
 #include "modules/NetInfoModule.h"
 #include <react/renderer/scheduler/SurfaceDelegate.h>
 #include <dirent.h>
@@ -234,6 +235,8 @@ std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, 
           return std::make_shared<rnwebos::AsyncStorageModule>(jsInvoker);
         if (name == rnwebos::LegacyAsyncStorageModule::kModuleName)
           return std::make_shared<rnwebos::LegacyAsyncStorageModule>(jsInvoker);
+        if (name == rnwebos::IntlModule::kModuleName)
+          return std::make_shared<rnwebos::IntlModule>(jsInvoker);
         if (name == rnwebos::NetInfoModule::kModuleName)
           return std::make_shared<rnwebos::NetInfoModule>(jsInvoker, [](std::string json) {
             if (g_host && *g_host)

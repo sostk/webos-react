@@ -76,6 +76,25 @@ export const JS_CHECKS = [
       N('en', {style: 'unit', unit: 'megabyte', unitDisplay: 'long'}, 1.5), N('en', {maximumSignificantDigits: 3}, 123456),
       N('en', {signDisplay: 'always'}, 5), N('ar-EG', {}, 1234.5), (1234567.891).toLocaleString(), parts].join(' · ');
   }},
+  {name: 'Intl.PluralRules / RelativeTimeFormat / ListFormat / Locale', run: async () => {
+    const pr = (l, o, n) => new Intl.PluralRules(l, o).select(n);
+    const plural = [pr('en', {}, 1), pr('en', {}, 2), pr('en', {type: 'ordinal'}, 2), pr('en', {type: 'ordinal'}, 3),
+      pr('ru', {}, 3), pr('ru', {}, 5), pr('ar', {}, 0), pr('pl', {}, 22)].join(',');
+    const cats = new Intl.PluralRules('ar').resolvedOptions().pluralCategories.join('/');
+    const rtf = [new Intl.RelativeTimeFormat('en', {numeric: 'auto'}).format(-1, 'day'),
+      new Intl.RelativeTimeFormat('de').format(3, 'hours'), new Intl.RelativeTimeFormat('ja', {style: 'short'}).format(-2, 'month'),
+      new Intl.RelativeTimeFormat('en').formatToParts(100, 'day').map(p => `${p.type}:${p.value}`).join('|')].join(' / ');
+    const lf = [new Intl.ListFormat('en').format(['a', 'b', 'c']), new Intl.ListFormat('de', {type: 'disjunction'}).format(['x', 'y']),
+      new Intl.ListFormat('ja').format(['犬', '猫'])].join(' / ');
+    const loc = new Intl.Locale('zh', {region: 'TW'});
+    const locale = `${loc} ${loc.maximize()} ${new Intl.Locale('en-Latn-US').minimize()} ${new Intl.Locale('de-DE-u-ca-gregory').calendar}`;
+    if (pr('en', {}, 1) !== 'one' || pr('ru', {}, 5) !== 'many') throw new Error(`plural rules wrong: ${plural}`);
+    // i18next uses PluralRules for its _one/_other keys
+    const i18next = require('i18next').default ?? require('i18next');
+    const i = i18next.createInstance();
+    await i.init({lng: 'ru', resources: {ru: {translation: {apple_one: '{{count}} яблоко', apple_few: '{{count}} яблока', apple_many: '{{count}} яблок'}}}});
+    return `${plural} · ${cats} · ${rtf} · ${lf} · ${locale} · ${i.t('apple', {count: 3})}, ${i.t('apple', {count: 5})}`;
+  }},
   {name: 'react-native-device-info', run: async () => {
     const D = require('react-native-device-info').default;
     return `${D.getModel()} · ${D.getSystemName()} ${D.getSystemVersion()} · ${await D.getUniqueId()}`;

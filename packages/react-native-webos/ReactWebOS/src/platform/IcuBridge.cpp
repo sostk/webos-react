@@ -23,6 +23,9 @@
 #include "unicode/uversion.h"
 #include "unicode/ufieldpositer.h"
 #include "unicode/ustring.h"
+#include "unicode/ulistformatter.h"
+#include "unicode/upluralrules.h"
+#include "unicode/ureldatefmt.h"
 
 #include <dirent.h>
 #include <dlfcn.h>
@@ -247,6 +250,39 @@ ICU_BRIDGE(int32_t, u_strToUpper,
 ICU_BRIDGE(int32_t, u_strToLower,
            (UChar* dest, int32_t destCapacity, const UChar* src, int32_t srcLength, const char* locale, UErrorCode* status),
            (dest, destCapacity, src, srcLength, locale, status), unsupported(status); return 0)
+
+// plural rules (any ICU), relative time and lists (ICU 57+; list types and widths 67+)
+ICU_BRIDGE(UPluralRules*, uplrules_openForType, (const char* locale, UPluralType type, UErrorCode* status),
+           (locale, type, status), unsupported(status); return nullptr)
+ICU_BRIDGE(int32_t, uplrules_select,
+           (const UPluralRules* rules, double number, UChar* keyword, int32_t capacity, UErrorCode* status),
+           (rules, number, keyword, capacity, status), unsupported(status); return 0)
+ICU_BRIDGE(URelativeDateTimeFormatter*, ureldatefmt_open,
+           (const char* locale, UNumberFormat* nfToAdopt, UDateRelativeDateTimeFormatterStyle width,
+            UDisplayContext capitalizationContext, UErrorCode* status),
+           (locale, nfToAdopt, width, capitalizationContext, status), unsupported(status); return nullptr)
+ICU_BRIDGE(int32_t, ureldatefmt_format,
+           (const URelativeDateTimeFormatter* f, double offset, URelativeDateTimeUnit unit, UChar* result,
+            int32_t capacity, UErrorCode* status),
+           (f, offset, unit, result, capacity, status), unsupported(status); return 0)
+ICU_BRIDGE(int32_t, ureldatefmt_formatNumeric,
+           (const URelativeDateTimeFormatter* f, double offset, URelativeDateTimeUnit unit, UChar* result,
+            int32_t capacity, UErrorCode* status),
+           (f, offset, unit, result, capacity, status), unsupported(status); return 0)
+ICU_BRIDGE(UListFormatter*, ulistfmt_open, (const char* locale, UErrorCode* status), (locale, status),
+           unsupported(status); return nullptr)
+ICU_BRIDGE(UListFormatter*, ulistfmt_openForType,
+           (const char* locale, UListFormatterType type, UListFormatterWidth width, UErrorCode* status),
+           (locale, type, width, status), unsupported(status); return nullptr)
+ICU_BRIDGE(void, ulistfmt_close, (UListFormatter* f), (f), return)
+ICU_BRIDGE(int32_t, ulistfmt_format,
+           (const UListFormatter* f, const UChar* const strings[], const int32_t* lengths, int32_t count,
+            UChar* result, int32_t capacity, UErrorCode* status),
+           (f, strings, lengths, count, result, capacity, status), unsupported(status); return 0)
+ICU_BRIDGE(int32_t, uloc_addLikelySubtags, (const char* localeID, char* maximized, int32_t capacity, UErrorCode* status),
+           (localeID, maximized, capacity, status), unsupported(status); return 0)
+ICU_BRIDGE(int32_t, uloc_minimizeSubtags, (const char* localeID, char* minimized, int32_t capacity, UErrorCode* status),
+           (localeID, minimized, capacity, status), unsupported(status); return 0)
 
 // version: the TV's (0.0 without ICU)
 ICU_BRIDGE(void, u_getVersion, (UVersionInfo versionArray), (versionArray),

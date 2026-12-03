@@ -44,3 +44,6 @@ if (globalThis.crypto?.getRandomValues === undefined) {
   };
   globalThis.crypto = {...(globalThis.crypto ?? {}), getRandomValues, randomUUID};
 }
+
+// Intl.PluralRules, RelativeTimeFormat, ListFormat and Locale (Hermes has none), from the TV's ICU
+require('react-native-webos/intl').install();

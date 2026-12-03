@@ -21,6 +21,7 @@
     "runtime",
     "README.md",
     "luna.js",
+    "intl.js",
     "Video.js",
     "keepAwake.js",
     "TVFocusGuideView.js",
