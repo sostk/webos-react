@@ -359,12 +359,15 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
     if (opacity <= 0.001f) return;
     const Transform& transform = (dp && dp->transform) ? *dp->transform : props.transform;
     if (transform != Transform::Identity()) {
+      // resolveTransform's matrix (transformOrigin included) is about the view's centre, the
+      // anchor of an iOS / Android layer: applied about the top-left corner, a rotation orbits.
       Transform t = BaseViewProps::resolveTransform(sv.layoutMetrics.frame.size, transform, props.transformOrigin);
       Mat4 m;
       for (int i = 0; i < 16; ++i) m[i] = static_cast<float>(t.matrix[i]);
       m[12] *= scale;
       m[13] *= scale;
-      model = mat4Mul(model, m);
+      float cx = frame.size.width * scale / 2, cy = frame.size.height * scale / 2;
+      model = mat4Mul(mat4Mul(mat4Mul(model, mat4Translate(cx, cy)), m), mat4Translate(-cx, -cy));
     }
     BorderMetrics bm = props.resolveBorderMetrics(sv.layoutMetrics);
     BoxStyle box;
@@ -433,8 +436,18 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
     clips = true; // a ScrollView always clips its content
     childModel = mat4Mul(model, mat4Translate(-it->second.offset.x * scale, -it->second.offset.y * scale));
   }
-  // Axis-aligned clip (translation-only ancestors); rounded/rotated clips use the stencil later.
-  if (clips) pushClip(model[12], model[13], frame.size.width * scale, frame.size.height * scale);
+  // Axis-aligned clip: the frame's box on screen (exact under translation and scale; around a
+  // rotated view, its bounding box). Rounded and rotated clips would need the stencil.
+  if (clips) {
+    float w = frame.size.width * scale, h = frame.size.height * scale;
+    float xs[4] = {0, w, 0, w}, ys[4] = {0, 0, h, h};
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+    for (int i = 0; i < 4; ++i) {
+      float x = model[0] * xs[i] + model[4] * ys[i] + model[12], y = model[1] * xs[i] + model[5] * ys[i] + model[13];
+      x0 = std::min(x0, x); x1 = std::max(x1, x); y0 = std::min(y0, y); y1 = std::max(y1, y);
+    }
+    pushClip(x0, y0, x1 - x0, y1 - y0);
+  }
   for (Tag child : node.children) {
     if (const HostView* c = tree.find(child)) paint(tree, *c, childModel, opacity, scale);
   }
