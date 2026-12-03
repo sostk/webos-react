@@ -54,6 +54,7 @@ webOS projects (Native Jelly/PlxNative, Moonlight, Kodi, Flutter).
 | `<Video>`: LG NDL media player (webOS 1-26), MP4 and HLS, `resizeMode`, `volume`/`muted`, `rate`, seek + `onSeek`, repeat, reopen, audio tracks (`audioTracks`, `selectedAudioTrack`), `onBuffer`, `loadTimeout`; HTTPS on webOS 1 via a loopback bridge | ✅ picture verified on a webOS 6.5 TV; playback on Beanjar webOS 1-26 (see docs/MATRIX.md) |
 | Partial redraw | ✅ |
 | `<Video>` subtitles: sidecar WebVTT/SRT (`textTracks`), HLS WebVTT renditions, `selectedTextTrack` (default: the TV's caption setting), `onTextTracks`, `onTextTrackDataChanged`, `subtitleStyle` | ✅ on the TV |
+| AsyncStorage (`@react-native-async-storage/async-storage` v2 and v3) on DB8; needs `database.operation` in appinfo.json | ✅ emulator (kept across relaunch, reinstall, reboot); TV to check |
 | Screensaver: allowed by default (OLED burn-in); held off while a `<Video>` plays and by `useKeepAwake` / `activateKeepAwake` (expo-keep-awake names) | ✅ emulator (timer resets seen); TV to check |
 
 Verified on a real LG TV (webOS 6.5.3, Mali-G51) and on Beanjar VMs (see `docs/MATRIX.md`).

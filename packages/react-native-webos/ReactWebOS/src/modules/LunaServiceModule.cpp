@@ -6,6 +6,9 @@
 #include <luna-service2/lunaservice.h>
 
 #include <atomic>
+#include <chrono>
+#include <dlfcn.h>
+#include <deque>
 #include <cstdio>
 #include <mutex>
 #include <thread>
@@ -34,12 +37,27 @@ class LunaBus {
         std::shared_ptr<LunaBus>(new LunaBus("com.webos.media.client.rn" + std::to_string(getpid())));
     return bus;
   }
+  // Calls in the app's own name, for services that check the caller's app id (DB8 keeps an app's
+  // data under its id and refuses anonymous clients). LG's SDL registers the app id on the bus
+  // (through libhelpers, already loaded), so the name can't be registered twice: calls go through
+  // libhelpers' HLunaServiceCall on that registration. Null when libhelpers is missing.
+  static std::shared_ptr<LunaBus> app() {
+    static std::shared_ptr<LunaBus> bus = [] {
+      auto b = std::shared_ptr<LunaBus>(new LunaBus());
+      return b->helpers_.call ? b : nullptr;
+    }();
+    return bus;
+  }
   static std::shared_ptr<LunaBus> forUri(const std::string& uri) {
-    return uri.rfind("luna://com.webos.media/", 0) == 0 ? media() : shared();
+    if (uri.rfind("luna://com.webos.media/", 0) == 0) return media();
+    if (uri.rfind("luna://com.webos.service.db/", 0) == 0 || uri.rfind("luna://com.palm.db/", 0) == 0)
+      if (auto a = app()) return a;
+    return shared();
   }
   // which bus issued a token (tokens are unique across buses)
   static std::shared_ptr<LunaBus> owning(unsigned id) {
-    for (auto& b : {shared(), media()}) {
+    for (auto& b : {shared(), media(), app()}) {
+      if (!b) continue;
       std::lock_guard lock(b->mutex_);
       if (b->pending_.count(id)) return b;
     }
@@ -48,24 +66,138 @@ class LunaBus {
 
   // Returns a token (>0) or 0 on failure. One-shot calls are cancelled after the first reply.
   unsigned call(const std::string& uri, const std::string& payload, bool subscribe, Reply onReply) {
-    if (!handle_) return 0;
+    if (!handle_ && !helpers_.call) return 0;
     unsigned id = ++nextId();
     {
       std::lock_guard lock(mutex_);
       pending_[id] = {std::move(onReply), subscribe, 0};
     }
+    if (helpers_.call) return callViaHelpers(id, uri, payload, subscribe) ? id : 0;
     auto* req = new Request{this, id, uri, payload, subscribe};
     g_main_context_invoke(context_, &LunaBus::issue, req);
     return id;
   }
 
   void cancel(unsigned id) {
+    if (helpers_.call) {
+      HelperCall* hc = nullptr;
+      {
+        std::lock_guard lock(mutex_);
+        pending_.erase(id);
+        if (auto it = helperCalls_.find(id); it != helperCalls_.end()) {
+          hc = it->second;
+          helperCalls_.erase(it);
+        }
+      }
+      if (hc) {
+        helpers_.unregister(&hc->ctx);
+        std::lock_guard lock(mutex_);
+        retire(hc);
+      }
+      return;
+    }
     auto* req = new Request{this, id, {}, {}, false};
     g_main_context_invoke(context_, &LunaBus::doCancel, req);
   }
 
  private:
   struct Pending { Reply reply; bool subscription; LSMessageToken token; };
+
+  // libhelpers' call context (LG's NDK libhelpers.h, public domain in third_party/tv-native-apis):
+  // the reply callback gets a pointer to it as its user data. Padded in case a firmware's is larger.
+  struct HContext {
+    LSFilterFunc callback;
+    int unknown1;
+    int unknown2;
+    int multiple;
+    int isPublic;
+    LSMessageToken retToken;
+    unsigned char spare[96];
+  };
+  struct HelperCall {
+    HContext ctx; // first: the callback's user data is &ctx
+    LunaBus* bus;
+    unsigned id;
+    std::chrono::steady_clock::time_point retired;
+  };
+  struct Helpers {
+    int (*call)(const char* uri, const char* payload, HContext* ctx) = nullptr;
+    int (*unregister)(HContext* ctx) = nullptr;
+    const char* (*message)(LSMessage* msg) = nullptr;
+  };
+
+  LunaBus() {
+    void* lib = dlopen("libhelpers.so.2", RTLD_NOW | RTLD_NOLOAD);
+    if (!lib) lib = dlopen("libhelpers.so.2", RTLD_NOW);
+    if (!lib) {
+      std::fprintf(stderr, "[luna] libhelpers unavailable: calls in the app's name fall back to the anonymous client\n");
+      return;
+    }
+    helpers_.call = reinterpret_cast<decltype(helpers_.call)>(dlsym(lib, "HLunaServiceCall"));
+    helpers_.unregister = reinterpret_cast<decltype(helpers_.unregister)>(dlsym(lib, "HUnregisterServiceCallback"));
+    helpers_.message = reinterpret_cast<decltype(helpers_.message)>(dlsym(lib, "HLunaServiceMessage"));
+    if (!helpers_.call || !helpers_.unregister) helpers_.call = nullptr;
+  }
+
+  bool callViaHelpers(unsigned id, const std::string& uri, const std::string& payload, bool subscribe) {
+    auto* hc = new HelperCall{};
+    hc->ctx.callback = &LunaBus::onHelperReply;
+    hc->ctx.multiple = subscribe ? 1 : 0;
+    hc->ctx.isPublic = 0;
+    hc->bus = this;
+    hc->id = id;
+    {
+      std::lock_guard lock(mutex_);
+      helperCalls_[id] = hc;
+      sweepRetired();
+    }
+    if (helpers_.call(uri.c_str(), payload.c_str(), &hc->ctx) != 0) {
+      {
+        std::lock_guard lock(mutex_);
+        pending_.erase(id);
+        helperCalls_.erase(id);
+      }
+      delete hc;
+      std::fprintf(stderr, "[luna] HLunaServiceCall failed: %s\n", uri.c_str());
+      return false;
+    }
+    return true;
+  }
+
+  static bool onHelperReply(LSHandle*, LSMessage* msg, void* ctx) {
+    auto* hc = reinterpret_cast<HelperCall*>(ctx);
+    LunaBus* bus = hc->bus;
+    unsigned id = hc->id;
+    bool subscription = hc->ctx.multiple != 0;
+    const char* payload = LSMessageGetPayload(msg);
+    if (!subscription) {
+      // one reply: the context is freed later, in case libhelpers still reads it after this returns
+      std::lock_guard lock(bus->mutex_);
+      if (auto it = bus->helperCalls_.find(id); it != bus->helperCalls_.end() && it->second == hc) {
+        bus->helperCalls_.erase(it);
+        bus->retire(hc);
+      }
+    }
+    bus->deliver(id, payload ? payload : "{}", false);
+    return true;
+  }
+
+  // mutex_ held, or the call no longer reachable
+  void retire(HelperCall* hc) {
+    hc->retired = std::chrono::steady_clock::now();
+    retired_.push_back(hc);
+  }
+  void sweepRetired() { // mutex_ held
+    auto cutoff = std::chrono::steady_clock::now() - std::chrono::seconds(10);
+    while (!retired_.empty() && retired_.front()->retired < cutoff) {
+      delete retired_.front();
+      retired_.pop_front();
+    }
+  }
+
+  Helpers helpers_;
+  std::unordered_map<unsigned, HelperCall*> helperCalls_;
+  std::deque<HelperCall*> retired_;
   struct Request { LunaBus* bus; unsigned id; std::string uri, payload; bool subscribe; };
 
   explicit LunaBus(const std::string& name) {
@@ -168,6 +300,10 @@ jsi::Value parseJson(jsi::Runtime& rt, const std::string& s) {
 }
 
 } // namespace
+
+bool lunaCall(const std::string& uri, const std::string& payload, std::function<void(std::string)> reply) {
+  return LunaBus::forUri(uri)->call(uri, payload, false, std::move(reply)) != 0;
+}
 
 LunaServiceModule::LunaServiceModule(std::shared_ptr<react::CallInvoker> jsInvoker, EmitDeviceEvent emit)
     : TurboModule(kModuleName, jsInvoker), bus_(LunaBus::shared()), emit_(std::move(emit)) {

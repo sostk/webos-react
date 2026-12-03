@@ -9,6 +9,7 @@
     "webos:log": "react-native log-webos"
   },
   "dependencies": {
+    "@react-native-async-storage/async-storage": "^3.1.1",
     "react": "^19.3.0",
     "react-native": "0.88.1",
     "react-native-webos": "0.1.0"

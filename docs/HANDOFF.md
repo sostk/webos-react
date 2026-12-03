@@ -150,6 +150,8 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 | `<Video>` subtitles: `textTracks` (WebVTT, SRT), an HLS stream's WebVTT renditions, `selectedTextTrack` ('system' follows the TV's caption setting), `onTextTracks`, `onTextTrackDataChanged`, `subtitleStyle` | ✅ on the TV (sidecar SRT; Apple's bipbop HLS: cue matches the player's position and the paused frame). Beanjar webOS 1 and 26: a sidecar WebVTT over HTTPS fetched, cues shown in order (webOS 1 skipped one in the first seconds while its position reports settled). The VMs can't reach this PC's LAN: serve test files from the internet |
 | `<Video>` reopen after close | ✅ on the TV: BACK, open again, plays in the pooled window (Beanjar can't test it, limit 2) |
 | HTTPS video on webOS 1 (NDL is http-only there) | ✅ loopback bridge `platform/HttpsBridge` |
+| Screensaver allowed by default (OLED burn-in); held off while a `<Video>` plays and by `useKeepAwake`/`activateKeepAwake` (expo-keep-awake names), by resetting the TV's `[TIMER]ScreenSaver:<s>` in `com.webos.service.nop` every 30 s | ✅ Beanjar webOS 6 (ls-monitor: the timer expires without a request, is reset with one). The TV and the playing-video path: to check |
+| AsyncStorage (`@react-native-async-storage/async-storage` v3 `RNAsyncStorage` incl. `legacy_*`, and v2 `RNCAsyncStorage`) on DB8, kind `<appId>.asyncstorage:1`, in the app's own name through libhelpers' `HLunaServiceCall`; needs `database.operation` (in the template) | ✅ Beanjar webOS 6: get/set/remove/merge/keys/clear, Unicode, 2 MB values, 1000 keys in 0.8 s; kept across relaunch, reinstall and a VM reboot; first read 60–90 ms. Demo `{"storage":true}`. The TV and other webOS versions: to check |
 | Developer Mode (ares) transport | ✅ install/launch/close/log/dev with LG's `@webos-tools/cli` 3.2.6 against Beanjar webOS 6's Developer Mode (prisoner@9922, key server 9991, encrypted key + passphrase); a real non-rooted TV still untested |
 
 ### How video works (short)
@@ -169,6 +171,22 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
   and never destroyed.
 
 ## 7. Remaining tasks (suggested order)
+
+0. **Real-app readiness** (from the webos-native-app-kit survey, GPL-3.0: its findings only, no
+   code): done so far the screensaver and AsyncStorage (§6). Next:
+   - App lifecycle: `AppState` from SDL's background/foreground events (on the C1 another app's
+     launch sends minimized + WILL/DIDENTERBACKGROUND, the process keeps running; relaunch sends
+     restored + foreground; `ares-launch --close` is SDL_QUIT). Relaunch parameters (deep links):
+     LG's SDL-webOS only raises the window; find out whether our system SDL passes them on, with
+     `handlesRelaunch: true`.
+   - Remote playback keys (Play/Pause/Stop/FF/RW) to JS through `TVEventHandler`.
+   - AsyncStorage: DB8 keeps an app's data after uninstall (unlike Android/iOS). The kit tells a
+     reinstall apart with a mode-1777 directory shipped in the ipk (writable by the jailed app,
+     removed with it); not done. Check on the TV and other webOS versions (DB8 quotas, libhelpers
+     on webOS 1–5).
+   - Then: Modal, ActivityIndicator, an error screen and crash reporting, shadows and gradients,
+     Linking (`com.webos.applicationManager/launch`), Switch, network status
+     (`connectionmanager`), and LG's App Self Checklist (BACK at the root, EXIT, soak test).
 
 1. **Listen on the real TV** (needs a person in the room): launch with `{"cycle":true}`, open
    the player and listen for volume 0.3 at ~32 s, then mute at ~40 s. Everything else from the old
@@ -271,6 +289,17 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
    - A Skia backend behind the painter interface if vector drawing is needed.
 
 ## 8. Gotchas learned
+
+- DB8 refuses the anonymous bus client ("db: permission denied"), and the app id's bus name is
+  already taken by LG's SDL, so DB8 calls go through libhelpers' `HLunaServiceCall` (already
+  loaded by SDL; the header is in `third_party/tv-native-apis`), which uses that registration.
+  `LunaBus::app()`; `Luna.call` to `com.webos.service.db` takes this route too.
+- With `SDL_VIDEO_ALLOW_SCREENSAVER` "0", LG's SDL 2.0.10 resets the screensaver timer for the
+  app's whole life; `SDL_DisableScreenSaver()` later does nothing, so keep-awake calls
+  `com.webos.service.nop/removeNopTimer` itself.
+- stderr after `freopen` was fully buffered (errors appeared only at exit); now line-buffered.
+- The first storage read on the hello home screen waited ~1 s: the JS thread was busy with the
+  first render, not DB8 (40 ms). Read early or on a light first screen.
 
 - `luna-send` on the TV needs a tty (`script -qc`) and BusyBox `timeout -t`.
 - On webOS 7+, `fs.protected_fifos` stops root from writing an app's FIFO in `/tmp`, which is why

@@ -1,6 +1,7 @@
 import React, {useEffect, useState, memo} from 'react';
-import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, Platform, Animated, Easing, TextInput, Alert, StyleSheet} from 'react-native';
+import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, Platform, Animated, Easing, TextInput, Alert, StyleSheet, TurboModuleRegistry} from 'react-native';
 import {Luna, Video, useKeepAwake} from 'react-native-webos';
+import AsyncStorage, {createAsyncStorage} from '@react-native-async-storage/async-storage';
 
 const DOT = require('./assets/dot.png');
 const PALETTE = ['#e63946', '#f4a261', '#2a9d8f', '#457b9d', '#8338ec', '#d4a20b', '#06d6a0', '#ef476f'];
@@ -158,7 +159,62 @@ function useVideoSteps(enabled) {
   return enabled ? VIDEO_STEPS[step] : {};
 }
 
+// AsyncStorage (DB8 underneath): a launch counter that should survive relaunches and reboots, and
+// a round of the library's calls; results go to the log as "storage ..." lines
+function useStorageCheck(enabled) {
+  useEffect(() => {
+    if (!enabled) return;
+    const log = (...a) => console.log('storage', ...a);
+    (async () => {
+      try {
+        let t = Date.now();
+        const launches = Number(await AsyncStorage.getItem('launches') ?? 0) + 1;
+        await AsyncStorage.setItem('launches', String(launches));
+        log('launches', launches, `(${Date.now() - t} ms)`);
+        // v2's callback module shares v3's legacy store
+        const v2 = TurboModuleRegistry.get('RNCAsyncStorage');
+        await new Promise(done => v2.multiGet(['launches', 'none'], (errors, result) => {
+          log('v2 multiGet', JSON.stringify(errors), JSON.stringify(result));
+          v2.getAllKeys((error, keys) => { log('v2 getAllKeys', JSON.stringify(error), keys.length); done(); });
+        }));
+
+        const db = createAsyncStorage('check');
+        await db.clear();
+        await db.setMany({a: '1', b: '2', 'key with spaces/and:colons': 'ü€😀'});
+        await db.removeItem('b');
+        log('keys', JSON.stringify((await db.getAllKeys()).sort()));
+        log('getMany', JSON.stringify(await db.getMany(['a', 'b', 'key with spaces/and:colons'])));
+
+        await AsyncStorage.setItem('merge', JSON.stringify({x: 1, nested: {a: 1}}));
+        await TurboModuleRegistry.get('RNAsyncStorage').legacy_multiMerge([['merge', JSON.stringify({y: 2, nested: {b: 2}})]]);
+        log('merge', await AsyncStorage.getItem('merge'));
+
+        for (const size of [60e3, 500e3, 2e6]) {
+          const big = 'x'.repeat(size);
+          t = Date.now();
+          try {
+            await db.setItem('big', big);
+            log('big', size, 'stored', `(${Date.now() - t} ms)`);
+          } catch (e) {
+            log('big', size, 'failed', e.message.slice(0, 200));
+          }
+        }
+        await db.removeItem('big');
+
+        t = Date.now();
+        const many = {};
+        for (let i = 0; i < 1000; i++) many[`item${i}`] = `value ${i}`;
+        await db.setMany(many);
+        log('setMany 1000', `${Date.now() - t} ms`, (await db.getAllKeys()).length, 'keys');
+      } catch (e) {
+        log('FAILED', e.name, e.message);
+      }
+    })();
+  }, [enabled]);
+}
+
 export default function App({launchParams = {}}) {
+  useStorageCheck(!!launchParams.storage); // {"storage": true}: AsyncStorage checks in the log
   useKeepAwake('launch-param', {isEnabled: !!launchParams.keepAwake}); // {"keepAwake": true}: hold off the screensaver
   if (launchParams.screen === 'bidi') return <BidiScreen />;
   if (launchParams.screen === 'input') return <InputScreen prompt={launchParams.prompt} />;

@@ -50,6 +50,7 @@ folly::dynamic constants() {
 } // namespace
 
 void setLaunchedAppId(std::string appId) { g_appId = std::move(appId); }
+const std::string& launchedAppId() { return g_appId; }
 
 PlatformConstantsModule::PlatformConstantsModule(std::shared_ptr<react::CallInvoker> jsInvoker)
     : TurboModule(kModuleName, std::move(jsInvoker)) {

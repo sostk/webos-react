@@ -11,6 +11,7 @@ namespace rnwebos {
 
 // The app id the app manager launched us as (also exposed as PlatformConstants.appId).
 void setLaunchedAppId(std::string appId);
+const std::string& launchedAppId();
 
 class PlatformConstantsModule : public facebook::react::TurboModule {
  public:

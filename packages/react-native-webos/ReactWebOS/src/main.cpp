@@ -13,6 +13,7 @@
 #include "modules/LunaServiceModule.h"
 #include "modules/MediaPlayerModule.h"
 #include "modules/WebOSModules.h"
+#include "modules/AsyncStorageModule.h"
 #include "render/GLMountingManager.h"
 #include "text/FontManager.h"
 #include "text/TextLayout.h"
@@ -172,6 +173,10 @@ std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, 
               (*g_host)->emitDeviceEvent(folly::dynamic::array("webosMediaEvent", folly::dynamic::object("slot", slot)("event", event)
                   ("at", double(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()))));
           });
+        if (name == rnwebos::AsyncStorageModule::kModuleName)
+          return std::make_shared<rnwebos::AsyncStorageModule>(jsInvoker);
+        if (name == rnwebos::LegacyAsyncStorageModule::kModuleName)
+          return std::make_shared<rnwebos::LegacyAsyncStorageModule>(jsInvoker);
         if (name == rnwebos::LunaServiceModule::kModuleName)
           return std::make_shared<rnwebos::LunaServiceModule>(jsInvoker, [](std::string event, std::string json) {
             if (g_host && *g_host) (*g_host)->emitDeviceEvent(folly::dynamic::array(event, folly::parseJson(json)));
@@ -195,6 +200,7 @@ int main(int argc, char** argv) {
     std::freopen(log.c_str(), "a", stdout);
     std::freopen(log.c_str(), "a", stderr);
     setvbuf(stdout, nullptr, _IOLBF, 0);
+    setvbuf(stderr, nullptr, _IOLBF, 0); // freopen leaves it fully buffered: errors came out only at exit
   }
   google::InitGoogleLogging(argv[0]);
   rnwebos::FontManager::shared().setAppDir(exeDir());

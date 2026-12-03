@@ -12,7 +12,8 @@
   "handlesRelaunch": false,
   "requiredMemory": 120,
   "requiredPermissions": [
-    "media.play"
+    "media.play",
+    "database.operation"
   ],
   "transparent": true
 }

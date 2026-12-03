@@ -7,7 +7,8 @@
 //
 // The process registers as an anonymous LS2 client (the app id name is already held by the app's
 // own registration; see Native Jelly's measurements). What it may call is decided by the role file
-// appinstalld generates for the app.
+// appinstalld generates for the app. DB8 (com.webos.service.db), which refuses anonymous clients,
+// is called in the app's name through libhelpers instead.
 #pragma once
 #include <ReactCommon/TurboModule.h>
 #include <functional>
@@ -16,6 +17,10 @@
 namespace rnwebos {
 
 class LunaBus;
+
+// One call from native code, on the bus the URI needs (DB8 in the app's name, as the module does).
+// The reply (a JSON string) arrives on a bus thread; returns false if it could not be sent.
+bool lunaCall(const std::string& uri, const std::string& payload, std::function<void(std::string)> reply);
 
 class LunaServiceModule : public facebook::react::TurboModule {
  public:
