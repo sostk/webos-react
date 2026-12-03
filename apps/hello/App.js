@@ -1,7 +1,7 @@
 import React, {useEffect, useState, memo} from 'react';
 import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, Platform, Animated, Easing, TextInput, Alert, StyleSheet, TurboModuleRegistry, AppState, Linking, Modal, ActivityIndicator, Switch} from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
-import {Luna, Video, useKeepAwake, addRelaunchListener, useTVEventHandler, getPreviousCrash} from 'react-native-webos';
+import {Luna, Video, useKeepAwake, addRelaunchListener, useTVEventHandler, getPreviousCrash, launchApp, isAppInstalled} from 'react-native-webos';
 import AsyncStorage, {createAsyncStorage} from '@react-native-async-storage/async-storage';
 
 const DOT = require('./assets/dot.png');
@@ -329,6 +329,17 @@ function useNetCheck(enabled) {
   }, [enabled]);
 }
 
+// {"launch": appId}: isAppInstalled, then launchApp after 3 s (with {"from": "hello"})
+function useLaunchCheck(appId) {
+  useEffect(() => {
+    if (!appId) return;
+    (async () => {
+      console.log('launch', appId, 'installed', await isAppInstalled(appId), '; no.such.app installed', await isAppInstalled('no.such.app'));
+      setTimeout(() => launchApp(appId, {from: 'hello'}).then(() => console.log('launch', 'ok'), e => console.log('launch', 'failed', e.message)), 3000);
+    })();
+  }, [appId]);
+}
+
 function ThrowOnRender() {
   throw new Error('test crash from a render');
 }
@@ -336,6 +347,7 @@ function ThrowOnRender() {
 export default function App({launchParams = {}}) {
   useCrashReporting(launchParams.crash);
   useNetCheck(!!launchParams.net);
+  useLaunchCheck(launchParams.launch);
   useStorageCheck(!!launchParams.storage);
   useLifecycleLog(); // {"storage": true}: AsyncStorage checks in the log
   useKeepAwake('launch-param', {isEnabled: !!launchParams.keepAwake}); // {"keepAwake": true}: hold off the screensaver

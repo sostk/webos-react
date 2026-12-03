@@ -59,6 +59,23 @@ export function addRelaunchListener(listener) {
   return DeviceEventEmitter.addListener('webosRelaunch', event => listener(event?.parameters ?? {}, event));
 }
 
+/**
+ * Opens another app (e.g. 'youtube.leanback.v4', 'com.webos.app.browser'), with launch parameters
+ * if given (many apps take a deep link as `contentTarget`). Resolves when the app manager has
+ * accepted it; rejects if the app is not installed. This app goes to the background.
+ */
+export function launchApp(appId, params) {
+  return Luna.call('luna://com.webos.applicationManager/launch', params ? {id: appId, params} : {id: appId}).then(() => {});
+}
+
+/** Whether an app is installed (and can be launched). */
+export function isAppInstalled(appId) {
+  return Luna.call('luna://com.webos.applicationManager/getAppInfo', {id: appId}).then(
+    reply => !!reply?.appInfo,
+    () => false,
+  );
+}
+
 /** Subscribes for the component's lifetime and returns the latest reply (or null). */
 export function useLunaSubscription(uri, params) {
   const [reply, setReply] = useState(null);

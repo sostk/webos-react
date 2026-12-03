@@ -45,6 +45,10 @@ export declare function getPreviousCrash(): CrashRecord | null;
 export declare function addRelaunchListener(
   listener: (params: Record<string, unknown>, event: {parameters: Record<string, unknown>; reason?: string}) => void,
 ): {remove(): void};
+/** Opens another app with optional launch parameters (a deep link is often `contentTarget`). */
+export declare function launchApp(appId: string, params?: Record<string, unknown>): Promise<void>;
+/** Whether an app is installed. */
+export declare function isAppInstalled(appId: string): Promise<boolean>;
 export declare function useLunaSubscription<T = Record<string, unknown>>(uri: string, params?: object): T | null;
 import type {ComponentType, Ref} from 'react';
 import type {ViewProps} from 'react-native';
