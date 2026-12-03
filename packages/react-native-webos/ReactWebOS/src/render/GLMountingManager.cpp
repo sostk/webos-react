@@ -443,11 +443,12 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
 
 // CSS colour stops -> at most kMaxStops positions in 0..1 of `length` (px): a missing first is 0,
 // a missing last 1, missing ones between are spread evenly, none goes back before the one before.
-// Transition hints (stops without a colour) are dropped.
+// A stop without a colour (0) is taken as transparent black: see below.
 static void resolveStops(const std::vector<ColorStop>& in, float length, float scale, GradientStyle& g) {
   std::vector<std::pair<RGBA, std::optional<float>>> stops;
   for (const auto& s : in) {
-    if (!s.color) continue;
+    // A colour of 0 is both "no colour" (a CSS hint) and transparent black (rgba(0,0,0,0),
+    // `transparent`): taken as the latter, the common one (toRGBA gives {0,0,0,0}).
     std::optional<float> p;
     if (s.position.unit == UnitType::Percent) p = s.position.value / 100.0f;
     else if (s.position.unit == UnitType::Point && length > 0) p = s.position.value * scale / length;
