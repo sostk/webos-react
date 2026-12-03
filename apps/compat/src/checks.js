@@ -222,13 +222,25 @@ export const RENDER_CHECKS = [
     const {LinearGradient} = require('expo-linear-gradient');
     return <LinearGradient colors={['#4fc3f7', '#0d47a1']} style={{flex: 1}}><Laid ok={ok} detail="laid out (drawn? see screen)" /></LinearGradient>;
   }},
-  {name: 'react-native-reanimated', Component: ({ok}) => {
-    const Reanimated = require('react-native-reanimated');
-    const A = Reanimated.default;
-    const v = Reanimated.useSharedValue(0);
-    const style = Reanimated.useAnimatedStyle(() => ({transform: [{translateX: v.value}]}));
-    useEffect(() => { v.value = Reanimated.withTiming(80, {duration: 800}); setTimeout(() => ok(`shared value ${v.value}`), 1500); }, [v]);
-    return <A.View style={[{width: 40, height: 40, backgroundColor: '#4caf50'}, style]} />;
+  {name: 'react-native-reanimated', Component: ({ok, fail}) => {
+    const R = require('react-native-reanimated');
+    const A = R.default;
+    const ref = R.useAnimatedRef();
+    const x = R.useSharedValue(0);
+    const half = R.useDerivedValue(() => x.value / 2);
+    // a derived value, and an animation as a style value
+    const style = R.useAnimatedStyle(() => ({transform: [{translateX: half.value * 2}], opacity: R.withTiming(x.value > 40 ? 1 : 0.4)}));
+    useEffect(() => {
+      setTimeout(() => {
+        const from = R.measure(ref);
+        x.value = R.withSpring(80, {}, finished => setTimeout(() => {
+          const to = R.measure(ref);
+          if (finished && from && to) ok(`spring to ${x.value}, the view moved ${Math.round(to.pageX - from.pageX)} px`);
+          else fail(new Error(`finished ${finished}, measured ${!!from} ${!!to}`));
+        }, 100));
+      }, 300);
+    }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    return <A.View ref={ref} style={[{width: 40, height: 40, backgroundColor: '#4caf50'}, style]} />;
   }},
   {name: 'lottie-react-native', Component: ({ok, fail}) => {
     const LottieView = require('lottie-react-native').default;

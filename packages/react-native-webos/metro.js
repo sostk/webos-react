@@ -41,6 +41,9 @@ const COMPAT = {
   'react-native-gesture-handler': 'react-native-gesture-handler.js',
   'react-native-gesture-handler/ReanimatedSwipeable': 'ReanimatedSwipeable.js',
   'react-native-gesture-handler/ReanimatedDrawerLayout': 'ReanimatedDrawerLayout.js',
+  // on the JS thread, without the worklet runtime (not worth its memory on a TV)
+  'react-native-reanimated': 'react-native-reanimated.js',
+  'react-native-worklets': 'react-native-worklets.js',
 };
 
 const isVariant = file => file.endsWith('.webos.js') && MIRRORED.some(d => file.startsWith(d));
@@ -48,9 +51,19 @@ const isVariant = file => file.endsWith('.webos.js') && MIRRORED.some(d => file.
 function withWebOS(config, options = {}) {
   const exclude = new Set(options.compat === false ? Object.keys(COMPAT) : options.compat?.exclude ?? []);
   // excluding a package excludes its subpaths
-  const compat = new Map(Object.entries(COMPAT).filter(([name]) => !exclude.has(name) && !exclude.has(name.split('/')[0]))
-    .map(([name, file]) => [name, path.join(PKG, 'compat', file)]));
   const projectRoot = config.projectRoot || process.cwd();
+  // only for packages the app has installed: a library's optional require() of one it lacks
+  // (try { require('react-native-reanimated') } catch) still fails as it would elsewhere
+  const installed = name => {
+    const parts = name.split('/');
+    const pkg = parts.slice(0, name.startsWith('@') ? 2 : 1).join('/');
+    for (let dir = projectRoot; ; dir = path.dirname(dir)) {
+      if (fs.existsSync(path.join(dir, 'node_modules', pkg, 'package.json'))) return true;
+      if (path.dirname(dir) === dir) return false;
+    }
+  };
+  const compat = new Map(Object.entries(COMPAT).filter(([name]) => !exclude.has(name) && !exclude.has(name.split('/')[0]) && installed(name))
+    .map(([name, file]) => [name, path.join(PKG, 'compat', file)]));
   const rnDir = path.dirname(require.resolve('react-native/package.json', {paths: [projectRoot]}));
   const upstream = config.resolver && config.resolver.resolveRequest;
   const platforms = new Set([...(config.resolver?.platforms ?? ['ios', 'android']), 'webos']);
