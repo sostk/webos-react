@@ -18,6 +18,33 @@ export interface VideoAudioTrack {
   codec: string;
   channels: number;
 }
+export interface VideoTextTrack {
+  title?: string;
+  /** e.g. 'en', 'pt-BR' */
+  language?: string;
+  /** 'text/vtt' or 'application/x-subrip'; by the file extension if left out */
+  type?: string;
+  uri: string;
+}
+export interface VideoTextTrackInfo {
+  index: number;
+  title: string;
+  language: string;
+  type: string;
+  selected: boolean;
+}
+export interface VideoSubtitleStyle {
+  fontSize?: number;
+  paddingTop?: number;
+  paddingBottom?: number;
+  paddingLeft?: number;
+  paddingRight?: number;
+  opacity?: number;
+  /** true (default): placed on the picture (inside contain's letterbox); false: on the view */
+  subtitlesFollowVideo?: boolean;
+  color?: string;
+  backgroundColor?: string;
+}
 export interface VideoProps extends ViewProps {
   source: {uri: string};
   paused?: boolean;
@@ -31,6 +58,14 @@ export interface VideoProps extends ViewProps {
   repeat?: boolean;
   /** audio track to play, by index in onLoad's audioTracks, language or title (progressive media; not HLS/DASH yet) */
   selectedAudioTrack?: {type: 'index'; value: number} | {type: 'language' | 'title'; value: string};
+  /** sidecar subtitle files (WebVTT, SRT); an HLS stream's WebVTT renditions are listed after them */
+  textTracks?: VideoTextTrack[];
+  /** the subtitles shown: 'system' (default) follows the TV's caption setting and language */
+  selectedTextTrack?: {type: 'system' | 'disabled'} | {type: 'index'; value: number} | {type: 'language' | 'title'; value: string};
+  onTextTracks?: (e: {textTracks: VideoTextTrackInfo[]}) => void;
+  /** the text of the cues now shown ('' when none) */
+  onTextTrackDataChanged?: (e: {subtitleTracks: string}) => void;
+  subtitleStyle?: VideoSubtitleStyle;
   /** ms to wait for the media to load before onError with errorCode 'timeout' (default 30000, 0 = none) */
   loadTimeout?: number;
   onLoad?: (e: {duration: number; naturalSize: {width: number; height: number}; audioTracks: VideoAudioTrack[]}) => void;

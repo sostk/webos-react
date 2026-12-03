@@ -176,9 +176,10 @@ export default function App({launchParams = {}}) {
       .then(r => { console.log('luna reply', JSON.stringify(r)); setModel(`${r.modelName} · fw ${r.firmwareVersion}`); })
       .catch(e => { console.log('luna error', e.message); setModel('luna: ' + e.message.slice(0, 60)); });
   }, []);
-  const [playing, setPlaying] = useState(null);
+  const [playing, setPlaying] = useState(launchParams.play ? "Launch video" : null); // {"play": true}: straight to the player
   const videoStep = useVideoSteps(!!launchParams.cycle && !!playing);
   const [videoStatus, setVideoStatus] = useState('');
+  const [videoPaused, setVideoPaused] = useState(false); // {"pauseAt": seconds}: pauses there (compare frame, time, subtitle)
   const videoRef = React.useRef(null);
   const [audioLanguage, setAudioLanguage] = useState(launchParams.audioLanguage);
   useEffect(() => {
@@ -231,13 +232,24 @@ export default function App({launchParams = {}}) {
             muted={videoStep.muted ?? launchParams.muted}
             rate={videoStep.rate ?? launchParams.rate}
             source={{uri: videoUri}}
+            // {"subtitles": URL of a .vtt/.srt}; {"textTrack": "en"} (language), "index:N" or "off"; default: the TV's caption setting
+            textTracks={launchParams.subtitles ? [{title: 'Sidecar', language: launchParams.subtitlesLanguage ?? 'en', uri: launchParams.subtitles}] : undefined}
+            selectedTextTrack={launchParams.textTrack === 'off' ? {type: 'disabled'}
+              : /^index:/.test(launchParams.textTrack ?? '') ? {type: 'index', value: Number(launchParams.textTrack.slice(6))}
+              : launchParams.textTrack ? {type: 'language', value: launchParams.textTrack} : undefined}
+            onTextTracks={e => console.log('video textTracks', JSON.stringify(e.textTracks))}
+            onTextTrackDataChanged={e => console.log('video subtitle', JSON.stringify(e.subtitleTracks))}
             onLoad={e => {
               console.log('video load', JSON.stringify(e));
               setVideoStatus(`loaded ${e.duration.toFixed(1)}s`);
               if (launchParams.seekTo != null) setTimeout(() => videoRef.current?.seek(launchParams.seekTo), 3000);
               if (launchParams.audioLanguageLater) setTimeout(() => setAudioLanguage(launchParams.audioLanguageLater), 8000);
             }}
-            onProgress={e => setVideoStatus(`${e.currentTime.toFixed(1)} / ${e.duration.toFixed(1)} s`)}
+            paused={videoPaused}
+            onProgress={e => {
+              setVideoStatus(`${e.currentTime.toFixed(2)} / ${e.duration.toFixed(1)} s`);
+              if (launchParams.pauseAt != null && !videoPaused && e.currentTime >= launchParams.pauseAt) setVideoPaused(true);
+            }}
             onEnd={() => { console.log('video end'); setVideoStatus('ended'); }}
             onError={e => { console.log('video error', JSON.stringify(e)); setVideoStatus('error'); }}
             onMediaEvent={e => { const k = Object.keys(e)[0]; if (k === 'warning') console.log('media warning', e.warning.errorText); else if (k !== 'currentTime' && k !== 'bufferRange') console.log('media event', k); }}

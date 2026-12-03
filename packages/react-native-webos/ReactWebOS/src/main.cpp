@@ -164,11 +164,13 @@ std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, 
         if (name == rnwebos::AlertModule::kModuleName && g_dialog)
           return std::make_shared<rnwebos::AlertModule>(jsInvoker, *g_dialog);
         if (name == rnwebos::MediaPlayerModule::kModuleName)
+          // each event carries when it arrived (ms since the epoch, like Date.now()): JS may get it late
           return std::make_shared<rnwebos::MediaPlayerModule>(jsInvoker, [](int slot, std::string json) {
             folly::dynamic event;
             try { event = folly::parseJson(json); } catch (...) { event = json; }
             if (g_host && *g_host)
-              (*g_host)->emitDeviceEvent(folly::dynamic::array("webosMediaEvent", folly::dynamic::object("slot", slot)("event", event)));
+              (*g_host)->emitDeviceEvent(folly::dynamic::array("webosMediaEvent", folly::dynamic::object("slot", slot)("event", event)
+                  ("at", double(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()))));
           });
         if (name == rnwebos::LunaServiceModule::kModuleName)
           return std::make_shared<rnwebos::LunaServiceModule>(jsInvoker, [](std::string event, std::string json) {

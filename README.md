@@ -53,7 +53,7 @@ webOS projects (Native Jelly/PlxNative, Moonlight, Kodi, Flutter).
 | Developer Mode (LG's ares CLI): install, launch, close, log, dev | ✅ with LG's `@webos-tools/cli` 3.2.6 on a Beanjar webOS 6 VM (real Developer Mode SSH + key server); not yet on a non-rooted TV |
 | `<Video>`: LG NDL media player (webOS 1-26), MP4 and HLS, `resizeMode`, `volume`/`muted`, `rate`, seek + `onSeek`, repeat, reopen, audio tracks (`audioTracks`, `selectedAudioTrack`), `onBuffer`, `loadTimeout`; HTTPS on webOS 1 via a loopback bridge | ✅ picture verified on a webOS 6.5 TV; playback on Beanjar webOS 1-26 (see docs/MATRIX.md) |
 | Partial redraw | ✅ |
-| Subtitles | ⏳ next |
+| `<Video>` subtitles: sidecar WebVTT/SRT (`textTracks`), HLS WebVTT renditions, `selectedTextTrack` (default: the TV's caption setting), `onTextTracks`, `onTextTrackDataChanged`, `subtitleStyle` | ✅ on the TV |
 
 Verified on a real LG TV (webOS 6.5.3, Mali-G51) and on Beanjar VMs (see `docs/MATRIX.md`).
 

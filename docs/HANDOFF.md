@@ -147,6 +147,7 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 | `<Video>` (LG NDL URL player) | ✅ picture seen on the TV (webOS 6.5). Plays on VMs webOS 1, 2, 3, 3.5, 4 (LK), 4.5 (UM7500), 5, 6-k7lp, 22–26 |
 | `<Video>`: `resizeMode` contain/cover/stretch, `volume`/`muted`, `rate`, seek, repeat, HLS | ✅ on webOS 24 VM; resizeMode and rate checked on the TV with vtgrab (volume heard: **untested**) |
 | `<Video>`: `loadTimeout` → onError, `onSeek` (seekDone), audio tracks (`onLoad.audioTracks`, `selectedAudioTrack`) | ✅ on the TV. Track switching: progressive media only (HLS/DASH skipped with a warning, see §8) |
+| `<Video>` subtitles: `textTracks` (WebVTT, SRT), an HLS stream's WebVTT renditions, `selectedTextTrack` ('system' follows the TV's caption setting), `onTextTracks`, `onTextTrackDataChanged`, `subtitleStyle` | ✅ on the TV (sidecar SRT; Apple's bipbop HLS: cue matches the player's position and the paused frame). Beanjar webOS 1 and 26: a sidecar WebVTT over HTTPS fetched, cues shown in order (webOS 1 skipped one in the first seconds while its position reports settled). The VMs can't reach this PC's LAN: serve test files from the internet |
 | `<Video>` reopen after close | ✅ on the TV: BACK, open again, plays in the pooled window (Beanjar can't test it, limit 2) |
 | HTTPS video on webOS 1 (NDL is http-only there) | ✅ loopback bridge `platform/HttpsBridge` |
 | Developer Mode (ares) transport | ✅ install/launch/close/log/dev with LG's `@webos-tools/cli` 3.2.6 against Beanjar webOS 6's Developer Mode (prisoner@9922, key server 9991, encrypted key + passphrase); a real non-rooted TV still untested |
@@ -173,10 +174,11 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
    the player and listen for volume 0.3 at ~32 s, then mute at ~40 s. Everything else from the old
    TV checklist (replay, bidi, resizeMode, rate) was verified on 2026-12-03.
 2. **`<Video>` gaps:**
-   - Subtitles. NDL has `NDL_MediaSetSubtitleEnable/Source/...` (not wired), but an HLS stream's
-     WebVTT renditions are not reported by NDL on webOS 6.5 (`numSubtitleTracks: 0`, no subtitle
-     event; tried Shaka's angel-one HLS). Plan: fetch the WebVTT segment playlists ourselves and
-     draw the cues as <Text> over the video (`webos_native_player` also draws text cues in the app).
+   - Subtitles: done for sidecar WebVTT/SRT and HLS WebVTT renditions (below). Not done: cue
+     positioning (`line:`, `position:`, `align:`), the TV's caption *style* settings (size,
+     colours; only on/off and language are read), live HLS subtitle playlists (fetched once, so
+     a live stream's new segments are missed), CEA-608/708 captions inside the video stream, and
+     subtitle tracks muxed into MP4/MKV.
    - Audio track switching for HLS/DASH (see §8). LG's Flutter `video_player_drm` (NDL URL player,
      `~/Desktop/flutter-webos/repos/plugins/packages`) makes the same bare `NDL_MediaSelectTrack`
      call and was only tested on MKV, so it doesn't solve this. `webos_native_player` demuxes with
@@ -292,6 +294,17 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
   text-model factory not valid yet; 2 of ~10 launches with an autoFocus input). The TV can also
   close the panel itself (seen shortly after launch, ~1 in 4): SDL_IsScreenKeyboardShown is
   polled and the edit ends as with BACK; OK reopens it.
+- Subtitles (`Video.js` + `Libraries/Components/Video/subtitles.js`, tests: `npm test`): NDL
+  shows none and reports no HLS subtitle tracks, so the app fetches and parses them (an HLS
+  rendition's segments from 5 s behind to 60 s ahead of the position) and draws the cues as
+  <Text> children of the video surface (painted after its hole). The position comes from NDL's
+  `currentTime` reports (every 0.2 s of media time), advanced by the clock in between. Each media
+  event carries `at`, when the runtime got it (ms, Date.now()'s clock): JS often gets reports
+  0.1–0.4 s late (busy JS thread; the hello app re-renders the screen on each), and timing from
+  JS's arrival made cues jitter by that much; from `at` the estimate is within 4 ms of every
+  next report on the C1. Test: `{"play":true,"video":"<bipbop master.m3u8>","textTrack":"en",
+  "pauseAt":12.5}` (Apple's `img_bipbop_adv_example_ts`, one cue a second), or
+  `{"play":true,"subtitles":"<url of .srt/.vtt>","textTrack":"en"}` for a sidecar file.
 - Caret moves use the field's layout from its last paint, laid out again first if the text
   changed since (keys and text injected together arrive in one batch before a frame). Caret
   positions come from `TextLayout`: each glyph knows its source index (`PlacedGlyph::source`),

@@ -8,8 +8,19 @@
 //          onSeek={({currentTime, seekTime}) => ...}
 //          resizeMode="contain" | "cover" | "stretch" volume={0..1} muted rate={1}
 //          selectedAudioTrack={{type: 'index' | 'language' | 'title', value}}
-//          loadTimeout={30000} />
+//          loadTimeout={30000}
+//          textTracks={[{title, language, type: 'text/vtt' | 'application/x-subrip', uri}]}
+//          selectedTextTrack={{type: 'system' | 'disabled' | 'index' | 'language' | 'title', value}}
+//          onTextTracks={({textTracks}) => ...} onTextTrackDataChanged={({subtitleTracks}) => ...}
+//          subtitleStyle={{fontSize, paddingTop, paddingBottom, paddingLeft, paddingRight, opacity,
+//                          subtitlesFollowVideo, color, backgroundColor}} />
 //   ref.current.seek(seconds)
+//
+// Subtitles: sidecar WebVTT/SRT files (textTracks), and an HLS stream's WebVTT subtitle renditions
+// (listed after the sidecar tracks). They are drawn by the app as text at the bottom of the
+// picture (the TV's player shows none). selectedTextTrack 'system' (the default) follows the TV's
+// caption setting (Settings > Accessibility > Closed captions) and its caption language.
+// Cue positioning settings (line:, position:) are not applied; <i>, <b>, <u> are.
 //
 // onLoad also lists the media's audio tracks: audioTracks [{index, language, title, codec, channels}].
 // selectedAudioTrack switches tracks of progressive media (MP4, ...); not yet of HLS/DASH streams.
@@ -21,9 +32,10 @@
 // crop, so cover shows the whole picture there.
 //
 // The app's appinfo.json needs "transparent": true (the video plane is under the UI surface).
-import React, {forwardRef, useEffect, useImperativeHandle, useRef, useState} from 'react';
-import {DeviceEventEmitter, Platform, TurboModuleRegistry} from 'react-native';
+import React, {forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState} from 'react';
+import {DeviceEventEmitter, Platform, Text, TurboModuleRegistry, View} from 'react-native';
 import {Luna} from './luna';
+import {activeCues, createCueLoader, hlsSubtitleRenditions, subtitleFormat, textTrackIndex} from './Libraries/Components/Video/subtitles';
 import VideoSurface from './Libraries/Components/Video/WebOSVideoSurfaceNativeComponent.webos.js';
 
 const Media = TurboModuleRegistry.get('WebOSMediaPlayer');
@@ -58,9 +70,62 @@ function transportType(uri) {
   return null;
 }
 
+const NO_TRACKS = [];
+
+// The TV's caption setting, read once: {enabled, language (ISO 639-2, e.g. "eng")}
+let systemCaptions = null;
+function readSystemCaptions() {
+  systemCaptions ??= Luna.call('luna://com.webos.settingsservice/getSystemSettings',
+    {category: 'caption', keys: ['captionEnable', 'digitalPlusCaptionLanguage']})
+    .then(r => ({enabled: r.settings?.captionEnable === 'on', language: r.settings?.digitalPlusCaptionLanguage ?? ''}))
+    .catch(() => ({enabled: false, language: ''})); // older TVs: no such category
+  return systemCaptions;
+}
+
+// Where the picture is inside the view (resizeMode contain letterboxes it)
+function pictureRect(view, source, resizeMode) {
+  if (resizeMode !== 'contain' || !source.width || !source.height || !view.width || !view.height) {
+    return {x: 0, y: 0, width: view.width, height: view.height};
+  }
+  const s = Math.min(view.width / source.width, view.height / source.height);
+  const width = source.width * s, height = source.height * s;
+  return {x: (view.width - width) / 2, y: (view.height - height) / 2, width, height};
+}
+
+function Subtitles({cues, view, picture, style = {}}) {
+  if (!cues.length || !view.width) return null;
+  const follow = style.subtitlesFollowVideo !== false;
+  const area = follow ? picture : {x: 0, y: 0, width: view.width, height: view.height};
+  const fontSize = style.fontSize ?? Math.max(20, Math.round(area.height * 0.05));
+  const lines = cues.flatMap(c => c.lines);
+  return (
+    <View pointerEvents="none" focusable={false} style={{
+      position: 'absolute', left: area.x + (style.paddingLeft ?? 0), width: area.width - (style.paddingLeft ?? 0) - (style.paddingRight ?? 0),
+      bottom: view.height - area.y - area.height + (style.paddingBottom ?? Math.round(area.height * 0.06)),
+      alignItems: 'center', opacity: style.opacity ?? 1,
+    }}>
+      <View style={{backgroundColor: style.backgroundColor ?? 'rgba(0,0,0,0.75)', borderRadius: fontSize * 0.15,
+        paddingHorizontal: fontSize * 0.4, paddingVertical: fontSize * 0.1, marginTop: style.paddingTop ?? 0}}>
+        <Text style={{color: style.color ?? '#fff', fontSize, lineHeight: Math.round(fontSize * 1.3), textAlign: 'center'}}>
+          {lines.map((runs, i) => (
+            <Text key={i}>
+              {i > 0 ? '\n' : ''}
+              {runs.map((r, j) => (
+                <Text key={j} style={{fontStyle: r.italic ? 'italic' : 'normal', fontWeight: r.bold ? 'bold' : 'normal',
+                  textDecorationLine: r.underline ? 'underline' : 'none'}}>{r.text}</Text>
+              ))}
+            </Text>
+          ))}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 const Video = forwardRef(function Video(props, ref) {
   const {source, paused = false, repeat = false, resizeMode = 'contain', volume = 1, muted = false, rate = 1,
     selectedAudioTrack, loadTimeout = 30000, onLoad, onProgress, onEnd, onError, onBuffer, onSeek, onMediaEvent,
+    textTracks, selectedTextTrack, onTextTracks, onTextTrackDataChanged, subtitleStyle, onLayout, children,
     ...rest} = props;
   const [mediaId, setMediaId] = useState(null); // the media server's id, once the player has loaded
   const uri = source?.uri;
@@ -76,6 +141,7 @@ const Video = forwardRef(function Video(props, ref) {
     seek: seconds => {
       if (player.current.slot < 0) return;
       player.current.seekTarget = seconds;
+      setClock(seconds);
       Media?.seek(player.current.slot, Math.round(seconds * 1000));
     },
     play: () => Media?.play(player.current.slot),
@@ -107,7 +173,7 @@ const Video = forwardRef(function Video(props, ref) {
         latest.current.onError?.({error: {errorCode: 'timeout', errorText: `media did not load in ${timeout / 1000} s`}});
       }, timeout);
     }
-    const sub = DeviceEventEmitter.addListener('webosMediaEvent', ({slot: s, event}) => {
+    const sub = DeviceEventEmitter.addListener('webosMediaEvent', ({slot: s, event, at}) => {
       if (s !== slot || typeof event !== 'object' || event == null || player.current.timedOut) return;
       const p = latest.current;
       p.onMediaEvent?.(event);
@@ -130,14 +196,19 @@ const Video = forwardRef(function Video(props, ref) {
         setSourceSize({width: event.videoInfo.width, height: event.videoInfo.height});
       } else if (event.currentTime) {
         player.current.currentTime = (event.currentTime.currentTime ?? 0) / 1000;
+        setClock(player.current.currentTime, at);
         p.onProgress?.({currentTime: player.current.currentTime, duration: player.current.duration});
       } else if (event.seekDone) {
         const target = player.current.seekTarget;
         player.current.seekTarget = null;
         p.onSeek?.({currentTime: target ?? player.current.currentTime, seekTime: target ?? player.current.currentTime});
       } else if (event.bufferingStart) {
+        player.current.buffering = true;
+        setClock(player.current.currentTime);
         p.onBuffer?.({isBuffering: true});
       } else if (event.bufferingEnd) {
+        player.current.buffering = false;
+        setClock(player.current.currentTime);
         p.onBuffer?.({isBuffering: false});
       } else if (event.endOfStream) {
         if (p.repeat) {
@@ -171,7 +242,87 @@ const Video = forwardRef(function Video(props, ref) {
 
   useEffect(() => {
     if (player.current.loaded) (paused ? Media.pause : Media.play)(player.current.slot);
+    setClock(player.current.currentTime ?? 0);
   }, [paused]);
+
+  // --- subtitles ---
+  // The playback position between the player's reports (every 0.2 s of media time): the last one,
+  // advanced at the play rate while playing, from when the runtime received it (`at`, ms since the
+  // epoch): a busy JS thread gets reports up to ~0.4 s late (C1, hello app).
+  const clock = useRef({time: 0, at: 0});
+  const subtitleTick = useRef(null);
+  function setClock(time, at = Date.now()) {
+    clock.current = {time, at};
+    subtitleTick.current?.();
+  }
+  const position = () => {
+    const p = latest.current, c = clock.current;
+    const running = player.current.loaded && !p.paused && !player.current.buffering;
+    return c.time + (running ? (Date.now() - c.at) / 1000 * (p.rate ?? 1) : 0);
+  };
+  const [hlsTracks, setHlsTracks] = useState(NO_TRACKS);
+  useEffect(() => { // an HLS stream's subtitle renditions, from its master playlist
+    setHlsTracks(NO_TRACKS);
+    if (!uri || transportType(uri) !== 'HLS') return undefined;
+    let cancelled = false;
+    fetch(uri).then(r => r.text()).then(text => {
+      if (!cancelled) setHlsTracks(hlsSubtitleRenditions(text, uri).map(t => ({...t, type: 'application/x-mpegURL', format: 'hls'})));
+    }).catch(e => latest.current.onMediaEvent?.({warning: {errorText: `subtitles: ${e.message}`}}));
+    return () => { cancelled = true; };
+  }, [uri]);
+  const [system, setSystem] = useState(null);
+  const wantsSystem = (selectedTextTrack?.type ?? 'system') === 'system';
+  useEffect(() => { if (wantsSystem) readSystemCaptions().then(setSystem); }, [wantsSystem]);
+  const sidecarKey = JSON.stringify(textTracks ?? []);
+  const tracks = useMemo(() => [
+    ...(textTracks ?? []).filter(t => t?.uri).map(t => ({title: t.title ?? '', language: t.language ?? '',
+      type: t.type ?? '', uri: t.uri, format: subtitleFormat(t), isDefault: false})),
+    ...hlsTracks,
+  ], [sidecarKey, hlsTracks]); // eslint-disable-line react-hooks/exhaustive-deps
+  const textIndex = textTrackIndex(tracks, selectedTextTrack, system);
+  useEffect(() => {
+    if (!tracks.length) return;
+    latest.current.onTextTracks?.({textTracks: tracks.map((t, index) => ({index, title: t.title, language: t.language,
+      type: t.type, selected: index === textIndex}))});
+  }, [tracks, textIndex]);
+  const [cues, setCues] = useState([]);
+  const [shown, setShown] = useState([]);
+  const track = tracks[textIndex];
+  useEffect(() => {
+    setCues([]);
+    if (!track) return undefined;
+    const loader = createCueLoader(track, setCues,
+      e => latest.current.onMediaEvent?.({warning: {errorText: `subtitles: ${e.message}`}}));
+    player.current.cueLoader = loader;
+    loader.want(position());
+    return () => { loader.cancel(); player.current.cueLoader = null; };
+  }, [track?.uri]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { // show the cues at the position; wake up when that changes
+    let timer = null;
+    const tick = () => {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      const t = position();
+      player.current.cueLoader?.want(t);
+      const {active, next} = activeCues(cues, t);
+      setShown(prev => (prev.length === active.length && prev.every((c, i) => c === active[i]) ? prev : active));
+      if (next !== Infinity) {
+        const ms = (next - t) / Math.max(0.1, latest.current.rate ?? 1) * 1000;
+        timer = setTimeout(tick, Math.max(15, Math.min(ms + 5, 1000)));
+      }
+    };
+    subtitleTick.current = tick;
+    tick();
+    return () => { if (timer) clearTimeout(timer); subtitleTick.current = null; };
+  }, [cues]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shownText = shown.map(c => c.lines.map(l => l.map(r => r.text).join('')).join('\n')).join('\n');
+  const lastShown = useRef('');
+  useEffect(() => {
+    if (shownText === lastShown.current) return;
+    lastShown.current = shownText;
+    latest.current.onTextTrackDataChanged?.({subtitleTracks: shownText});
+  }, [shownText]);
+  const [view, setView] = useState({width: 0, height: 0});
 
   // audio level: on load and on every change (the media server's 0..100)
   useEffect(() => {
@@ -205,7 +356,11 @@ const Video = forwardRef(function Video(props, ref) {
   return (
     <VideoSurface {...rest} sourceWidth={sourceSize.width} sourceHeight={sourceSize.height} mediaSlot={mediaSlot}
       resizeMode={resizeMode}
-      onVideoWindow={e => setWindowId(e.nativeEvent.windowId ?? '')} />
+      onLayout={e => { setView(e.nativeEvent.layout); onLayout?.(e); }}
+      onVideoWindow={e => setWindowId(e.nativeEvent.windowId ?? '')}>
+      {children}
+      <Subtitles cues={shown} view={view} picture={pictureRect(view, sourceSize, resizeMode)} style={subtitleStyle} />
+    </VideoSurface>
   );
 });
 
