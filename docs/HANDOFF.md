@@ -32,27 +32,43 @@ renderer). It is **not** a web app and not a WebView. It should cover every webO
 packages/react-native-webos/          the platform package
   Libraries/.../*.webos.js            webOS variants of RN per-platform modules (Metro serves them)
   index.js, index.d.ts, luna.js, Video.js, metro.js (withWebOS), react-native.config.js
+  intl.js                             Intl.PluralRules/RelativeTimeFormat/ListFormat/Locale (WebOSIntl)
+  compat/                             webOS versions of iOS/Android-native community libraries,
+                                      swapped in by Metro (metro.js COMPAT; opt out per package)
+  sdk/                                native-module SDK: include/react-native-webos/NativeModule.h,
+                                      cmake/NativeModule.cmake, example/, README.md
+  modules/                            native modules for community libraries with a C++ core
+                                      (Nitro's core, react-native-mmkv); modules.json
+  runtime/, prebuilt/                 staged binaries (gitignored): stage-runtime.sh, build-modules.sh
   ReactWebOS/                         C++ runtime -> the `rnwebos` binary
     CMakeLists.txt, cmake/ReactNative.cmake  (builds RN's C++ + Hermes linkage + SheenBidi)
     src/main.cpp                      launch args, ReactHost, main loop
     src/platform/                     SDLWindow, DevKeyFifo (dev key injection), VideoPlane
-                                      (SDL exported video windows + NDL interposers), HttpsBridge
+                                      (SDL exported video windows + NDL interposers), HttpsBridge,
+                                      IcuBridge (the TV's ICU for Hermes's Intl), ModuleLoader
+                                      (lib/modules/*.so), CrashReport
     src/render/                       GLMountingManager (mounting, focus, scroll, images, text,
                                       TextInput editor, dialogs, video surfaces), GLPainter, ...
     src/text/                         FontManager (FreeType, HarfBuzz dlopen), TextLayout (wrap,
                                       ellipsis, UAX#9 bidi), TextLayoutManager
     src/modules/                      TurboModules: WebOSModules, LunaServiceModule, AlertModule,
-                                      MediaPlayerModule (NDL media)
+                                      MediaPlayerModule (NDL media), IntlModule, NetInfoModule,
+                                      AsyncStorageModule
     src/components/{textinput,video}/ host components
     src/HttpClient.cpp, src/CurlApi.*  fetch/XHR over the TV's dlopen'd libcurl
 packages/@react-native-webos/cli/     run-webos, dev-webos, log-webos, bundle-webos,
                                       package-webos, install-webos; `react-native-webos init`
 packages/@react-native-webos/template/ app template
 apps/hello/                           demo/test app (catalogue, TextInput, Alert, Luna, <Video>)
-scripts/                              fetch-deps, build-hermes, codegen, build-runtime, mkipk.py, tv.sh
+apps/compat/                          which npm libraries work: one check per library (src/checks.js),
+                                      "COMPAT <name> PASS|FAIL" and "COMPAT SUMMARY n/m" in the log
+patches/hermes/                       Intl on ICU's C API (applied by fetch-deps)
+scripts/                              fetch-deps, build-hermes, codegen, build-runtime, stage-runtime,
+                                      build-modules, mkipk.py, tv.sh
 tools/vtgrab/                         dev tool: grab a frame of the TV's video output (webOS 5+)
 third_party/                          fetched (gitignored): react-native, hermes, deps, sheenbidi,
-                                      tv-native-apis, webos-userland; vendored: webos-headers, stb
+                                      tv-native-apis, webos-userland, icu (74.2 headers), mmkv
+                                      (Tencent MMKV 2.4.1 core); vendored: webos-headers, stb
 docs/                                 ARCHITECTURE.md, MATRIX.md, HANDOFF.md
 ```
 
@@ -68,7 +84,11 @@ are linked (SDL2, GLESv2, EGL, wayland, glib, luna-service2). curl, HarfBuzz and
 ./scripts/codegen.sh
 ./scripts/build-runtime.sh     # build/runtime-webos (dev, RNW_DEV_TOOLS) + build/runtime-webos-release
 npm install                    # workspaces
+./scripts/stage-runtime.sh     # stripped runtimes -> packages/react-native-webos/runtime/
+./scripts/build-modules.sh     # Nitro + MMKV modules from node_modules -> .../prebuilt/<package>/
 # incremental:  cmake --build build/runtime-webos && cmake --build build/runtime-webos-release
+# The CLI takes the runtime from packages/react-native-webos/runtime/ before build/: run
+# stage-runtime.sh after every runtime build, or apps ship the old one.
 cd apps/hello
 npx react-native package-webos # bundles the JS, then writes build/webos/<id>_<ver>_arm.ipk
 npx react-native run-webos     # bundle + package + install + launch on .webos-device
@@ -160,6 +180,14 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 | Errors and crashes: development bundles show LogBox (RN's C++ `LogBoxModule` with our `SurfaceDelegate`: the "LogBox" app key as surface 11, painted over the app, focus held in it, BACK minimises it). A fatal JS error reaching native (release bundles; RN sends dev ones to LogBox only) opens a native error screen: "Something went wrong", the message (and the top frames in dev runtimes), Exit (BACK) and Restart (the clean close, then `execv` of the same executable and arguments in the same process, descriptors closed first). Apps report JS errors with `ErrorUtils.setGlobalHandler`. Native crashes (`platform/CrashReport`): SIGSEGV/BUS/ILL/FPE/ABRT write `/tmp/<appId>.crash` (signal, address, time, backtrace, the log's last 8 KB) from an alternate stack with async-signal-safe calls, then die as before; an uncaught C++ exception's `what()` is logged first; the next launch reads and removes it: `getPreviousCrash()` | ✅ Beanjar webOS 6: `{"crash":"js"}` in dev (LogBox, BACK back to the app) and release (screen, Restart: same pid, new run, still in the app manager's list; BACK: exit); `kill -SEGV` then relaunch: the record reaches JS and is removed |
 | `@react-native-community/netinfo` (its `RNCNetInfo` module, `modules/NetInfoModule`): `connectionmanager/getStatus` subscribed for the app's life; wired → `ethernet`, wifi → `wifi` (ssid; no strength/bssid), wan → `cellular`, else `none`; `isInternetReachable` from the manager's `onInternet` / `isInternetConnectionAvailable`, so the library makes no reachability requests; `fetch('wifi'|'ethernet')` per interface; changes as `netInfo.networkStatusDidChange`. (The library's own quirk: `fetch('wifi')` while on ethernet sets `isInternetReachable` false for a moment, as on Android) | ✅ Beanjar webOS 6: `{"net":true}`; eth0 down/up in the VM: none → ethernet without internet → with internet. The TV over Wi-Fi: to check (ssid, and whether `getStatus` gives a signal level) |
 | Opening other apps: react-native-webos `launchApp(appId, params)` (`applicationManager/launch`; a deep link is usually `contentTarget`), `isAppInstalled(appId)` (`getAppInfo`: false for an unknown id) | ✅ Beanjar webOS 6 (`{"launch":"com.palm.app.settings"}`: installed true, no.such.app false, Settings opened over the app, which got `blur`, then `focus` when it closed) |
+| Intl on the TV's own ICU (`IcuBridge`: dlopens the newest `libicui18n.so.N`, calls its `_N`-suffixed functions; Hermes built with Intl against ICU 74's C headers, `patches/hermes`): Collator, DateTimeFormat (+ `formatToParts` from ICU 57), NumberFormat (skeletons from ICU 62, `unum_*` before), locale case mapping, default locale and time zone from the TV's settings; `intl.js` adds PluralRules (every ICU), RelativeTimeFormat and ListFormat (ICU 57+, English before; list types other than "and" from ICU 67), Locale (`maximize`/`minimize`) | ✅ TV (ICU 62), Beanjar webOS 1 (50), 4 (57), 26 (74). ICU per release: 1–2 50, 3 53, 4 57, 5–6 62, 22–23 66, 24–25 70, 26 74 |
+| `crypto.getRandomValues`/`randomUUID` (`/dev/urandom`), `PlatformConstants` model, ids, RAM/storage, MACs, UI/format locale, country, time zone, app title/version | ✅ TV |
+| Community libraries swapped by Metro for webOS versions (`compat/`): react-native-device-info, -localize, -safe-area-context, -linear-gradient, expo-linear-gradient, react-native-video, react-native-gesture-handler (Tap/LongPress; others never activate) | ✅ TV (`apps/compat`) |
+| Third-party native modules: `webos/modules/*.so` of the app and of every package it depends on (transitively) → `lib/modules/`, dlopened at start (`ModuleLoader`), their TurboModules after the runtime's. SDK in `sdk/`: a module carries its own static libstdc++ and copies of JSI's/TurboModule's out-of-line code, exports only `rnw_native_modules`; the runtime exports nothing (exporting its C++ would cost 1.2–2.3 MB). ABI string (module API, RN, GCC, C++ string ABI) checked at load. `RNW_DATA_DIR`: `<app>/.data` if the app dir is writable (kept across reinstalls), else `/.data` in the jail | ✅ TV, Beanjar webOS 1, 6, 26 (example module; an altered ABI refused on the TV) |
+| Nitro Modules (`libNitroModules.so`: Nitro's C++ core + webOS ThreadUtils/logger + the `NitroModules` TurboModule) and react-native-mmkv 4 (`libNitroMmkv.so` + MMKV core 2.4.1), built from node_modules by `scripts/build-modules.sh`, packaged only into apps with the same library version. Nitro views are not supported (they need Fabric's C++) | ✅ TV: get/set, encryption, buffers, kept across launches and a reinstall; Beanjar webOS 1, 26 |
+| Memory pressure: the TV's level (normal/medium/low/critical) by polling `com.webos.memorymanager/getCurrentMemState` every 2 s (webOS 3+), the `/com/webos/memory` signal on webOS 1–2; each level halves the image texture budget; entering low/critical sends `AppState` 'memoryWarning' and runs Hermes's GC; `addMemoryLevelListener` | ✅ Beanjar webOS 1, 6, 26 with RAM filled until the manager reports low |
+| Security: the `devServer` launch parameter only for Developer Mode installs (`/media/developer/`) | ✅ TV |
+| webOS 1–3 lifecycle: no `registerApp` there ("Unknown method"): `registerNativeApp`, whose replies say `message` not `event` and add `nid`/`launchHidden`/`@system_native_app` to the parameters | ✅ Beanjar webOS 1, 3 (relaunch, close), 4 and the TV (registerApp) |
 | Developer Mode (ares) transport | ✅ install/launch/close/log/dev with LG's `@webos-tools/cli` 3.2.6 against Beanjar webOS 6's Developer Mode (prisoner@9922, key server 9991, encrypted key + passphrase); a real non-rooted TV still untested |
 
 ### How video works (short)
@@ -193,6 +221,20 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 - Screensaver: started 2 min after the last key on the idle app; held off through 4+ min of video.
 
 ## 7. Remaining tasks (suggested order)
+
+**Agreed next (2026-12-04), from the review of github.com/webosbrew/react-native-webos (MIT; same
+native approach on the TV's Qt5):**
+- Community libraries still failing in `apps/compat` (25/29 on the TV): react-native-reanimated 4
+  (needs react-native-worklets' native runtime: the biggest gap), lottie-react-native,
+  @shopify/flash-list, react-native-webview. More Nitro libraries can follow MMKV's recipe in
+  `packages/react-native-webos/modules` (a webOS platform file + modules.json).
+- Stuck keys: a key held while a system dialog opens may never get its key-up (webosbrew tracks
+  keys down and clears them on focus out); check with SDL on the TV.
+- A build-time firmware symbol check (webosbrew-ipk-verify against LG firmware dumps) for the
+  runtime and modules.
+- `Keyboard` show/hide events and `Keyboard.dismiss()`, `AccessibilityInfo`, fonts shipped by the
+  app.
+
 
 0. **Real-app readiness** (from the webos-native-app-kit survey, GPL-3.0: its findings only, no
    code): done so far the screensaver, AsyncStorage and the app lifecycle (§6). Next:
@@ -340,6 +382,22 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 - The first storage read on the hello home screen waited ~1 s: the JS thread was busy with the
   first render, not DB8 (40 ms). Read early or on a light first screen.
 
+- **Never `addmatch` the `/com/webos/memory` signal from an app on webOS 3+**: on Beanjar webOS 26
+  it crashes ls-hubd (`ls-hubd.service: Failed with result 'signal'`), the bus restarts and takes
+  the app manager and the app with it. From a root shell, and on webOS 22–25, it is harmless.
+- Filling RAM on a VM to test memory levels: the memory manager kills the `beanjar shell` session
+  at low; run the squeeze detached inside the VM and read the results from a new session
+  (`~/beanjar-lab/home/mem-app.sh`). Past critical it closes the foreground app, at "reboot" more.
+- Apps run jailed (`/var/palm/jail/<id>`) as their own uid; writable: `/tmp` (cleared at reboot),
+  the jail root (on `/var`, kept across reinstalls, reset on firmware updates) and, for Developer
+  Mode / Homebrew installs, the app's own directory (`$HOME`; the installer keeps files it didn't
+  install). Store installs (`/media/cryptofs`) are read-only.
+- Libraries from node_modules built with our GCC miss headers other toolchains include for them
+  (`<unordered_map>`, `<functional>`, `<algorithm>`): `-include` them per target, don't patch
+  node_modules. CMake drops repeated flags: write `"SHELL:-include x"`. MMKV's `explicit_bzero`
+  needs glibc 2.25: `modules/react-native-mmkv/glibc-compat.h`.
+- Module libraries load `RTLD_LOCAL`; one that others link (Nitro's core) is found through
+  `$ORIGIN` as a DT_NEEDED dependency, so all share one copy and one HybridObjectRegistry.
 - `luna-send` on the TV needs a tty (`script -qc`) and BusyBox `timeout -t`.
 - On webOS 7+, `fs.protected_fifos` stops root from writing an app's FIFO in `/tmp`, which is why
   the dev key FIFO lives in `/tmp/rnwebos-dev/`.
