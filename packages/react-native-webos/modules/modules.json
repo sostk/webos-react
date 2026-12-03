@@ -1,4 +1,5 @@
 {
   "react-native-nitro-modules": ["libNitroModules.so"],
-  "react-native-mmkv": ["libNitroMmkv.so"]
+  "react-native-mmkv": ["libNitroMmkv.so"],
+  "lottie-react-native": {"libs": ["libthorvg.so"], "anyVersion": true}
 }

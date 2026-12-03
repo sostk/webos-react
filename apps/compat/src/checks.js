@@ -1,11 +1,11 @@
 // The checks. Libraries are required inside each check, so one that throws while loading fails
 // only its own check. Render checks call ok() once they have provably done their job.
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {Text, View} from 'react-native';
 
 const TINY_LOTTIE = {
   v: '5.7.4', fr: 30, ip: 0, op: 60, w: 100, h: 100, nm: 'dot', ddd: 0, assets: [],
-  layers: [{ddd: 0, ind: 1, ty: 4, nm: 'c', sr: 1, ks: {o: {a: 0, k: 100}, r: {a: 0, k: 0}, p: {a: 0, k: [50, 50, 0]},
+  layers: [{ddd: 0, ind: 1, ty: 4, nm: 'c', sr: 1, ks: {o: {a: 0, k: 100}, r: {a: 0, k: 0}, p: {a: 1, k: [{t: 0, s: [20, 50, 0], o: {x: [0.5], y: [0.5]}, i: {x: [0.5], y: [0.5]}}, {t: 60, s: [80, 50, 0]}]},
     a: {a: 0, k: [0, 0, 0]}, s: {a: 0, k: [100, 100, 100]}}, ao: 0,
     shapes: [{ty: 'gr', it: [{d: 1, ty: 'el', s: {a: 0, k: [60, 60]}, p: {a: 0, k: [0, 0]}, nm: 'e'},
       {ty: 'fl', c: {a: 0, k: [1, 0.4, 0.2, 1]}, o: {a: 0, k: 100}, r: 1, nm: 'f'},
@@ -232,8 +232,12 @@ export const RENDER_CHECKS = [
   }},
   {name: 'lottie-react-native', Component: ({ok, fail}) => {
     const LottieView = require('lottie-react-native').default;
-    return <LottieView source={TINY_LOTTIE} autoPlay loop style={{flex: 1}}
-                       onAnimationLoaded={() => ok('animation loaded')} onAnimationFailure={e => fail(new Error(String(e)))} />;
+    // loaded, then played to the end once: 60 frames at 30 fps
+    const loadedAt = useRef(0);
+    return <LottieView source={TINY_LOTTIE} autoPlay loop={false} style={{flex: 1}}
+                       onAnimationLoaded={() => { loadedAt.current = Date.now(); }}
+                       onAnimationFinish={cancelled => cancelled ? fail(new Error('cancelled')) : ok(`loaded, played to the end in ${((Date.now() - loadedAt.current) / 1000).toFixed(1)} s (2 s animation)`)}
+                       onAnimationFailure={e => fail(new Error(String(e)))} />;
   }},
   {name: 'react-native-video', Component: ({ok, fail}) => {
     const Video = require('react-native-video').default;

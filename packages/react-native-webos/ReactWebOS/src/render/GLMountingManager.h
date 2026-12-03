@@ -6,6 +6,7 @@
 #include "FocusEngine.h"
 #include "GLPainter.h"
 #include "ImageCache.h"
+#include "LottieRenderer.h"
 #include "ViewTree.h"
 #include "../text/TextLayout.h"
 #include <react/renderer/uimanager/IMountingManager.h>
@@ -54,6 +55,7 @@ class GLMountingManager : public facebook::react::IMountingManager {
   bool render(int fbWidth, int fbHeight, float scale);
   FocusEngine& focus() { return focus_; }
   ImageCache& images() { return images_; }
+  LottieRenderer& lottie() { return lottie_; }
   GLPainter& painter() { return painter_; }
   // Dev overlay at the top right (frame rate); empty: none. Repaint after changing it.
   void setFpsText(const std::string& text);
@@ -95,6 +97,8 @@ class GLMountingManager : public facebook::react::IMountingManager {
   const HostView* findView(facebook::react::Tag tag) const;
   void syncEditors();
   void syncVideos();
+  void syncLotties();
+  void paintLottie(const facebook::react::ShadowView& sv, const Mat4& model, const float radii[4], float opacity, float scale);
   // <Modal>: its content is laid out at the screen's size (ModalHostViewState, which the C++
   // platform leaves at 0x0), painted above everything at the screen's origin, and gets onShow.
   void syncModals();
@@ -209,6 +213,7 @@ class GLMountingManager : public facebook::react::IMountingManager {
   GLPainter painter_;
   FocusEngine focus_;
   ImageCache images_;
+  LottieRenderer lottie_;
   DialogOverlay dialog_;
   std::unordered_map<facebook::react::Tag, std::string> imageEventsSent_; // tag -> uri reported
 };

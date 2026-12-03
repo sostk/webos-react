@@ -61,6 +61,16 @@ if [ ! -f "$TP/mmkv/.done" ] || [ "$(cat "$TP/mmkv/.done")" != "$MMKV" ]; then
   echo "$MMKV" > "$TP/mmkv/.done"
 fi
 
+# ThorVG (MIT): Lottie rendering for lottie-react-native's webOS view, built as libthorvg.so
+# (packages/react-native-webos/modules/thorvg) and loaded by the runtime when an app has one
+THORVG=1.1.4
+get "https://github.com/thorvg/thorvg/archive/refs/tags/v$THORVG.tar.gz" thorvg.tgz
+if [ ! -f "$TP/thorvg/.done" ] || [ "$(cat "$TP/thorvg/.done")" != "$THORVG" ]; then
+  rm -rf "$TP/thorvg"; mkdir -p "$TP/thorvg"
+  tar -xzf "$DL/thorvg.tgz" -C "$TP/thorvg" --strip-components=1 "thorvg-$THORVG/src" "thorvg-$THORVG/inc" "thorvg-$THORVG/LICENSE"
+  echo "$THORVG" > "$TP/thorvg/.done"
+fi
+
 # ICU headers: common/unicode and i18n/unicode -> third_party/icu/include/unicode
 if [ ! -f "$TP/icu/.done" ]; then
   rm -rf "$TP/icu"; mkdir -p "$TP/icu/include/unicode"; T=$(mktemp -d)

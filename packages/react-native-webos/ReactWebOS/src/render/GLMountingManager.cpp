@@ -4,6 +4,7 @@
 
 #include "../components/textinput/WebOSTextInput.h"
 #include "../components/video/WebOSVideoSurface.h"
+#include "../components/lottie/LottieAnimationView.h"
 #include "../modules/MediaPlayerModule.h"
 #include "../platform/VideoPlane.h"
 #include "../text/TextLayout.h"
@@ -166,6 +167,7 @@ bool GLMountingManager::drainPending() {
   if (!batch.empty()) { // before the commands: they may address a view mounted in this batch (autoFocus)
     syncEditors();
     syncVideos();
+    syncLotties();
     syncModals();
     refreshScrollers();
   }
@@ -193,6 +195,10 @@ bool GLMountingManager::drainPending() {
         }
         editorDirty_ = true;
       }
+      continue;
+    }
+    if (lottie_.has(c.tag)) {
+      lottie_.command(c.tag, c.name, c.args);
       continue;
     }
     auto it = scrollers_.find(c.tag);
@@ -418,6 +424,7 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
     } else if (sv.state && std::strcmp(sv.componentName, "Paragraph") == 0) paintParagraph(sv, model, opacity, scale);
     else if (std::strcmp(sv.componentName, "Image") == 0) paintImage(sv, model, box.radii, opacity, scale);
     else if (std::strcmp(sv.componentName, "WebOSTextInput") == 0) paintTextInput(sv, model, opacity, scale);
+    else if (std::strcmp(sv.componentName, "LottieAnimationView") == 0) paintLottie(sv, model, box.radii, opacity, scale);
     else if (std::strcmp(sv.componentName, "WebOSVideoSurface") == 0) {
       // the video plane shows through here; keep its window over this view
       painter_.punchHole(model, box.width, box.height, box.radii);
@@ -789,6 +796,7 @@ bool GLMountingManager::tick(double now) {
   lastTick_ = now;
   bool moving = false;
   if (editorDirty_) { editorDirty_ = false; moving = true; }
+  if (lottie_.tick(now)) moving = true; // a playing animation's next frame
   for (auto& [tag, v] : videos_) { // delayed re-placements of video windows (no repaint needed)
     for (auto it = v.replaceAt.begin(); it != v.replaceAt.end();) {
       if (now < *it) { ++it; continue; }
@@ -1430,6 +1438,37 @@ void GLMountingManager::syncVideos() {
     v.windowId = VideoPlane::createWindow();
     if (view->view.eventEmitter)
       std::static_pointer_cast<const WebOSVideoSurfaceEventEmitter>(view->view.eventEmitter)->onVideoWindow(v.windowId);
+  }
+}
+
+} // namespace rnwebos
+
+namespace rnwebos {
+
+// lottie-react-native's views: their props to the renderer after each mount
+void GLMountingManager::syncLotties() {
+  std::vector<LottieRenderer::Mounted> mounted;
+  std::function<void(const ViewTree&, const HostView&)> walk = [&](const ViewTree& tree, const HostView& n) {
+    if (n.view.componentName && std::strcmp(n.view.componentName, "LottieAnimationView") == 0 && n.view.props)
+      mounted.push_back({n.view.tag, static_cast<const LottieAnimationViewProps*>(n.view.props.get()),
+                         std::static_pointer_cast<const LottieAnimationViewEventEmitter>(n.view.eventEmitter)});
+    for (Tag c : n.children)
+      if (const HostView* ch = tree.find(c)) walk(tree, *ch);
+  };
+  for (auto& [sid, tree] : trees_)
+    if (const HostView* root = tree->find(tree->rootTag())) walk(*tree, *root);
+  lottie_.sync(mounted);
+}
+
+void GLMountingManager::paintLottie(const ShadowView& sv, const Mat4& model, const float radii[4], float opacity,
+                                    float scale) {
+  const float bw = sv.layoutMetrics.frame.size.width * scale, bh = sv.layoutMetrics.frame.size.height * scale;
+  // in pixels on screen, with the view's own scale transforms (as images are decoded)
+  float zoom = std::sqrt(model[0] * model[0] + model[1] * model[1]);
+  int pw = int(std::lround(bw * std::max(zoom, 0.01f))), ph = int(std::lround(bh * std::max(zoom, 0.01f)));
+  if (const auto* f = lottie_.frame(sv.tag, pw, ph)) {
+    float dest[4] = {0, 0, bw, bh};
+    painter_.drawImage(model, bw, bh, radii, f->texture, dest, opacity, f->version);
   }
 }
 

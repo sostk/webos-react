@@ -58,6 +58,8 @@ void loadNativeModuleLibraries(const std::string& appDir) {
   closedir(d);
   std::sort(files.begin(), files.end());
   for (const auto& f : files) {
+    // libraries the runtime opens itself when needed, not modules: ThorVG (render/LottieRenderer)
+    if (f == "libthorvg.so") continue;
     const std::string path = dir + "/" + f;
     // RTLD_LOCAL: each library keeps its own libstdc++ and JSI copies to itself
     void* handle = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);

@@ -42,3 +42,22 @@ target_compile_options(core PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${
 # react-native-mmkv uses std::function and std::remove_if without their headers
 target_compile_options(NitroMmkv PRIVATE "SHELL:-include functional" "SHELL:-include algorithm")
 target_link_libraries(NitroMmkv PRIVATE NitroModules core pthread)
+
+# --- ThorVG (MIT, third_party/thorvg): libthorvg.so, the Lottie renderer behind the runtime's
+# LottieAnimationView (lottie-react-native). Not a module: the runtime dlopens it and uses its C API.
+set(TVG "${RNW_REPO}/third_party/thorvg")
+file(GLOB tvg_sources
+  "${TVG}/src/common/*.cpp" "${TVG}/src/renderer/*.cpp" "${TVG}/src/renderer/cpu_engine/*.cpp"
+  "${TVG}/src/modules/lottie/*.cpp" "${TVG}/src/modules/png/static/*.cpp" "${TVG}/src/modules/jpg/static/*.cpp"
+  "${TVG}/src/modules/raw/*.cpp" "${TVG}/src/modules/sfnt/*.cpp" "${TVG}/src/bindings/capi/*.cpp")
+add_library(thorvg SHARED ${tvg_sources})
+target_include_directories(thorvg PRIVATE "${CMAKE_CURRENT_LIST_DIR}/thorvg" "${TVG}/inc" "${TVG}/src/common"
+  "${TVG}/src/renderer" "${TVG}/src/renderer/cpu_engine" "${TVG}/src/modules/lottie" "${TVG}/src/modules/png/static"
+  "${TVG}/src/modules/jpg/static" "${TVG}/src/modules/raw" "${TVG}/src/modules/sfnt" "${TVG}/src/bindings/capi")
+target_compile_definitions(thorvg PRIVATE TVG_BUILD=1)
+target_compile_options(thorvg PRIVATE -O2 -mfpu=neon -fno-exceptions -fno-rtti -w)
+set_target_properties(thorvg PROPERTIES CXX_STANDARD 14 CXX_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON)
+target_link_options(thorvg PRIVATE -static-libstdc++ -static-libgcc -Wl,-z,defs -Wl,--gc-sections
+  "-Wl,--version-script=${CMAKE_CURRENT_LIST_DIR}/thorvg/thorvg.map")
+# libgcc's getauxval (NEON detection) uses dlsym and comes last on the line: keep libdl
+target_link_libraries(thorvg PRIVATE pthread m "-Wl,--no-as-needed" dl "-Wl,--as-needed")

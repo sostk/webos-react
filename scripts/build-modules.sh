@@ -18,8 +18,12 @@ node -e '
 const fs = require("fs"), path = require("path"), {execFileSync} = require("child_process");
 const [src, out, dest, nodeModules, strip] = process.argv.slice(1);
 const manifest = JSON.parse(fs.readFileSync(path.join(src, "modules.json"), "utf8"));
-for (const [pkg, libs] of Object.entries(manifest)) {
-  const version = JSON.parse(fs.readFileSync(path.join(nodeModules, pkg, "package.json"), "utf8")).version;
+// an entry is the libraries of the package, or {libs, anyVersion}: libraries that do not compile
+// code of the package (ThorVG for lottie-react-native) go into apps with any version of it ("*")
+for (const [pkg, entry] of Object.entries(manifest)) {
+  const libs = Array.isArray(entry) ? entry : entry.libs;
+  const version = !Array.isArray(entry) && entry.anyVersion ? "*"
+    : JSON.parse(fs.readFileSync(path.join(nodeModules, pkg, "package.json"), "utf8")).version;
   const dir = path.join(dest, pkg);
   fs.mkdirSync(dir, {recursive: true});
   for (const lib of libs) execFileSync(strip, ["--strip-unneeded", "-o", path.join(dir, lib), path.join(out, lib)]);

@@ -372,6 +372,7 @@ int main(int argc, char** argv) {
     gl = std::make_shared<rnwebos::GLMountingManager>(reportMount);
     if (!gl->initGL()) return 1;
     gl->images().setAppDir(exeDir());
+    gl->lottie().setAppDir(exeDir());
     g_dialog = &gl->dialog();
     mounting = gl;
   }

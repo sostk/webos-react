@@ -38,7 +38,8 @@ packages/react-native-webos/          the platform package
   sdk/                                native-module SDK: include/react-native-webos/NativeModule.h,
                                       cmake/NativeModule.cmake, example/, README.md
   modules/                            native modules for community libraries with a C++ core
-                                      (Nitro's core, react-native-mmkv); modules.json
+                                      (Nitro's core, react-native-mmkv) and libthorvg.so (Lottie);
+                                      modules.json maps npm packages to their libraries
   runtime/, prebuilt/                 staged binaries (gitignored): stage-runtime.sh, build-modules.sh
   ReactWebOS/                         C++ runtime -> the `rnwebos` binary
     CMakeLists.txt, cmake/ReactNative.cmake  (builds RN's C++ + Hermes linkage + SheenBidi)
@@ -68,7 +69,7 @@ scripts/                              fetch-deps, build-hermes, codegen, build-r
 tools/vtgrab/                         dev tool: grab a frame of the TV's video output (webOS 5+)
 third_party/                          fetched (gitignored): react-native, hermes, deps, sheenbidi,
                                       tv-native-apis, webos-userland, icu (74.2 headers), mmkv
-                                      (Tencent MMKV 2.4.1 core); vendored: webos-headers, stb
+                                      (Tencent MMKV 2.4.1 core), thorvg (1.1.4); vendored: webos-headers, stb
 docs/                                 ARCHITECTURE.md, MATRIX.md, HANDOFF.md
 ```
 
@@ -85,7 +86,7 @@ are linked (SDL2, GLESv2, EGL, wayland, glib, luna-service2). curl, HarfBuzz and
 ./scripts/build-runtime.sh     # build/runtime-webos (dev, RNW_DEV_TOOLS) + build/runtime-webos-release
 npm install                    # workspaces
 ./scripts/stage-runtime.sh     # stripped runtimes -> packages/react-native-webos/runtime/
-./scripts/build-modules.sh     # Nitro + MMKV modules from node_modules -> .../prebuilt/<package>/
+./scripts/build-modules.sh     # Nitro, MMKV, ThorVG from node_modules -> .../prebuilt/<package>/
 # incremental:  cmake --build build/runtime-webos && cmake --build build/runtime-webos-release
 # The CLI takes the runtime from packages/react-native-webos/runtime/ before build/: run
 # stage-runtime.sh after every runtime build, or apps ship the old one.
@@ -186,7 +187,8 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 | Third-party native modules: `webos/modules/*.so` of the app and of every package it depends on (transitively) → `lib/modules/`, dlopened at start (`ModuleLoader`), their TurboModules after the runtime's. SDK in `sdk/`: a module carries its own static libstdc++ and copies of JSI's/TurboModule's out-of-line code, exports only `rnw_native_modules`; the runtime exports nothing (exporting its C++ would cost 1.2–2.3 MB). ABI string (module API, RN, GCC, C++ string ABI) checked at load. `RNW_DATA_DIR`: `<app>/.data` if the app dir is writable (kept across reinstalls), else `/.data` in the jail | ✅ TV, Beanjar webOS 1, 6, 26 (example module; an altered ABI refused on the TV) |
 | Nitro Modules (`libNitroModules.so`: Nitro's C++ core + webOS ThreadUtils/logger + the `NitroModules` TurboModule) and react-native-mmkv 4 (`libNitroMmkv.so` + MMKV core 2.4.1), built from node_modules by `scripts/build-modules.sh`, packaged only into apps with the same library version. Nitro views are not supported (they need Fabric's C++) | ✅ TV: get/set, encryption, buffers, kept across launches and a reinstall; Beanjar webOS 1, 26 |
 | Memory pressure: the TV's level (normal/medium/low/critical) by polling `com.webos.memorymanager/getCurrentMemState` every 2 s (webOS 3+), the `/com/webos/memory` signal on webOS 1–2; each level halves the image texture budget; entering low/critical sends `AppState` 'memoryWarning' and runs Hermes's GC; `addMemoryLevelListener` | ✅ Beanjar webOS 1, 6, 26 with RAM filled until the manager reports low |
-| `Dimensions`/`PixelRatio`/`useWindowDimensions`: window and screen 1920×1080 points, scale = drawable pixels per point, fontScale 1 (RN's C++ `DeviceInfo` is a 1280×720 placeholder with scale 0: `PixelRatio.get()` was 0 and pixel rounding NaN) | ✅ TV |
+| lottie-react-native: its `LottieAnimationView` drawn by ThorVG 1.1.4 (MIT, software rasterizer with NEON, in `libthorvg.so`, 420 KB, built by `scripts/build-modules.sh` and packaged only into apps that depend on lottie-react-native; the runtime dlopens it with the first animation). Sources: JSON (`require('x.json')`, objects), http(s)/file URLs, `sourceName`; `.lottie` files fail with a message. `autoPlay`, `loop`, `speed` (negative plays backwards), `progress`, `resizeMode` (contain, cover, center), `play(start, end)`, `pause`, `resume`, `reset`, `onAnimationLoaded/Finish/Failure`. Each frame is rendered at the view's size in pixels (at most 1920×1080) into a texture. Not done: `colorFilters`, text filters, expressions (ThorVG's JerryScript left out), image assets in a folder (`imageAssetsFolder`) | ✅ TV (played to the end in 1.9 s for 2 s; screenshots mid-play and at the end), Beanjar webOS 1, 26 |
+| `Dimensions`/`PixelRatio`/`useWindowDimensions`: window and screen 1920×1080 points, scale = drawable pixels per point, fontScale 1 (RN's C++ `DeviceInfo` is a 1280×720 placeholder with scale 0: `PixelRatio.get()` was 0 and pixel rounding NaN) | ✅ TV, Beanjar webOS 1, 26 (flash-list) |
 | Security: the `devServer` launch parameter only for Developer Mode installs (`/media/developer/`) | ✅ TV |
 | webOS 1–3 lifecycle: no `registerApp` there ("Unknown method"): `registerNativeApp`, whose replies say `message` not `event` and add `nid`/`launchHidden`/`@system_native_app` to the parameters | ✅ Beanjar webOS 1, 3 (relaunch, close), 4 and the TV (registerApp) |
 | Developer Mode (ares) transport | ✅ install/launch/close/log/dev with LG's `@webos-tools/cli` 3.2.6 against Beanjar webOS 6's Developer Mode (prisoner@9922, key server 9991, encrypted key + passphrase); a real non-rooted TV still untested |
@@ -225,9 +227,12 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 
 **Agreed next (2026-12-04), from the review of github.com/webosbrew/react-native-webos (MIT; same
 native approach on the TV's Qt5):**
-- Community libraries still failing in `apps/compat` (26/29 on the TV): react-native-reanimated 4
-  (needs react-native-worklets' native runtime: the biggest gap), lottie-react-native,
-  react-native-webview. (@shopify/flash-list 2 works since `DeviceInfo` reports a real scale.) More Nitro libraries can follow MMKV's recipe in
+- Community libraries still failing in `apps/compat` (27/29 on the TV): react-native-reanimated 4
+  (needs react-native-worklets' native runtime: the biggest gap; its import also raises a fatal
+  error in release bundles, which covers the screen) and react-native-webview (no embeddable
+  browser engine in a native webOS app). @shopify/flash-list 2 works since `DeviceInfo` reports a
+  real scale; lottie-react-native since the ThorVG view. `{"only":"lottie"}` runs only matching
+  checks. More Nitro libraries can follow MMKV's recipe in
   `packages/react-native-webos/modules` (a webOS platform file + modules.json).
 - Stuck keys: a key held while a system dialog opens may never get its key-up (webosbrew tracks
   keys down and clears them on focus out); check with SDL on the TV.

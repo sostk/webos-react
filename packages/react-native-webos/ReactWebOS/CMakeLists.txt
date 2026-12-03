@@ -15,6 +15,8 @@ set_source_files_properties(src/platform/IcuBridge.cpp src/modules/IntlModule.cp
   INCLUDE_DIRECTORIES "${RNW_THIRD_PARTY_DIR}/icu/include"
   COMPILE_DEFINITIONS "U_DISABLE_RENAMING=1;U_SHOW_CPLUSPLUS_API=0;U_HIDE_DRAFT_API=1;UCHAR_TYPE=char16_t")
 target_include_directories(rnwebos PRIVATE src)
+# ThorVG's C API header only: libthorvg.so is loaded at runtime (render/LottieRenderer)
+target_include_directories(rnwebos PRIVATE ${RNW_THIRD_PARTY_DIR}/thorvg/src/bindings/capi)
 # TV-ABI headers (SDL 2.0.4, GLES2) ahead of the sysroot's newer copies; link the TV's own libraries,
 # whose SONAMEs (libSDL2-2.0.so.0, libGLESv2.so.2) are the same on every webOS release.
 target_include_directories(rnwebos BEFORE PRIVATE ${RNW_THIRD_PARTY_DIR}/webos-headers)

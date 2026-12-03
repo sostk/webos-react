@@ -135,7 +135,7 @@ function createProject(options = {}) {
       const prebuilt = rnw && path.join(rnw, 'prebuilt', name);
       if (prebuilt && fs.existsSync(prebuilt)) {
         const built = fs.readFileSync(path.join(prebuilt, 'version'), 'utf8').trim();
-        if (built === pkg.version) sources.push(prebuilt);
+        if (built === '*' || built === pkg.version) sources.push(prebuilt);
         else console.warn(`warning: ${name} is ${pkg.version}, react-native-webos's native module for it was built from ${built}: not packaged (rebuild with scripts/build-modules.sh)`);
       }
     }
