@@ -10,7 +10,10 @@
 namespace rnwebos {
 
 bool SDLWindow::create(const char* title) {
-  SDL_SetHint("SDL_VIDEO_ALLOW_SCREENSAVER", "0");
+  // The TV's screensaver (130 s on a C1) may start: an app left on a still screen must not keep an
+  // OLED panel lit. With this hint "0", LG's SDL resets the TV's screensaver timer for the app's
+  // whole life; it is held off only on request instead (keepAwake.js: a playing <Video>, KeepAwake).
+  SDL_SetHint("SDL_VIDEO_ALLOW_SCREENSAVER", "1");
   // Without this the TV may keep the remote's BACK key for itself (webosbrew samples); EXIT is
   // left to the system, which closes the app as webOS users expect. Must precede video init.
   SDL_SetHint("SDL_WEBOS_ACCESS_POLICY_KEYS_BACK", "true");

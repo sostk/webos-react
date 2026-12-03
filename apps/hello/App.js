@@ -1,6 +1,6 @@
 import React, {useEffect, useState, memo} from 'react';
 import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, Platform, Animated, Easing, TextInput, Alert, StyleSheet} from 'react-native';
-import {Luna, Video} from 'react-native-webos';
+import {Luna, Video, useKeepAwake} from 'react-native-webos';
 
 const DOT = require('./assets/dot.png');
 const PALETTE = ['#e63946', '#f4a261', '#2a9d8f', '#457b9d', '#8338ec', '#d4a20b', '#06d6a0', '#ef476f'];
@@ -159,6 +159,7 @@ function useVideoSteps(enabled) {
 }
 
 export default function App({launchParams = {}}) {
+  useKeepAwake('launch-param', {isEnabled: !!launchParams.keepAwake}); // {"keepAwake": true}: hold off the screensaver
   if (launchParams.screen === 'bidi') return <BidiScreen />;
   if (launchParams.screen === 'input') return <InputScreen prompt={launchParams.prompt} />;
   const videoUri = launchParams.video || DEFAULT_VIDEO; // launch with {"video": URL} to try another file

@@ -20,6 +20,7 @@ export const Keys = Object.freeze({
 export {Luna} from './luna';
 import {Luna} from './luna';
 export {default as Video} from './Video';
+export {activateKeepAwake, deactivateKeepAwake, useKeepAwake} from './keepAwake';
 
 /** Subscribes for the component's lifetime and returns the latest reply (or null). */
 export function useLunaSubscription(uri, params) {

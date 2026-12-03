@@ -35,6 +35,7 @@
 import React, {forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState} from 'react';
 import {DeviceEventEmitter, Platform, Text, TurboModuleRegistry, View} from 'react-native';
 import {Luna} from './luna';
+import {activateKeepAwake, deactivateKeepAwake} from './keepAwake';
 import {activeCues, createCueLoader, hlsSubtitleRenditions, subtitleFormat, textTrackIndex} from './Libraries/Components/Video/subtitles';
 import VideoSurface from './Libraries/Components/Video/WebOSVideoSurfaceNativeComponent.webos.js';
 
@@ -71,6 +72,7 @@ function transportType(uri) {
 }
 
 const NO_TRACKS = [];
+let nextVideoId = 0;
 
 // The TV's caption setting, read once: {enabled, language (ISO 639-2, e.g. "eng")}
 let systemCaptions = null;
@@ -136,6 +138,16 @@ const Video = forwardRef(function Video(props, ref) {
   const player = useRef({slot: -1, loaded: false, duration: 0});
   const latest = useRef(props);
   latest.current = props;
+  // the screensaver is held off while the video plays (not while paused, ended or failed)
+  const [playing, setPlaying] = useState(false);
+  const keepAwakeTag = useRef(null);
+  keepAwakeTag.current ??= `rnwebos-video-${++nextVideoId}`;
+  useEffect(() => {
+    if (!playing || paused) return undefined;
+    const tag = keepAwakeTag.current;
+    activateKeepAwake(tag);
+    return () => deactivateKeepAwake(tag);
+  }, [playing, paused]);
 
   useImperativeHandle(ref, () => ({
     seek: seconds => {
@@ -182,6 +194,7 @@ const Video = forwardRef(function Video(props, ref) {
         settle();
         if (id) setMediaId(id);
         player.current.loaded = true;
+        setPlaying(true);
         if (!p.paused) Media.play(slot);
       } else if (event.sourceInfo) {
         const program = event.sourceInfo.programInfo?.[0] ?? {};
@@ -215,10 +228,12 @@ const Video = forwardRef(function Video(props, ref) {
           Media.seek(slot, 0);
           Media.play(slot);
         } else {
+          setPlaying(false);
           p.onEnd?.();
         }
       } else if (event.error) {
         settle();
+        setPlaying(false);
         p.onError?.({error: event.error});
       }
     });
@@ -236,6 +251,7 @@ const Video = forwardRef(function Video(props, ref) {
       player.current = {slot: -1, loaded: false, duration: 0};
       setMediaSlot(-1);
       setMediaId(null);
+      setPlaying(false);
       setAudioTracks([]);
     };
   }, [windowId, uri]);

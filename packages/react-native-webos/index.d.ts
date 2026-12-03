@@ -7,6 +7,10 @@ export declare const Luna: {
   call<T = Record<string, unknown>>(uri: string, params?: object): Promise<T & {returnValue: boolean}>;
   subscribe<T = Record<string, unknown>>(uri: string, params: object | undefined, onReply: (payload: T) => void): () => void;
 };
+/** Hold off the TV's screensaver while active (a playing <Video> does so itself). Same API as expo-keep-awake. */
+export declare function activateKeepAwake(tag?: string): void;
+export declare function deactivateKeepAwake(tag?: string): void;
+export declare function useKeepAwake(tag?: string, options?: {isEnabled?: boolean}): void;
 export declare function useLunaSubscription<T = Record<string, unknown>>(uri: string, params?: object): T | null;
 import type {ComponentType, Ref} from 'react';
 import type {ViewProps} from 'react-native';
