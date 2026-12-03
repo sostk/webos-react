@@ -11,8 +11,10 @@ COMMON=(-G Ninja -DHERMES_ENABLE_TEST_SUITE=OFF -DHERMES_BUILD_SHARED_JSI=OFF -D
 # 1) host compilers
 cmake -S "$H" -B "$ROOT/build/hermes-host" "${COMMON[@]}" -DCMAKE_BUILD_TYPE=Release -DHERMES_ENABLE_TOOLS=ON >/dev/null
 cmake --build "$ROOT/build/hermes-host" --target hermesc shermes
-# 2) target VM
+# 2) target VM, with Intl on the TV's own ICU: compiled against ICU's C headers only, its calls
+#    bridged at run time by the runtime's src/platform/IcuBridge.cpp
 cmake -S "$H" -B "$ROOT/build/hermes-webos" "${COMMON[@]}" -DCMAKE_BUILD_TYPE=$TYPE \
+  -DHERMES_ENABLE_INTL=ON -DHERMES_ICU_BRIDGE_INCLUDE="$ROOT/third_party/icu/include" \
   -DCMAKE_TOOLCHAIN_FILE="$ROOT/cmake/webos.toolchain.cmake" \
   -DIMPORT_HOST_COMPILERS="$ROOT/build/hermes-host/ImportHostCompilers.cmake" \
   -DHERMESVM_HEAP_HV_MODE=HEAP_HV_PREFER32 -DHERMES_ENABLE_TOOLS=ON \

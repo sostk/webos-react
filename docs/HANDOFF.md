@@ -22,7 +22,7 @@ renderer). It is **not** a web app and not a WebView. It should cover every webO
 - Commit on `main` in small, described steps (see `git log` for the style: a subject, then what
   changed, then how it was verified).
 - Follow upstream where it exists: RN's `ReactCxxPlatform` (`ReactHost`); LG's Flutter
-  `video_player` plugin for media (NDL). Keep upstream patches minimal, in `patches/react-native/`.
+  `video_player` plugin for media (NDL). Keep upstream patches minimal, in `patches/react-native/` and `patches/hermes/`.
 - Don't change the TV's system configuration (LS2 roles, etc.) by hand. Get permissions the
   normal way (an installed app or service gets its role from appinstalld).
 
@@ -133,7 +133,7 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 
 | Area | State |
 |---|---|
-| Hermes V1, Fabric, Yoga, TurboModules (RN 0.88.1, upstream unmodified) | ✅ |
+| Hermes V1 (Intl on the TV's ICU: patches/hermes), Fabric, Yoga, TurboModules (RN 0.88.1, unmodified) | ✅ |
 | One binary for webOS 1–26 | ✅ all VMs start and draw |
 | Views: backgrounds, borders, radii, opacity, transforms, clipping | ✅ |
 | Text: FreeType, LG fonts, weights/italic, wrap, numberOfLines, script fallback, HarfBuzz | ✅ |

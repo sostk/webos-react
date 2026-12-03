@@ -36,10 +36,27 @@ get "https://github.com/google/glog/archive/v$GLOG.tar.gz" glog.tgz
 get "https://github.com/gflags/gflags/archive/v$GFLAGS.tar.gz" gflags.tgz
 get "https://github.com/nlohmann/json/archive/v$NLJ.tar.gz" nlj.tgz
 get "https://github.com/facebook/hermes/tarball/$HERMES_TAG" hermes.tgz
+# ICU's public C headers, for Hermes's Intl: the runtime calls the TV's own ICU through a bridge
+# (ReactWebOS/src/intl/IcuBridge.cpp), compiled against these
+ICU=74.2
+get "https://github.com/unicode-org/icu/releases/download/release-${ICU//./-}/icu4c-${ICU//./_}-src.tgz" icu.tgz
 
 # Hermes source (flattened)
 if [ ! -f "$TP/hermes/CMakeLists.txt" ]; then
   mkdir -p "$TP/hermes"; tar -xzf "$DL/hermes.tgz" -C "$TP/hermes" --strip-components=1
+fi
+# Our (small, tracked) changes to Hermes: patches/hermes/*.patch
+for p in "$ROOT"/patches/hermes/*.patch; do
+  [ -e "$p" ] || continue
+  if patch -d "$TP/hermes" -p1 -R --dry-run -s -f < "$p" >/dev/null 2>&1; then continue; fi   # already applied
+  patch -d "$TP/hermes" -p1 -s < "$p" && echo "applied $(basename "$p")"
+done
+# ICU headers: common/unicode and i18n/unicode -> third_party/icu/include/unicode
+if [ ! -f "$TP/icu/.done" ]; then
+  rm -rf "$TP/icu"; mkdir -p "$TP/icu/include/unicode"; T=$(mktemp -d)
+  tar -xzf "$DL/icu.tgz" -C "$T" icu/source/common/unicode icu/source/i18n/unicode icu/LICENSE
+  cp "$T"/icu/source/common/unicode/*.h "$T"/icu/source/i18n/unicode/*.h "$TP/icu/include/unicode/"
+  cp "$T/icu/LICENSE" "$TP/icu/"; rm -rf "$T"; echo "$ICU" > "$TP/icu/.done"
 fi
 
 x() { rm -rf "$OUT/$1"; mkdir -p "$OUT/$1"; }   # fresh output dir

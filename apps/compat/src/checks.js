@@ -47,10 +47,24 @@ export const JS_CHECKS = [
     await i.init({lng: 'de', resources: {de: {translation: {hello: 'Hallo {{name}}'}}}});
     return i.t('hello', {name: 'TV'});
   }},
-  {name: 'Intl (NumberFormat, DateTimeFormat)', run: async () => {
+  {name: 'Intl (DateTimeFormat, Collator)', run: async () => {
     if (typeof Intl === 'undefined') throw new Error('Intl is not defined');
-    return `${new Intl.NumberFormat('de-DE', {style: 'currency', currency: 'EUR'}).format(1234.5)} · ` +
-      new Intl.DateTimeFormat('en-GB', {dateStyle: 'medium'}).format(new Date(2026, 0, 2));
+    const d = new Date(2026, 0, 2, 13, 5);
+    const ro = Intl.DateTimeFormat().resolvedOptions();
+    // the TV's zone: Intl's local hour must be Date's
+    const now = new Date();
+    const hour = Number(new Intl.DateTimeFormat('en', {hour: 'numeric', hourCycle: 'h23'}).format(now));
+    if (hour !== now.getHours()) throw new Error(`Intl hour ${hour} vs Date ${now.getHours()} (${ro.timeZone})`);
+    const de = new Intl.DateTimeFormat('de-DE', {dateStyle: 'full', timeStyle: 'short'}).format(d);
+    const ja = new Intl.DateTimeFormat('ja-JP', {dateStyle: 'long'}).format(d);
+    const ny = new Intl.DateTimeFormat('en-US', {timeZone: 'America/New_York', timeStyle: 'long'}).format(d);
+    const sorted = ['zebra', 'Äpfel', 'apple', 'Zoo'].sort(new Intl.Collator('de').compare).join(',');
+    return `${ro.locale} ${ro.timeZone} · ${de} · ${ja} · ${ny} · ${sorted} · ${d.toLocaleString()}`;
+  }},
+  {name: 'Intl.NumberFormat', run: async () => {
+    const s = new Intl.NumberFormat('de-DE', {style: 'currency', currency: 'EUR'}).format(1234.5);
+    if (s !== '1.234,50\u00a0€') throw new Error(`got ${JSON.stringify(s)}`);
+    return s;
   }},
   {name: 'react-native-device-info', run: async () => {
     const D = require('react-native-device-info').default;

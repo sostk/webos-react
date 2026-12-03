@@ -1,0 +1,89 @@
+--- a/CMakeLists.txt	2026-10-22 12:04:25.000000000 +1100
++++ b/CMakeLists.txt	2026-12-03 20:03:24.711731987 +1100
+@@ -674,6 +674,17 @@
+   message("Using Windows 10 built-in ICU")
+ endif()
+ 
++# ICU's C API from headers alone, without linking ICU: the embedder provides the unversioned C
++# functions (react-native-webos bridges them to the device's own ICU at run time).
++set(HERMES_ICU_BRIDGE_INCLUDE "" CACHE PATH
++  "ICU headers for an embedder-provided ICU C API (no ICU linked; C++ API hidden)")
++if (HERMES_ICU_BRIDGE_INCLUDE)
++  include_directories(SYSTEM ${HERMES_ICU_BRIDGE_INCLUDE})
++  add_definitions(-DHERMES_ICU_BRIDGE=1 -DU_DISABLE_RENAMING=1 -DU_SHOW_CPLUSPLUS_API=0
++                  -DU_HIDE_DRAFT_API=1 -DUCHAR_TYPE=char16_t)
++  set(ICU_FOUND 1)
++endif()
++
+ # If we have no ICU, then error out.
+ if (NOT ICU_FOUND)
+   message(FATAL_ERROR "Unable to find ICU.")
+diff -ru a/lib/Platform/Intl/PlatformIntlICU.cpp b/lib/Platform/Intl/PlatformIntlICU.cpp
+--- a/lib/Platform/Intl/PlatformIntlICU.cpp	2026-10-22 12:04:25.000000000 +1100
++++ b/lib/Platform/Intl/PlatformIntlICU.cpp	2026-12-03 20:03:24.712079453 +1100
+@@ -21,15 +21,15 @@
+ // ICU changed the default UChar type on version 59, but we still need to
+ // support 52+ However, ICU allows us to manually set a type for UChar using
+ // UCHAR_TYPE so UChar isn't platform dependent.
++#ifndef UCHAR_TYPE
+ #define UCHAR_TYPE char16_t
++#endif
+ 
+-#include "unicode/dtptngen.h"
+-#include "unicode/strenum.h"
+-#include "unicode/timezone.h"
++// ICU's C API only (stable across ICU versions, so a binary can use whichever ICU the system has)
++#include "unicode/ucal.h"
+ #include "unicode/udat.h"
+-#include "unicode/unistr.h"
+-
+-using namespace U_ICU_NAMESPACE;
++#include "unicode/udatpg.h"
++#include "unicode/uenum.h"
+ 
+ namespace hermes {
+ namespace platform_intl {
+@@ -41,16 +41,18 @@
+   /// Initializing the underlying map with all known time zone names in
+   /// ICU::TimeZone
+   TimeZoneNames() {
+-    std::unique_ptr<StringEnumeration> icuTimeZones(
+-        TimeZone::createEnumeration());
+     UErrorCode status = U_ZERO_ERROR;
+-    auto *zoneId = icuTimeZones->unext(nullptr, status);
+-
+-    while (zoneId != nullptr && status == U_ZERO_ERROR) {
+-      auto upper = toASCIIUppercase(zoneId);
+-      timeZoneNamesMap_.emplace(std::move(upper), std::move(zoneId));
+-      zoneId = icuTimeZones->unext(nullptr, status);
++    UEnumeration *icuTimeZones = ucal_openTimeZones(&status);
++    if (U_FAILURE(status) || !icuTimeZones)
++      return;
++    int32_t length = 0;
++    const UChar *zoneId = uenum_unext(icuTimeZones, &length, &status);
++    while (zoneId != nullptr && U_SUCCESS(status)) {
++      std::u16string id(zoneId, length);
++      timeZoneNamesMap_.emplace(toASCIIUppercase(id), id);
++      zoneId = uenum_unext(icuTimeZones, &length, &status);
+     }
++    uenum_close(icuTimeZones);
+   }
+ 
+   /// Check if \p tz is a valid time zone name.
+@@ -106,10 +108,12 @@
+ 
+ /// https://402.ecma-international.org/8.0/#sec-defaulttimezone
+ std::u16string getDefaultTimeZone(vm::Runtime &runtime) {
+-  std::unique_ptr<TimeZone> timeZone(TimeZone::createDefault());
+-  UnicodeString unicodeTz;
+-  timeZone->getID(unicodeTz);
+-  std::u16string tz(unicodeTz.getBuffer(), unicodeTz.length());
++  UChar buffer[128];
++  UErrorCode status = U_ZERO_ERROR;
++  int32_t length = ucal_getDefaultTimeZone(buffer, 128, &status);
++  std::u16string tz = U_SUCCESS(status) && length > 0 && length <= 128
++      ? std::u16string(buffer, length)
++      : std::u16string(u"UTC");
+   validTimeZoneNames().update(tz);
+   return tz;
+ }

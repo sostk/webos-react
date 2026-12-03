@@ -8,6 +8,10 @@ include(cmake/ReactNative.cmake)
 
 file(GLOB RNW_SOURCES CONFIGURE_DEPENDS src/*.cpp src/render/*.cpp src/platform/*.cpp src/modules/*.cpp src/components/*/*.cpp src/compat/*.c)
 add_executable(rnwebos ${RNW_SOURCES})
+# the ICU C API Hermes's Intl calls, bridged to the TV's ICU: the same ICU settings as Hermes's build
+set_source_files_properties(src/platform/IcuBridge.cpp PROPERTIES
+  INCLUDE_DIRECTORIES "${RNW_THIRD_PARTY_DIR}/icu/include"
+  COMPILE_DEFINITIONS "U_DISABLE_RENAMING=1;U_SHOW_CPLUSPLUS_API=0;U_HIDE_DRAFT_API=1;UCHAR_TYPE=char16_t")
 target_include_directories(rnwebos PRIVATE src)
 # TV-ABI headers (SDL 2.0.4, GLES2) ahead of the sysroot's newer copies; link the TV's own libraries,
 # whose SONAMEs (libSDL2-2.0.so.0, libGLESv2.so.2) are the same on every webOS release.

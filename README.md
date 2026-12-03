@@ -23,8 +23,9 @@ package holding the JS and the native runtime, plus CLI and template packages.
   `bundle-webos`, `package-webos` and `install-webos` to `npx react-native`.
 - **Native modules and components have webOS names and shapes**: `PlatformConstants` (osVersion,
   firmware, board), `WebOSApp`, `WebOSLuna`, `WebOSAlert`, the `WebOSTextInput` component.
-- **Upstream patches** are minimal and tracked in `patches/react-native/` (today: the dev server
-  requests `platform=webos`).
+- **Upstream patches** are minimal and tracked in `patches/react-native/` (the dev server
+  requests `platform=webos`) and `patches/hermes/` (Intl on ICU's C API only, so it can run on the
+  TV's own ICU).
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and the analysis of other native
 webOS projects (Native Jelly/PlxNative, Moonlight, Kodi, Flutter).
@@ -64,6 +65,7 @@ webOS projects (Native Jelly/PlxNative, Moonlight, Kodi, Flutter).
 | Network status: `@react-native-community/netinfo` (type ethernet/wifi/none, `isInternetReachable` from the TV's own check, change events) | ✅ emulator (webOS 6, link down/up); TV to check |
 | Shadows (`boxShadow` incl. inset and spread, iOS `shadow*`) and gradients (`experimental_backgroundImage` linear/radial) | ✅ emulator (webOS 6); TV to check |
 | Screensaver: allowed by default (OLED burn-in); held off while a `<Video>` plays and by `useKeepAwake` / `activateKeepAwake` (expo-keep-awake names) | ✅ emulator (timer resets seen); TV to check |
+| Intl on the TV's own ICU (webOS 1-2: ICU 50 … webOS 26: ICU 74, full locale data; bridged by `src/platform/IcuBridge.cpp`, no size cost): `DateTimeFormat` (styles, components, time zones), `Collator`, `toLocaleString`; default locale and time zone from the TV's settings | ✅ on the TV (ICU 62); `NumberFormat`: in progress |
 | `crypto.getRandomValues` / `crypto.randomUUID` (from `/dev/urandom`); `Platform.constants`: TV model, nduid, serial, memory, menu/format locale, country, clock, time zone | ✅ on the TV |
 | Community libraries with iOS/Android native code, swapped by Metro for webOS implementations of the same API (`packages/react-native-webos/compat`, opt out with `withWebOS(config, {compat: {exclude: [...]}})`): react-native-device-info, react-native-localize, react-native-safe-area-context, react-native-linear-gradient, expo-linear-gradient, react-native-video, react-native-gesture-handler (Tap/LongPress on OK and pointer click; other gestures never activate; ReanimatedSwipeable / ReanimatedDrawerLayout opened from their refs) | ✅ on the TV (`apps/compat`: 20 of 26 libraries pass) |
 
@@ -89,7 +91,7 @@ packages/
   @react-native-webos/template/  app template
 apps/hello/                      sample app (TV catalogue)
 cmake/                           webOS NDK toolchain, glibc-2.12 compat header
-patches/react-native/            tracked changes to upstream RN (applied by fetch-deps)
+patches/react-native/, hermes/   tracked changes to upstream RN and Hermes (applied by fetch-deps)
 scripts/                         fetch-deps, build-hermes, codegen, build-runtime, tv.sh, ...
 third_party/                     fetched sources (react-native, hermes, deps) + vendored headers
 docs/                            ARCHITECTURE.md, MATRIX.md
