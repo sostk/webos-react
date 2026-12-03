@@ -9,7 +9,7 @@
   "largeIcon": "largeIcon.png",
   "iconColor": "#0b1016",
   "nativeLifeCycleInterfaceVersion": 2,
-  "handlesRelaunch": false,
+  "handlesRelaunch": true,
   "requiredMemory": 120,
   "requiredPermissions": [
     "media.play",

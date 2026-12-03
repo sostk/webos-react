@@ -232,4 +232,20 @@ MediaPlayerModule::MediaPlayerModule(std::shared_ptr<react::CallInvoker> jsInvok
   }};
 }
 
+void releaseAllMedia() {
+  const Ndl& n = ndl();
+  if (!n.ok) return;
+  std::lock_guard lock(g_mutex);
+  g_emit = nullptr; // JS is going away
+  for (int slot = 0; slot < kSlots; ++slot) {
+    if (!g_inUse[slot]) continue;
+    if (n.setPlayer) n.setPlayer(slot);
+    if (n.unsubscribeEvents) n.unsubscribeEvents();
+    if (n.unload) n.unload();
+    else if (n.stop) n.stop();
+    g_inUse[slot] = false;
+    std::printf("[media] slot %d released (app closing)\n", slot);
+  }
+}
+
 } // namespace rnwebos

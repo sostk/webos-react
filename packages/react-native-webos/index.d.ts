@@ -11,6 +11,12 @@ export declare const Luna: {
 export declare function activateKeepAwake(tag?: string): void;
 export declare function deactivateKeepAwake(tag?: string): void;
 export declare function useKeepAwake(tag?: string, options?: {isEnabled?: boolean}): void;
+/** The parameters the app was launched with. */
+export declare function getLaunchParams(): Record<string, unknown>;
+/** The app launched again while running (needs "handlesRelaunch": true in appinfo.json). */
+export declare function addRelaunchListener(
+  listener: (params: Record<string, unknown>, event: {parameters: Record<string, unknown>; reason?: string}) => void,
+): {remove(): void};
 export declare function useLunaSubscription<T = Record<string, unknown>>(uri: string, params?: object): T | null;
 import type {ComponentType, Ref} from 'react';
 import type {ViewProps} from 'react-native';

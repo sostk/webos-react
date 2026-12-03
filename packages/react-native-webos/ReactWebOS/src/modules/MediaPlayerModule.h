@@ -18,6 +18,9 @@ namespace rnwebos {
 // platform/VideoPlane.cpp answer) and the renderer places that window.
 void ndlPlaceVideo(int slot, int x, int y, int w, int h);
 
+// Unloads every player in use: when the app closes, before SDL goes (media first).
+void releaseAllMedia();
+
 class MediaPlayerModule : public facebook::react::TurboModule {
  public:
   static constexpr const char* kModuleName = "WebOSMediaPlayer";

@@ -38,7 +38,8 @@ class LunaBus {
     return bus;
   }
   // Calls in the app's own name, for services that check the caller's app id (DB8 keeps an app's
-  // data under its id and refuses anonymous clients). LG's SDL registers the app id on the bus
+  // data under its id and refuses anonymous clients; the application manager sends relaunch
+  // messages to the app's own registerApp subscription). LG's SDL registers the app id on the bus
   // (through libhelpers, already loaded), so the name can't be registered twice: calls go through
   // libhelpers' HLunaServiceCall on that registration. Null when libhelpers is missing.
   static std::shared_ptr<LunaBus> app() {
@@ -50,7 +51,8 @@ class LunaBus {
   }
   static std::shared_ptr<LunaBus> forUri(const std::string& uri) {
     if (uri.rfind("luna://com.webos.media/", 0) == 0) return media();
-    if (uri.rfind("luna://com.webos.service.db/", 0) == 0 || uri.rfind("luna://com.palm.db/", 0) == 0)
+    if (uri.rfind("luna://com.webos.service.db/", 0) == 0 || uri.rfind("luna://com.palm.db/", 0) == 0 ||
+        uri.rfind("luna://com.webos.applicationManager/", 0) == 0) // registerApp (relaunch), launch
       if (auto a = app()) return a;
     return shared();
   }
@@ -303,6 +305,9 @@ jsi::Value parseJson(jsi::Runtime& rt, const std::string& s) {
 
 bool lunaCall(const std::string& uri, const std::string& payload, std::function<void(std::string)> reply) {
   return LunaBus::forUri(uri)->call(uri, payload, false, std::move(reply)) != 0;
+}
+bool lunaSubscribe(const std::string& uri, const std::string& payload, std::function<void(std::string)> reply) {
+  return LunaBus::forUri(uri)->call(uri, payload, true, std::move(reply)) != 0;
 }
 
 LunaServiceModule::LunaServiceModule(std::shared_ptr<react::CallInvoker> jsInvoker, EmitDeviceEvent emit)

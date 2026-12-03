@@ -1,7 +1,8 @@
 // Core native modules of the webOS platform (no codegen: hand-written TurboModules).
 //   PlatformConstants  getConstants() -> {reactNativeVersion, isTesting, isDisableAnimations,
 //                                        osName, osVersion, firmwareVersion, model, board}
-//   WebOSApp           exitApp()
+//   WebOSApp           exitApp(), setKeepScreenOn(on), getAppState() -> 'active' | 'background',
+//                      getLaunchParams() -> JSON string (the parameters this process was launched with)
 #pragma once
 #include <ReactCommon/TurboModule.h>
 #include <functional>
@@ -12,6 +13,11 @@ namespace rnwebos {
 // The app id the app manager launched us as (also exposed as PlatformConstants.appId).
 void setLaunchedAppId(std::string appId);
 const std::string& launchedAppId();
+// AppState: "active" or "background" (set by the UI loop from SDL's lifecycle events)
+void setAppState(const char* state);
+const char* appState();
+// The launch parameters (JSON), for Linking.getInitialURL
+void setLaunchParamsJson(std::string json);
 
 class PlatformConstantsModule : public facebook::react::TurboModule {
  public:

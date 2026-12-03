@@ -9,6 +9,10 @@
 
 namespace rnwebos {
 
+namespace {
+uint32_t g_raiseEvent = 0; // SDLWindow::requestRaise's event type
+}
+
 bool SDLWindow::create(const char* title) {
   // The TV's screensaver (130 s on a C1) may start: an app left on a still screen must not keep an
   // OLED panel lit. With this hint "0", LG's SDL resets the TV's screensaver timer for the app's
@@ -38,6 +42,7 @@ bool SDLWindow::create(const char* title) {
   // The UI is always 1920x1080; the compositor scales to the panel (never render at 4K).
   window_ = SDL_CreateWindow(title, 0, 0, 1920, 1080, SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN);
   createdAt_ = SDL_GetTicks();
+  if (!g_raiseEvent) g_raiseEvent = SDL_RegisterEvents(1);
   if (!window_) {
     std::fprintf(stderr, "[sdl] CreateWindow failed: %s\n", SDL_GetError());
     return false;
@@ -186,6 +191,13 @@ void SDLWindow::applyKeyboard() {
   keyboardShownAt_ = keyboardCheckedAt_ = SDL_GetTicks();
 }
 
+void SDLWindow::requestRaise() {
+  if (!g_raiseEvent) return;
+  SDL_Event e{};
+  e.type = g_raiseEvent;
+  SDL_PushEvent(&e);
+}
+
 bool SDLWindow::pump(int timeoutMs, const std::function<void(const RemoteKey&)>& onKey,
                      const std::function<void(const PointerEvent&)>& onPointer,
                      const std::function<void(const std::string&)>& onText) {
@@ -236,7 +248,22 @@ bool SDLWindow::pump(int timeoutMs, const std::function<void(const RemoteKey&)>&
         if (onPointer) onPointer({PointerEvent::Kind::Wheel, float(mx), float(my), float(-e.wheel.y)});
         break;
       }
+      case SDL_APP_DIDENTERBACKGROUND:
+        if (onLifecycle_) onLifecycle_(Lifecycle::Background);
+        break;
+      case SDL_APP_DIDENTERFOREGROUND:
+        if (onLifecycle_) onLifecycle_(Lifecycle::Foreground);
+        break;
+      case SDL_WINDOWEVENT:
+        if (onLifecycle_ && e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) onLifecycle_(Lifecycle::Blur);
+        if (onLifecycle_ && e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) onLifecycle_(Lifecycle::Focus);
+        break;
       default:
+        if (g_raiseEvent && e.type == g_raiseEvent && window_) {
+          std::printf("[lifecycle] raising the window\n");
+          SDL_RestoreWindow(window_);
+          SDL_RaiseWindow(window_);
+        }
         break;
     }
     have = SDL_PollEvent(&e);

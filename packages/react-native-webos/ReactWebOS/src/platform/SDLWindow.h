@@ -35,6 +35,14 @@ class SDLWindow {
   void showKeyboard(bool show);
   // the TV closed the keyboard panel on its own (not through showKeyboard(false))
   void setKeyboardClosedHandler(std::function<void()> h) { onKeyboardClosed_ = std::move(h); }
+  // The app's lifecycle as SDL reports it (measured on the webOS 6 VM, as on the C1): another app
+  // or Home -> minimized + WILL/DIDENTERBACKGROUND + focus lost; back -> restored +
+  // WILL/DIDENTERFOREGROUND + focus gained (also once after the first frame); an overlay such as
+  // Settings -> focus lost only. The process keeps running in the background.
+  enum class Lifecycle { Background, Foreground, Blur, Focus };
+  void setLifecycleHandler(std::function<void(Lifecycle)> h) { onLifecycle_ = std::move(h); }
+  // From any thread: bring the window to the front at the next pump (a relaunch)
+  static void requestRaise();
   // Video plane: the compositor treats the UI surface as opaque unless its opaque region is
   // cleared; call before each swap while video is on screen (Wayland set_opaque_region(NULL)).
   void clearOpaqueRegion();
@@ -60,6 +68,7 @@ class SDLWindow {
   bool keyboardSeenUp_{false};  // SDL_IsScreenKeyboardShown reported it up since the last show
   Uint32 keyboardShownAt_{0}, keyboardCheckedAt_{0};
   std::function<void()> onKeyboardClosed_;
+  std::function<void(Lifecycle)> onLifecycle_;
   void grabWaylandSurface();
   void initEgl();
   struct Egl { // EGL types as void*/int: EGLDisplay/EGLSurface are pointers, EGLint/EGLBoolean 32-bit

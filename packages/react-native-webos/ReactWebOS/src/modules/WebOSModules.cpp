@@ -1,4 +1,6 @@
 #include "WebOSModules.h"
+
+#include <atomic>
 #include <cxxreact/ReactNativeVersion.h>
 #include <folly/json.h>
 #include <jsi/JSIDynamic.h>
@@ -52,6 +54,14 @@ folly::dynamic constants() {
 void setLaunchedAppId(std::string appId) { g_appId = std::move(appId); }
 const std::string& launchedAppId() { return g_appId; }
 
+namespace {
+std::atomic<const char*> g_appState{"active"};
+std::string g_launchParams = "{}";
+} // namespace
+void setAppState(const char* state) { g_appState = state; }
+const char* appState() { return g_appState; }
+void setLaunchParamsJson(std::string json) { g_launchParams = std::move(json); }
+
 PlatformConstantsModule::PlatformConstantsModule(std::shared_ptr<react::CallInvoker> jsInvoker)
     : TurboModule(kModuleName, std::move(jsInvoker)) {
   methodMap_["getConstants"] = MethodMetadata{0, [](jsi::Runtime& rt, TurboModule&, const jsi::Value*, size_t) -> jsi::Value {
@@ -66,6 +76,12 @@ jsi::Value DevSettingsStubModule::get(jsi::Runtime& rt, const jsi::PropNameID& n
 
 WebOSAppModule::WebOSAppModule(std::shared_ptr<react::CallInvoker> jsInvoker, std::function<void()> exitApp)
     : TurboModule(kModuleName, std::move(jsInvoker)), exitApp_(std::move(exitApp)) {
+  methodMap_["getAppState"] = MethodMetadata{0, [](jsi::Runtime& rt, TurboModule&, const jsi::Value*, size_t) -> jsi::Value {
+    return jsi::String::createFromAscii(rt, appState());
+  }};
+  methodMap_["getLaunchParams"] = MethodMetadata{0, [](jsi::Runtime& rt, TurboModule&, const jsi::Value*, size_t) -> jsi::Value {
+    return jsi::String::createFromUtf8(rt, g_launchParams);
+  }};
   methodMap_["exitApp"] = MethodMetadata{0, [](jsi::Runtime&, TurboModule& tm, const jsi::Value*, size_t) -> jsi::Value {
     auto& self = static_cast<WebOSAppModule&>(tm);
     if (self.exitApp_) self.exitApp_();

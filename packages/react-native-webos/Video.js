@@ -33,7 +33,7 @@
 //
 // The app's appinfo.json needs "transparent": true (the video plane is under the UI surface).
 import React, {forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState} from 'react';
-import {DeviceEventEmitter, Platform, Text, TurboModuleRegistry, View} from 'react-native';
+import {AppState, DeviceEventEmitter, Platform, Text, TurboModuleRegistry, View} from 'react-native';
 import {Luna} from './luna';
 import {activateKeepAwake, deactivateKeepAwake} from './keepAwake';
 import {activeCues, createCueLoader, hlsSubtitleRenditions, subtitleFormat, textTrackIndex} from './Libraries/Components/Video/subtitles';
@@ -138,16 +138,25 @@ const Video = forwardRef(function Video(props, ref) {
   const player = useRef({slot: -1, loaded: false, duration: 0});
   const latest = useRef(props);
   latest.current = props;
+  // In the background (another app or Home on screen) the TV doesn't show the video: it pauses,
+  // and plays on when the app is back (unless `paused` was set meanwhile).
+  const [active, setActive] = useState(AppState.currentState !== 'background');
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', state => setActive(state !== 'background'));
+    return () => sub.remove();
+  }, []);
   // the screensaver is held off while the video plays (not while paused, ended or failed)
   const [playing, setPlaying] = useState(false);
   const keepAwakeTag = useRef(null);
   keepAwakeTag.current ??= `rnwebos-video-${++nextVideoId}`;
   useEffect(() => {
-    if (!playing || paused) return undefined;
+    if (!playing || paused || !active) return undefined;
     const tag = keepAwakeTag.current;
     activateKeepAwake(tag);
     return () => deactivateKeepAwake(tag);
-  }, [playing, paused]);
+  }, [playing, paused, active]);
 
   useImperativeHandle(ref, () => ({
     seek: seconds => {
@@ -195,7 +204,7 @@ const Video = forwardRef(function Video(props, ref) {
         if (id) setMediaId(id);
         player.current.loaded = true;
         setPlaying(true);
-        if (!p.paused) Media.play(slot);
+        if (!p.paused && activeRef.current) Media.play(slot);
       } else if (event.sourceInfo) {
         const program = event.sourceInfo.programInfo?.[0] ?? {};
         const v = program.videoTrackInfo?.[0] ?? {};
@@ -257,9 +266,9 @@ const Video = forwardRef(function Video(props, ref) {
   }, [windowId, uri]);
 
   useEffect(() => {
-    if (player.current.loaded) (paused ? Media.pause : Media.play)(player.current.slot);
+    if (player.current.loaded) (paused || !active ? Media.pause : Media.play)(player.current.slot);
     setClock(player.current.currentTime ?? 0);
-  }, [paused]);
+  }, [paused, active]);
 
   // --- subtitles ---
   // The playback position between the player's reports (every 0.2 s of media time): the last one,

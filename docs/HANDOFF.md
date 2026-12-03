@@ -152,6 +152,7 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 | HTTPS video on webOS 1 (NDL is http-only there) | ✅ loopback bridge `platform/HttpsBridge` |
 | Screensaver allowed by default (OLED burn-in); held off while a `<Video>` plays and by `useKeepAwake`/`activateKeepAwake` (expo-keep-awake names), by resetting the TV's `[TIMER]ScreenSaver:<s>` in `com.webos.service.nop` every 30 s | ✅ Beanjar webOS 6 (ls-monitor: the timer expires without a request, is reset with one). The TV and the playing-video path: to check |
 | AsyncStorage (`@react-native-async-storage/async-storage` v3 `RNAsyncStorage` incl. `legacy_*`, and v2 `RNCAsyncStorage`) on DB8, kind `<appId>.asyncstorage:1`, in the app's own name through libhelpers' `HLunaServiceCall`; needs `database.operation` (in the template) | ✅ Beanjar webOS 6: get/set/remove/merge/keys/clear, Unicode, 2 MB values, 1000 keys in 0.8 s; kept across relaunch, reinstall and a VM reboot; first read 60–90 ms. Demo `{"storage":true}`. The TV and other webOS versions: to check |
+| App lifecycle: `AppState` ('background' when another app or Home is in front, 'active' back; `blur`/`focus`), relaunch parameters (`addRelaunchListener`, `Linking` 'url' and `getInitialURL()` from `contentTarget`/`target`/`url`; the window is raised), close quits cleanly (players released first), `<Video>` pauses in the background and plays on, nothing is drawn in the background, `Linking.openURL` (http(s) in the browser), SIGPIPE ignored | ✅ Beanjar webOS 6 and 24 (24 with a playing video: paused at background, playing again from the same position on relaunch). The TV: to check (Recent list, power off/on, `ares-launch --close`) |
 | Developer Mode (ares) transport | ✅ install/launch/close/log/dev with LG's `@webos-tools/cli` 3.2.6 against Beanjar webOS 6's Developer Mode (prisoner@9922, key server 9991, encrypted key + passphrase); a real non-rooted TV still untested |
 
 ### How video works (short)
@@ -173,12 +174,8 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 ## 7. Remaining tasks (suggested order)
 
 0. **Real-app readiness** (from the webos-native-app-kit survey, GPL-3.0: its findings only, no
-   code): done so far the screensaver and AsyncStorage (§6). Next:
-   - App lifecycle: `AppState` from SDL's background/foreground events (on the C1 another app's
-     launch sends minimized + WILL/DIDENTERBACKGROUND, the process keeps running; relaunch sends
-     restored + foreground; `ares-launch --close` is SDL_QUIT). Relaunch parameters (deep links):
-     LG's SDL-webOS only raises the window; find out whether our system SDL passes them on, with
-     `handlesRelaunch: true`.
+   code): done so far the screensaver, AsyncStorage and the app lifecycle (§6). Next:
+   - Lifecycle on the TV, and `Linking.openURL` / `openSettings` (written, not yet run).
    - Remote playback keys (Play/Pause/Stop/FF/RW) to JS through `TVEventHandler`.
    - AsyncStorage: DB8 keeps an app's data after uninstall (unlike Android/iOS). The kit tells a
      reinstall apart with a mode-1777 directory shipped in the ipk (writable by the jailed app,
@@ -290,6 +287,13 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 
 ## 8. Gotchas learned
 
+- The application manager sends its messages ("relaunch", "close") to the app's **latest**
+  `registerApp` subscription only. LG's SDL makes one; ours (after the first frame) replaces it,
+  so the runtime must do SDL's part: raise the window on a relaunch (`SDLWindow::requestRaise`:
+  SDL_RestoreWindow + SDL_RaiseWindow) and quit on "close". Without that, the app stayed behind
+  Home after a relaunch and ignored `closeByAppId` until the system killed it.
+- libhelpers' `HRegisterAppState(slot, cb)` / `HProcessAppState(a, b)` is a 10-slot broadcast
+  of a state number (0 foreground, 3 background), without relaunch parameters.
 - DB8 refuses the anonymous bus client ("db: permission denied"), and the app id's bus name is
   already taken by LG's SDL, so DB8 calls go through libhelpers' `HLunaServiceCall` (already
   loaded by SDL; the header is in `third_party/tv-native-apis`), which uses that registration.

@@ -1,6 +1,6 @@
 import React, {useEffect, useState, memo} from 'react';
-import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, Platform, Animated, Easing, TextInput, Alert, StyleSheet, TurboModuleRegistry} from 'react-native';
-import {Luna, Video, useKeepAwake} from 'react-native-webos';
+import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, Platform, Animated, Easing, TextInput, Alert, StyleSheet, TurboModuleRegistry, AppState, Linking} from 'react-native';
+import {Luna, Video, useKeepAwake, addRelaunchListener} from 'react-native-webos';
 import AsyncStorage, {createAsyncStorage} from '@react-native-async-storage/async-storage';
 
 const DOT = require('./assets/dot.png');
@@ -159,6 +159,23 @@ function useVideoSteps(enabled) {
   return enabled ? VIDEO_STEPS[step] : {};
 }
 
+// AppState, relaunches and deep links in the log ("lifecycle ..." lines)
+function useLifecycleLog() {
+  useEffect(() => {
+    const log = (...a) => console.log('lifecycle', ...a);
+    log('AppState', AppState.currentState);
+    Linking.getInitialURL().then(url => log('initial URL', url));
+    const subs = [
+      AppState.addEventListener('change', s => log('AppState', s)),
+      AppState.addEventListener('blur', () => log('blur')),
+      AppState.addEventListener('focus', () => log('focus')),
+      Linking.addEventListener('url', e => log('url', e.url)),
+      addRelaunchListener(params => log('relaunch', JSON.stringify(params))),
+    ];
+    return () => subs.forEach(s => s.remove());
+  }, []);
+}
+
 // AsyncStorage (DB8 underneath): a launch counter that should survive relaunches and reboots, and
 // a round of the library's calls; results go to the log as "storage ..." lines
 function useStorageCheck(enabled) {
@@ -214,7 +231,8 @@ function useStorageCheck(enabled) {
 }
 
 export default function App({launchParams = {}}) {
-  useStorageCheck(!!launchParams.storage); // {"storage": true}: AsyncStorage checks in the log
+  useStorageCheck(!!launchParams.storage);
+  useLifecycleLog(); // {"storage": true}: AsyncStorage checks in the log
   useKeepAwake('launch-param', {isEnabled: !!launchParams.keepAwake}); // {"keepAwake": true}: hold off the screensaver
   if (launchParams.screen === 'bidi') return <BidiScreen />;
   if (launchParams.screen === 'input') return <InputScreen prompt={launchParams.prompt} />;

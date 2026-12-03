@@ -21,6 +21,8 @@ class LunaBus;
 // One call from native code, on the bus the URI needs (DB8 in the app's name, as the module does).
 // The reply (a JSON string) arrives on a bus thread; returns false if it could not be sent.
 bool lunaCall(const std::string& uri, const std::string& payload, std::function<void(std::string)> reply);
+// A subscription from native code, kept for the process's life (each reply to `reply`).
+bool lunaSubscribe(const std::string& uri, const std::string& payload, std::function<void(std::string)> reply);
 
 class LunaServiceModule : public facebook::react::TurboModule {
  public:

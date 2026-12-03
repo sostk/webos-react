@@ -22,6 +22,26 @@ import {Luna} from './luna';
 export {default as Video} from './Video';
 export {activateKeepAwake, deactivateKeepAwake, useKeepAwake} from './keepAwake';
 
+const NativeWebOSApp = TurboModuleRegistry.get('WebOSApp');
+
+/** The parameters the app was launched with (also the root component's `launchParams` prop). */
+export function getLaunchParams() {
+  try {
+    return JSON.parse(NativeWebOSApp?.getLaunchParams?.() ?? '{}');
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Called when the app is launched again while it runs (a deep link from the launcher, voice
+ * search, another app), with the new launch parameters. Needs "handlesRelaunch": true in
+ * appinfo.json. Returns a subscription ({remove()}).
+ */
+export function addRelaunchListener(listener) {
+  return DeviceEventEmitter.addListener('webosRelaunch', event => listener(event?.parameters ?? {}, event));
+}
+
 /** Subscribes for the component's lifetime and returns the latest reply (or null). */
 export function useLunaSubscription(uri, params) {
   const [reply, setReply] = useState(null);

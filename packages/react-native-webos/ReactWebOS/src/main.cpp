@@ -12,6 +12,8 @@
 #include "modules/AlertModule.h"
 #include "modules/LunaServiceModule.h"
 #include "modules/MediaPlayerModule.h"
+#include "modules/LunaServiceModule.h"
+#include <csignal>
 #include "modules/WebOSModules.h"
 #include "modules/AsyncStorageModule.h"
 #include "render/GLMountingManager.h"
@@ -193,6 +195,9 @@ std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, 
 int main(int argc, char** argv) {
   Options opt = parse(argc, argv);
   launchDevServer = opt.launchParams;
+  rnwebos::setLaunchParamsJson(folly::toJson(opt.launchParams));
+  // A write to a closed socket must fail, not end the app (SIGPIPE's default action).
+  std::signal(SIGPIPE, SIG_IGN);
   if (!isatty(STDOUT_FILENO)) {
     std::string log = "/tmp/" + std::string(std::strrchr(argv[0], '/') ? std::strrchr(argv[0], '/') + 1 : argv[0]) + ".log";
     // Both in append mode: one opened "w" writes at its own offset, over the other's lines.
@@ -252,6 +257,41 @@ int main(int argc, char** argv) {
   std::printf("[host] bundle %s loaded in %lld ms\n", opt.bundle.c_str(),
               (long long)std::chrono::duration_cast<std::chrono::milliseconds>(
                   std::chrono::steady_clock::now() - t0).count());
+
+  // The app's registration with the application manager (registerApp). LG's SDL makes one and
+  // only raises the window on a relaunch, dropping its parameters. The manager sends its messages
+  // to the latest registration only, so once ours is made (after the first frame) it does SDL's
+  // part too: "relaunch" (the app opened again while running: a deep link from the launcher,
+  // voice search, another app; needs "handlesRelaunch": true) raises the window and passes the
+  // parameters to JS ('webosRelaunch': Linking's 'url', react-native-webos addRelaunchListener);
+  // "close" quits (SDL_QUIT). Measured on the webOS 6 VM.
+  auto subscribeRelaunch = [] {
+    rnwebos::lunaSubscribe("luna://com.webos.applicationManager/registerApp", "{}", [](std::string reply) {
+      try {
+        auto msg = folly::parseJson(reply);
+        std::string event = msg.getDefault("event", "").asString();
+        if (event == "close") { // what LG's SDL turns into SDL_QUIT when it holds the registration
+          std::printf("[lifecycle] close requested\n");
+          SDL_Event quit{};
+          quit.type = SDL_QUIT;
+          SDL_PushEvent(&quit);
+          return;
+        }
+        if (event == "registered") return;
+        if (event != "relaunch") {
+          std::printf("[lifecycle] app manager: %s\n", reply.c_str());
+          return;
+        }
+        folly::dynamic params = msg.getDefault("parameters", folly::dynamic::object());
+        std::printf("[lifecycle] relaunch %s\n", folly::toJson(params).c_str());
+      rnwebos::SDLWindow::requestRaise();
+        if (g_host && *g_host)
+          (*g_host)->emitDeviceEvent(folly::dynamic::array("webosRelaunch",
+              folly::dynamic::object("parameters", params)("reason", msg.getDefault("reason", nullptr))));
+      } catch (...) {
+      }
+    });
+  };
 
   // Layout in RN points: 1920x1080 at scale 1 on a 1080p drawable.
   const float scale = opt.headless ? 1.0f : window.height() / 1080.0f;
@@ -334,6 +374,21 @@ int main(int argc, char** argv) {
     };
     gl->setKeyboardHandler([&window](bool show) { window.showKeyboard(show); });
     gl->dialog().setKeyboardHandler([&window](bool show) { window.showKeyboard(show); });
+    // AppState: 'active' / 'background' (appStateDidChange) and focus/blur (appStateFocusChange)
+    window.setLifecycleHandler([&dirty](rnwebos::SDLWindow::Lifecycle event) {
+      using L = rnwebos::SDLWindow::Lifecycle;
+      if (event == L::Foreground) dirty = true; // draw what changed while hidden
+      if (!g_host || !*g_host) return;
+      if (event == L::Background || event == L::Foreground) {
+        const char* state = event == L::Background ? "background" : "active";
+        if (std::strcmp(state, rnwebos::appState()) == 0) return; // the first foreground pair
+        rnwebos::setAppState(state);
+        std::printf("[lifecycle] %s\n", state);
+        (*g_host)->emitDeviceEvent(folly::dynamic::array("appStateDidChange", folly::dynamic::object("app_state", state)));
+      } else {
+        (*g_host)->emitDeviceEvent(folly::dynamic::array("appStateFocusChange", event == L::Focus));
+      }
+    });
     window.setKeyboardClosedHandler([&] { // as BACK: the edit ends, a prompt keeps its dialog
       if (gl->dialog().isEditing()) gl->dialog().keyboardClosed();
       else if (gl->isEditing()) gl->endEditing(false);
@@ -394,7 +449,8 @@ int main(int argc, char** argv) {
       if (flag("RNW_SHOW_DAMAGE")) { gl->painter().setShowDamage(true); std::printf("[gl] damage outlined (RNW_SHOW_DAMAGE)\n"); }
     }
 #endif
-    while (window.pump(dirty ? 0 : 8, onKey, onPointer, onText)) {
+    bool hidden = false; // in the background: nothing drawn (or polled for) until the app is back
+    while (window.pump(dirty && !hidden ? 0 : 8, onKey, onPointer, onText)) {
       for (const auto& ev : devKeys.pollEvents()) { // injected input, in order (dev builds)
         using K = rnwebos::PointerEvent::Kind;
         switch (ev.kind) {
@@ -447,7 +503,8 @@ int main(int argc, char** argv) {
         }
       }
 #endif
-      if (dirty) {
+      hidden = std::strcmp(rnwebos::appState(), "background") == 0;
+      if (dirty && !hidden) {
         uint64_t t0 = SDL_GetPerformanceCounter();
         bool changed = gl->render(window.width(), window.height(), scale);
         uint64_t t1 = SDL_GetPerformanceCounter();
@@ -462,13 +519,18 @@ int main(int argc, char** argv) {
         if (changed && !fpsOnly) { fpsFrames++; fpsMs += double(t1 - t0) * 1000 / SDL_GetPerformanceFrequency(); }
 #endif
         dirty = false;
-        if (++frames == 1) std::printf("[host] first frame\n");
+        if (++frames == 1) {
+          std::printf("[host] first frame\n");
+          subscribeRelaunch();
+        }
       }
 #ifdef RNW_DEV_TOOLS
       perf.report(SDL_GetTicks(), *gl);
 #endif
     }
   }
+  std::printf("[lifecycle] closing\n");
+  rnwebos::releaseAllMedia(); // media first, SDL last
   host->stopAllSurfaces();
   host.reset();
   if (!opt.headless) window.destroy();
