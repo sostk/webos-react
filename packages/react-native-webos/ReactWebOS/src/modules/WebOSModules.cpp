@@ -6,8 +6,11 @@
 #include <folly/json.h>
 #include <jsi/JSIDynamic.h>
 #include <jsi/jsi.h>
+#include <fcntl.h>
 #include <fstream>
+#include <mutex>
 #include <sstream>
+#include <unistd.h>
 
 using namespace facebook;
 
@@ -33,9 +36,39 @@ std::string str(const folly::dynamic& o, const char* key) {
   return v && v->isString() ? v->asString() : std::string();
 }
 
+// the zone name, from where /etc/localtime's target (the TV's setting) points: .../zoneinfo/<zone>
+std::string timeZone() {
+  for (const char* link : {"/var/luna/preferences/localtime", "/etc/localtime"}) {
+    char buf[256];
+    ssize_t n = readlink(link, buf, sizeof buf - 1);
+    if (n <= 0) continue;
+    std::string target(buf, size_t(n));
+    auto at = target.find("zoneinfo/");
+    if (at != std::string::npos) return target.substr(at + 9);
+  }
+  return {};
+}
+
+// the app's appinfo.json, beside the executable
+const folly::dynamic& appInfo() {
+  static const folly::dynamic info = []() -> folly::dynamic {
+    char exe[512];
+    ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    if (n <= 0) return folly::dynamic::object();
+    std::string dir(exe, size_t(n));
+    dir = dir.substr(0, dir.rfind('/'));
+    return readJson((dir + "/appinfo.json").c_str());
+  }();
+  return info;
+}
+
 folly::dynamic constants() {
   static const folly::dynamic os = readJson("/var/run/nyx/os_info.json");
   static const folly::dynamic dev = readJson("/var/run/nyx/device_info.json");
+  // {"localeInfo": {"locales": {"UI": "en-AU", "FMT": "en-US", ...}, "clock": "locale"|"12"|"24"}, "country": "AUS"}
+  const folly::dynamic prefs = readJson("/var/luna/preferences/localeInfo");
+  folly::dynamic localeInfo = prefs.getDefault("localeInfo", folly::dynamic::object());
+  folly::dynamic locales = localeInfo.getDefault("locales", folly::dynamic::object());
   const auto& v = react::ReactNativeVersion;
   folly::dynamic prerelease = v.Prerelease.empty() ? folly::dynamic(nullptr) : folly::dynamic(std::string(v.Prerelease));
   return folly::dynamic::object
@@ -47,7 +80,25 @@ folly::dynamic constants() {
       ("firmwareVersion", str(os, "webos_manufacturing_version"))
       ("buildId", str(os, "webos_build_id"))
       ("board", str(dev, "device_name"))                      // e.g. "o20n"
-      ("appId", g_appId);
+      ("appId", g_appId)
+      ("appTitle", str(appInfo(), "title"))
+      ("appVersion", str(appInfo(), "version"))
+      // the TV, for device-info style APIs
+      ("model", str(dev, "product_id"))                       // "OLED65C1PTB"
+      ("hardwareId", str(dev, "hardware_id"))
+      ("deviceId", str(dev, "nduid"))                         // stable per TV
+      ("serialNumber", str(dev, "serial_number"))
+      ("ramSize", str(dev, "ram_size"))                       // "3 GB"
+      ("storageSize", str(dev, "storage_size"))
+      ("wifiMac", str(dev, "wifi_addr"))
+      ("wiredMac", str(dev, "wired_addr"))
+      // the user's settings
+      ("locale", str(locales, "UI"))                          // "en-AU": the menu language
+      ("formatLocale", str(locales, "FMT"))                   // dates and numbers
+      ("audioLocale", str(locales, "AUD"))
+      ("clock", str(localeInfo, "clock"))                     // "locale", "12" or "24"
+      ("country", str(prefs, "country"))                      // ISO 3166 alpha-3: "AUS"
+      ("timeZone", timeZone());                               // "Australia/Hobart"
 }
 
 } // namespace
@@ -85,6 +136,27 @@ WebOSAppModule::WebOSAppModule(std::shared_ptr<react::CallInvoker> jsInvoker, st
   }};
   methodMap_["getPreviousCrash"] = MethodMetadata{0, [](jsi::Runtime& rt, TurboModule&, const jsi::Value*, size_t) -> jsi::Value {
     return jsi::String::createFromUtf8(rt, previousCrashJson());
+  }};
+  // fillRandom(arrayBuffer, byteOffset, byteLength): crypto.getRandomValues's bytes
+  methodMap_["fillRandom"] = MethodMetadata{3, [](jsi::Runtime& rt, TurboModule&, const jsi::Value* args, size_t n) -> jsi::Value {
+    if (n < 3 || !args[0].isObject() || !args[0].getObject(rt).isArrayBuffer(rt))
+      throw jsi::JSError(rt, "fillRandom(arrayBuffer, offset, length)");
+    auto buffer = args[0].getObject(rt).getArrayBuffer(rt);
+    size_t offset = size_t(args[1].asNumber()), length = size_t(args[2].asNumber());
+    if (offset + length > buffer.size(rt)) throw jsi::JSError(rt, "fillRandom: out of range");
+    static int fd = -1;
+    static std::mutex m;
+    std::lock_guard lock(m);
+    if (fd < 0) fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+    uint8_t* p = buffer.data(rt) + offset;
+    size_t got = 0;
+    while (fd >= 0 && got < length) {
+      ssize_t r = read(fd, p + got, length - got);
+      if (r <= 0) break;
+      got += size_t(r);
+    }
+    if (got < length) throw jsi::JSError(rt, "fillRandom: /dev/urandom failed");
+    return jsi::Value::undefined();
   }};
   methodMap_["exitApp"] = MethodMetadata{0, [](jsi::Runtime&, TurboModule& tm, const jsi::Value*, size_t) -> jsi::Value {
     auto& self = static_cast<WebOSAppModule&>(tm);
