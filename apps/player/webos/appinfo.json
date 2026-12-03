@@ -1,0 +1,19 @@
+{
+  "id": "org.reactnative.webos.player",
+  "version": "0.1.0",
+  "vendor": "react-native-webos",
+  "type": "native",
+  "main": "rnwebos",
+  "title": "Open Cinema",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "iconColor": "#0b0f17",
+  "nativeLifeCycleInterfaceVersion": 2,
+  "handlesRelaunch": true,
+  "requiredMemory": 120,
+  "requiredPermissions": [
+    "media.play",
+    "database.operation"
+  ],
+  "transparent": true
+}
