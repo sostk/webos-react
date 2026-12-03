@@ -178,13 +178,26 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 - A slot's NDL init is kept for the app's lifetime (Quit is unsafe), so video windows are pooled
   and never destroyed.
 
+### TV checks of 2026-12-03 (LG OLED65C1, webOS 6.5.3, Mali-G51)
+- Components screen (spinners, switches, shadows, gradients) as on the emulator, 60 fps; Modal
+  holds focus, BACK → `onRequestClose`.
+- Physical Magic Remote: arrows 82/81/80/79, OK 40 → 13, BACK 482 → 461 as on the emulator.
+  Scancodes 484/485 come when the pointer appears/hides (not keys; ignored). With the pointer
+  shown OK is a click: the dialog ignored it until f96a67f. This remote has no media or colour
+  keys (the emulator's IR remote covers those).
+- NetInfo: wifi with the SSID, internet reachable; `getStatus` gives no signal level.
+- AsyncStorage: all checks; kept across a restart. Crash record: written, read at the next
+  launch, removed. LogBox (dev) and the release error screen (Restart, Exit) with the remote.
+- Relaunch with `contentTarget` in front and from the background (Home): `url` event, window
+  raised, background → active; from the Recent list: relaunch `{"storeCaller":"home"}`.
+- Screensaver: started 2 min after the last key on the idle app; held off through 4+ min of video.
+
 ## 7. Remaining tasks (suggested order)
 
 0. **Real-app readiness** (from the webos-native-app-kit survey, GPL-3.0: its findings only, no
    code): done so far the screensaver, AsyncStorage and the app lifecycle (§6). Next:
    - Lifecycle on the TV, and `Linking.openURL` / `openSettings` (written, not yet run).
-   - The TV's own remote: press OK, BACK, the arrows and the media keys, and compare the
-     `[key] code=… sym=… -> …` lines with the emulator's (§8).
+   - The TV's own remote: done (§6, TV checks).
    - Remote playback keys to JS through `TVEventHandler`: done (§6).
    - AsyncStorage: DB8 keeps an app's data after uninstall (unlike Android/iOS). The kit tells a
      reinstall apart with a mode-1777 directory shipped in the ipk (writable by the jailed app,
@@ -195,7 +208,10 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
    - Error screen, LogBox and crash records: done (§6).
    - NetInfo: done (§6).
    - Opening other apps: done (§6).
-   - Then: LG's App Self Checklist (BACK at the root, EXIT, soak test).
+   - LG's App Self Checklist: BACK at the root exits (done). Soak test (20 min of navigation on
+     the webOS 6 VM, `{"mem":true}`): the JS heap levels off at 28 MB within ~6 min, but native
+     anonymous memory keeps growing ~1.2 MB/min (not qemu, not the image cache, not `[heap]`;
+     new 1-2 MB anonymous mappings). Still to find; then soak on the TV.
 
 1. **Listen on the real TV** (needs a person in the room): launch with `{"cycle":true}`, open
    the player and listen for volume 0.3 at ~32 s, then mute at ~40 s. Everything else from the old
