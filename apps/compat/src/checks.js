@@ -108,9 +108,25 @@ export const RENDER_CHECKS = [
     }
     return <SafeAreaProvider><Inner /></SafeAreaProvider>;
   }},
-  {name: 'react-native-gesture-handler', Component: ({ok}) => {
-    const {GestureHandlerRootView} = require('react-native-gesture-handler');
-    return <GestureHandlerRootView style={{flex: 1}}><Laid ok={ok} detail="root view laid out" /></GestureHandlerRootView>;
+  {name: 'react-native-gesture-handler', Component: ({ok, fail}) => {
+    const {GestureHandlerRootView, GestureDetector, Gesture, RectButton} = require('react-native-gesture-handler');
+    // the child stands in for the view OK is pressed on: it sends the 'click' the remote's OK sends
+    const Probe = props => {
+      useEffect(() => { const t = setTimeout(() => props.onClick?.({nativeEvent: {}}), 300); return () => clearTimeout(t); }, []);
+      return <View {...props} style={{flex: 1}} />;
+    };
+    const calls = [];
+    const tap = Gesture.Tap()
+      .onBegin(() => calls.push('begin')).onStart(() => calls.push('start'))
+      .onEnd((_, success) => calls.push(`end:${success}`))
+      .onFinalize(() => { calls.push('finalize'); ok(`Tap on OK: ${calls.join(' ')}`); });
+    const pan = Gesture.Pan().onStart(() => fail(new Error('pan activated')));
+    return (
+      <GestureHandlerRootView style={{flex: 1}}>
+        <GestureDetector gesture={Gesture.Simultaneous(tap, pan)}><Probe /></GestureDetector>
+        <RectButton style={{height: 20}} onPress={() => {}} />
+      </GestureHandlerRootView>
+    );
   }},
   {name: '@react-navigation/native-stack', Component: p => <NavCheck {...p} kind="native-stack" />},
   {name: '@react-navigation/stack', Component: p => {

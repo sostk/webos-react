@@ -64,6 +64,8 @@ webOS projects (Native Jelly/PlxNative, Moonlight, Kodi, Flutter).
 | Network status: `@react-native-community/netinfo` (type ethernet/wifi/none, `isInternetReachable` from the TV's own check, change events) | ✅ emulator (webOS 6, link down/up); TV to check |
 | Shadows (`boxShadow` incl. inset and spread, iOS `shadow*`) and gradients (`experimental_backgroundImage` linear/radial) | ✅ emulator (webOS 6); TV to check |
 | Screensaver: allowed by default (OLED burn-in); held off while a `<Video>` plays and by `useKeepAwake` / `activateKeepAwake` (expo-keep-awake names) | ✅ emulator (timer resets seen); TV to check |
+| `crypto.getRandomValues` / `crypto.randomUUID` (from `/dev/urandom`); `Platform.constants`: TV model, nduid, serial, memory, menu/format locale, country, clock, time zone | ✅ on the TV |
+| Community libraries with iOS/Android native code, swapped by Metro for webOS implementations of the same API (`packages/react-native-webos/compat`, opt out with `withWebOS(config, {compat: {exclude: [...]}})`): react-native-device-info, react-native-localize, react-native-safe-area-context, react-native-linear-gradient, expo-linear-gradient, react-native-video, react-native-gesture-handler (Tap/LongPress on OK and pointer click; other gestures never activate; ReanimatedSwipeable / ReanimatedDrawerLayout opened from their refs) | ✅ on the TV (`apps/compat`: 20 of 26 libraries pass) |
 
 Verified on a real LG TV (webOS 6.5.3, Mali-G51) and on Beanjar VMs (see `docs/MATRIX.md`).
 

@@ -38,13 +38,17 @@ const COMPAT = {
   'react-native-linear-gradient': 'react-native-linear-gradient.js',
   'expo-linear-gradient': 'expo-linear-gradient.js',
   'react-native-video': 'react-native-video.js',
+  'react-native-gesture-handler': 'react-native-gesture-handler.js',
+  'react-native-gesture-handler/ReanimatedSwipeable': 'ReanimatedSwipeable.js',
+  'react-native-gesture-handler/ReanimatedDrawerLayout': 'ReanimatedDrawerLayout.js',
 };
 
 const isVariant = file => file.endsWith('.webos.js') && MIRRORED.some(d => file.startsWith(d));
 
 function withWebOS(config, options = {}) {
   const exclude = new Set(options.compat === false ? Object.keys(COMPAT) : options.compat?.exclude ?? []);
-  const compat = new Map(Object.entries(COMPAT).filter(([name]) => !exclude.has(name))
+  // excluding a package excludes its subpaths
+  const compat = new Map(Object.entries(COMPAT).filter(([name]) => !exclude.has(name) && !exclude.has(name.split('/')[0]))
     .map(([name, file]) => [name, path.join(PKG, 'compat', file)]));
   const projectRoot = config.projectRoot || process.cwd();
   const rnDir = path.dirname(require.resolve('react-native/package.json', {paths: [projectRoot]}));
