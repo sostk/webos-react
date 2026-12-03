@@ -27,6 +27,9 @@ enum class CaretMove { Left, Right, Up, Down, Home, End, All };
 
 class GLMountingManager : public facebook::react::IMountingManager {
  public:
+  // The TV's memory level (0 normal, 1 medium, 2 low, 3 critical; any thread): each level above
+  // normal halves the image texture budget, trimmed on the next pass of the UI loop.
+  static void setMemoryPressure(int level);
   using OnMounted = std::function<void(facebook::react::SurfaceId)>;
   explicit GLMountingManager(OnMounted onMounted) : onMounted_(std::move(onMounted)) {
     focus_.setRevealHandler([this](const std::vector<ScrollAncestor>& chain, facebook::react::Rect item) {

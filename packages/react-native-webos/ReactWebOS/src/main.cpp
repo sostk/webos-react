@@ -23,6 +23,7 @@
 #include "modules/WebOSModules.h"
 #include "modules/AsyncStorageModule.h"
 #include "render/GLMountingManager.h"
+#include <jsi/instrumentation.h>
 #include "text/FontManager.h"
 #include "text/TextLayout.h"
 
@@ -406,7 +407,10 @@ int main(int argc, char** argv) {
         auto msg = folly::parseJson(reply);
         if (!msg.count("event") && !msg.count("message") && msg.getDefault("returnValue", true) == false) {
           std::printf("[lifecycle] %s: %s\n", method, reply.c_str());
-          if (!std::strcmp(method, "registerApp")) subscribeTo("registerNativeApp");
+          // only where the method doesn't exist (not when the manager is restarting, say)
+          if (!std::strcmp(method, "registerApp") &&
+              msg.getDefault("errorText", "").asString().find("Unknown method") != std::string::npos)
+            subscribeTo("registerNativeApp");
           return;
         }
         // registerNativeApp names it "message" (webOS 1-3: {"message":"relaunch","parameters":...})
@@ -439,6 +443,83 @@ int main(int argc, char** argv) {
     });
   };
   auto subscribeRelaunch = [] { subscribeTo("registerApp"); };
+
+  // The TV's memory level: normal, medium, low, critical (memchute on webOS 4+, SAM before), from
+  // getCurrentMemState (webOS 3+) or the bus signal /com/webos/memory thresholdChanged (webOS 1-2). Above normal the image texture budget shrinks;
+  // on entering low or critical JS gets RN's 'memoryWarning' (AppState) and Hermes collects.
+  // Every change is 'webosMemoryLevel' {level, previous} (react-native-webos addMemoryLevelListener).
+  // On a TV the memory manager closes background apps at low and the foreground app past critical.
+  auto subscribeMemory = [] {
+    static std::mutex m;
+    static std::string level = "normal";
+    auto apply = [](const std::string& next) {
+      static const std::vector<std::string> names = {"normal", "medium", "low", "critical"};
+      auto rank = [](const std::string& l) {
+        auto it = std::find(names.begin(), names.end(), l);
+        return it == names.end() ? (l == "reboot" ? 3 : -1) : int(it - names.begin());
+      };
+      int r = rank(next);
+      if (r < 0) return;
+      std::string previous;
+      {
+        std::lock_guard lock(m);
+        if (next == level) return;
+        previous = level;
+        level = next;
+      }
+      std::printf("[memory] %s -> %s\n", previous.c_str(), next.c_str());
+      rnwebos::GLMountingManager::setMemoryPressure(r);
+      if (!g_host || !*g_host) return;
+      (*g_host)->emitDeviceEvent(folly::dynamic::array("webosMemoryLevel",
+          folly::dynamic::object("level", next)("previous", previous)));
+      if (r >= 2 && rank(previous) < 2) {
+        (*g_host)->emitDeviceEvent(folly::dynamic::array("memoryWarning"));
+        (*g_host)->runOnRuntimeScheduler([](facebook::jsi::Runtime& rt) {
+          rt.instrumentation().collectGarbage("memory warning");
+        });
+      }
+    };
+    // the level now and then every 2 s (webOS 3+); where the method is unknown (webOS 1-2), the
+    // signal. Not the signal everywhere: on webOS 26 (Beanjar) an app's addmatch for it crashes
+    // ls-hubd, taking the bus, the app manager and the app down with it.
+    static std::function<void()> poll;
+    poll = [apply] {
+      rnwebos::lunaCall("luna://com.webos.memorymanager/getCurrentMemState", "{}", [apply](std::string reply) {
+        static bool first = true;
+        try {
+          auto msg = folly::parseJson(reply);
+          if (auto* c = msg.get_ptr("currentLevel"); c && c->isString()) {
+            if (first) std::printf("[memory] level %s, %lld MB usable\n", c->asString().c_str(),
+                                   (long long)msg.getDefault("usable", -1).asInt());
+            first = false;
+            apply(c->asString());
+            std::thread([] {
+              std::this_thread::sleep_for(std::chrono::seconds(2));
+              poll();
+            }).detach();
+            return;
+          }
+          if (!first) return; // the manager restarting: no more polls
+          first = false;
+          if (msg.getDefault("errorText", "").asString().find("Unknown method") == std::string::npos &&
+              msg.getDefault("errorText", "").asString().find("does not exist") == std::string::npos) {
+            std::printf("[memory] getCurrentMemState: %s\n", reply.c_str());
+            return;
+          }
+          rnwebos::lunaSubscribe("luna://com.palm.bus/signal/addmatch",
+                                 R"({"category":"/com/webos/memory","method":"thresholdChanged"})", [apply](std::string r) {
+            try {
+              auto m = folly::parseJson(r);
+              if (auto* cur = m.get_ptr("current"); cur && cur->isString()) apply(cur->asString());
+            } catch (...) {
+            }
+          });
+        } catch (...) {
+        }
+      });
+    };
+    poll();
+  };
 
   // Layout in RN points: 1920x1080 at scale 1 on a 1080p drawable.
   const float scale = opt.headless ? 1.0f : window.height() / 1080.0f;
@@ -706,6 +787,7 @@ int main(int argc, char** argv) {
         if (++frames == 1) {
           std::printf("[host] first frame\n");
           subscribeRelaunch();
+          subscribeMemory();
         }
       }
 #ifdef RNW_DEV_TOOLS

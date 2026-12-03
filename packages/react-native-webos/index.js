@@ -61,6 +61,16 @@ export function addRelaunchListener(listener) {
 }
 
 /**
+ * Calls `listener(level, previous)` when the TV's memory level changes: 'normal', 'medium', 'low'
+ * or 'critical'. On entering 'low' or 'critical' the app also gets AppState's 'memoryWarning' (and
+ * the runtime frees image textures and runs the garbage collector): drop caches you can rebuild.
+ * At 'low' the TV closes background apps; past 'critical', the one in front.
+ */
+export function addMemoryLevelListener(listener) {
+  return DeviceEventEmitter.addListener('webosMemoryLevel', event => listener(event?.level, event?.previous));
+}
+
+/**
  * Opens another app (e.g. 'youtube.leanback.v4', 'com.webos.app.browser'), with launch parameters
  * if given (many apps take a deep link as `contentTarget`). Resolves when the app manager has
  * accepted it; rejects if the app is not installed. This app goes to the background.

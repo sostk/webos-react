@@ -1,3 +1,4 @@
+#include <atomic>
 #include "GLMountingManager.h"
 #include "../ComponentRegistry.h"
 
@@ -249,8 +250,15 @@ bool GLMountingManager::requestCloseModal() {
   return true; // shown but not painted yet: BACK still belongs to it
 }
 
-// Image textures kept (least recently drawn dropped first): 1/32 of RAM, 32-96 MB. Images are drawn
-// only when on screen (culling), so this holds what is visible plus recently seen rows.
+namespace {
+std::atomic<int> g_memoryPressure{0};
+}
+
+void GLMountingManager::setMemoryPressure(int level) { g_memoryPressure = std::clamp(level, 0, 3); }
+
+// Image textures kept (least recently drawn dropped first): 1/32 of RAM, 32-96 MB, halved for each
+// memory level above normal. Images are drawn only when on screen (culling), so this holds what is
+// visible plus recently seen rows.
 size_t GLMountingManager::imageBudget() {
   static const size_t budget = [] {
     size_t kb = 0;
@@ -263,7 +271,7 @@ size_t GLMountingManager::imageBudget() {
     std::printf("[images] texture budget %zu MB (RAM %zu MB)\n", b >> 20, kb >> 10);
     return b;
   }();
-  return budget;
+  return budget >> g_memoryPressure.load(std::memory_order_relaxed);
 }
 
 static AttributedString fpsString(const std::string& text) {

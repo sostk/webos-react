@@ -42,6 +42,11 @@ export interface CrashRecord {
 }
 export declare function getPreviousCrash(): CrashRecord | null;
 /** The app launched again while running (needs "handlesRelaunch": true in appinfo.json). */
+export type MemoryLevel = 'normal' | 'medium' | 'low' | 'critical';
+/** The TV's memory level changes; at 'low' and 'critical' AppState also emits 'memoryWarning'. */
+export declare function addMemoryLevelListener(
+  listener: (level: MemoryLevel, previous: MemoryLevel) => void,
+): {remove(): void};
 export declare function addRelaunchListener(
   listener: (params: Record<string, unknown>, event: {parameters: Record<string, unknown>; reason?: string}) => void,
 ): {remove(): void};
