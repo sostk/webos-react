@@ -136,11 +136,23 @@ class CurlHttpClient : public IHttpClient {
         if (cb.onResponseComplete) cb.onResponseComplete("networking unavailable (no libcurl)", false);
         return;
       }
+      // One handle per worker thread, reset between requests: it keeps its connections (keep-
+      // alive), TLS sessions and DNS cache. A new handle per request made a full TLS handshake,
+      // and OpenSSL parsed the CA bundle again, every time: CPU, and many small allocations
+      // spread over the workers' malloc arenas.
+      thread_local CURL* reused = nullptr;
+      CURL* e = nullptr;
+      if (reused && api.easy_reset) {
+        e = reused;
+        reused = nullptr; // taken; given back below
+        api.easy_reset(e);
+      } else {
+        e = api.easy_init();
+      }
       Transfer t;
       t.cb = std::move(cb);
       t.cancelled = cancelled;
-      t.easy = api.easy_init();
-      CURL* e = t.easy;
+      t.easy = e;
       curl_slist* hdrs = nullptr;
       for (const auto& [k, v] : headers) hdrs = api.slist_append(hdrs, (k + ": " + v).c_str());
       api.easy_setopt(e, CURLOPT_URL, url.c_str());
@@ -174,7 +186,8 @@ class CurlHttpClient : public IHttpClient {
                                   rc == CURLE_OPERATION_TIMEDOUT);
       }
       if (hdrs) api.slist_free_all(hdrs);
-      api.easy_cleanup(e);
+      if (api.easy_reset && !reused) reused = e; // kept for this thread's next request
+      else api.easy_cleanup(e);
     };
     rnwebos::CurlApi::get(); // load curl (and install OpenSSL locks) before any worker uses it
     TransferPool::shared().post([job] { (*job)(); });

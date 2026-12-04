@@ -143,7 +143,7 @@ void ImageCache::startLoad(const std::string& uri, ImageTexture& e) {
       }
       decode(m, out, uri, id, bw, bh, std::move(*body));
     };
-    client->sendRequest(std::move(cb), "GET", uri, {}, {}, 30000, std::nullopt).release(); // token not needed
+    client->sendRequest(std::move(cb), "GET", uri, {}, {}, 30000, std::nullopt); // the token isn't kept (dropping it doesn't cancel)
     return;
   }
   std::string path = uri.rfind("file://", 0) == 0 ? uri.substr(7) : uri;

@@ -72,6 +72,7 @@ const CurlApi& CurlApi::get() {
       RNW_SYM(easy_getinfo, "curl_easy_getinfo");
       RNW_SYM(easy_cleanup, "curl_easy_cleanup");
       RNW_SYM(easy_strerror, "curl_easy_strerror");
+      RNW_SYM(easy_reset, "curl_easy_reset");
       RNW_SYM(slist_append, "curl_slist_append");
       RNW_SYM(slist_free_all, "curl_slist_free_all");
 #undef RNW_SYM

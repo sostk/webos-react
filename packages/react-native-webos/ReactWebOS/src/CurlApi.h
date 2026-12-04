@@ -12,6 +12,7 @@ struct CurlApi {
   decltype(&curl_easy_perform) easy_perform{};
   decltype(&curl_easy_getinfo) easy_getinfo{};
   decltype(&curl_easy_cleanup) easy_cleanup{};
+  decltype(&curl_easy_reset) easy_reset{}; // optional: a handle reused for the next request
   decltype(&curl_easy_strerror) easy_strerror{};
   decltype(&curl_slist_append) slist_append{};
   decltype(&curl_slist_free_all) slist_free_all{};

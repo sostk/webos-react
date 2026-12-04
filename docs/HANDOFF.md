@@ -258,7 +258,12 @@ native approach on the TV's Qt5):**
    - LG's App Self Checklist: BACK at the root exits (done). Soak test (20 min of navigation on
      the webOS 6 VM, `{"mem":true}`): the JS heap levels off at 28 MB within ~6 min, but native
      anonymous memory keeps growing ~1.2 MB/min (not qemu, not the image cache, not `[heap]`;
-     new 1-2 MB anonymous mappings). Still to find; then soak on the TV.
+     new 1-2 MB anonymous mappings). **Not seen on the TV (2026-12-05):** `scripts/soak-tv.sh`
+     (15 min of full-grid sweeps, the image budget full, so images evicted and fetched again)
+     holds RSS at 201-209 MB, anonymous 47-58 MB, JS heap 24 MB, mappings falling 509 -> 332;
+     20 min of short navigation: 120-126 MB. The VM growth is likely its emulated GL stack (its
+     driver memory is anonymous memory in our process; on the TV it is GPU mappings); not
+     proven. Still to do: a 1-hour soak with video playback, and a 1-1.5 GB TV.
 
 1. **Listen on the real TV** (needs a person in the room): launch with `{"cycle":true}`, open
    the player and listen for volume 0.3 at ~32 s, then mute at ~40 s. Everything else from the old
