@@ -47,6 +47,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <set>
 #include <string>
 #include <mutex>
 #include <thread>
@@ -582,15 +583,50 @@ int main(int argc, char** argv) {
         default: return nullptr;
       }
     };
+    // Stuck keys. A key held while the window loses focus (a system dialog, the Home launcher,
+    // another app) gets its key-up delivered to whoever has focus by then, never to us; and a
+    // key-up that arrives while an Alert or a TextInput edit owns the remote used to be dropped
+    // although JS had seen the down (OK on a TextInput: `select` down, no up). JS hold logic
+    // (useTVEventHandler "held" flags, fast-forward while held) then stays held for good.
+    // So: `heldKeys` are the keys down since this window last had focus, `jsHeldKeys` those
+    // whose down JS got. Every up JS waits for is sent, whoever owns the remote; on blur or
+    // background each one still held gets a synthesized up; repeats and ups of keys pressed
+    // before focus was lost are stale and ignored (a key still held must be pressed again).
+    std::set<uint32_t> heldKeys, jsHeldKeys;
     auto emitTVEvent = [&](uint32_t code, const rnwebos::RemoteKey& k) {
-      if (const char* type = tvEventType(code))
+      if (const char* type = tvEventType(code)) {
+        if (k.pressed) jsHeldKeys.insert(code);
+        else if (!jsHeldKeys.erase(code)) return; // JS never saw it go down (or already got the up)
         host->emitDeviceEvent(folly::dynamic::array("onHWKeyEvent", folly::dynamic::object("eventType", type)
             ("eventKeyAction", k.pressed ? 0 : 1)("keyCode", code)("repeat", k.repeat)));
+      }
+    };
+    auto releaseHeldKeys = [&](const char* why) {
+      for (uint32_t code : std::set<uint32_t>(jsHeldKeys)) {
+        std::printf("[key] %u released (%s)\n", code, why);
+        rnwebos::RemoteKey up{code, 0, false, false};
+        up.webCode = true;
+        emitTVEvent(code, up);
+      }
+      jsHeldKeys.clear();
+      heldKeys.clear();
+      SDL_SetModState(KMOD_NONE); // a Shift/Ctrl held across it would stick the same way
     };
     auto onKey = [&](const rnwebos::RemoteKey& k) {
       const uint32_t code = rnwebos::webKeyCode(k); // the web key code (37 left ... 461 BACK, 415 Play)
       std::printf("[key] code=%u sym=%d -> %u %s%s\n", k.webosCode, k.sym, code, k.pressed ? "down" : "up",
                   k.repeat ? " repeat" : "");
+      if (code) {
+        if (k.pressed && !k.repeat) heldKeys.insert(code);
+        else if (!(k.pressed ? heldKeys.count(code) : heldKeys.erase(code))) {
+          std::printf("[key] %u ignored: %s of a key pressed before focus was lost\n", code, k.pressed ? "repeat" : "up");
+          return;
+        }
+      }
+      if (!k.pressed && jsHeldKeys.count(code)) { // the up JS waits for, whoever owns the remote now
+        emitTVEvent(code, k);
+        return;
+      }
       if (gl->dialog().isOpen()) { // a modal Alert owns the remote
         if (!k.pressed || (k.repeat && code != 8)) return; // held keys repeat only backspace
         if (gl->dialog().onKey(code)) dirty = true;
@@ -652,8 +688,10 @@ int main(int argc, char** argv) {
     gl->setKeyboardHandler([&window](bool show) { window.showKeyboard(show); });
     gl->dialog().setKeyboardHandler([&window](bool show) { window.showKeyboard(show); });
     // AppState: 'active' / 'background' (appStateDidChange) and focus/blur (appStateFocusChange)
-    window.setLifecycleHandler([&dirty](rnwebos::SDLWindow::Lifecycle event) {
+    window.setLifecycleHandler([&dirty, &releaseHeldKeys](rnwebos::SDLWindow::Lifecycle event) {
       using L = rnwebos::SDLWindow::Lifecycle;
+      if (event == L::Blur) releaseHeldKeys("focus lost");
+      if (event == L::Background) releaseHeldKeys("background");
       if (event == L::Foreground) dirty = true; // draw what changed while hidden
       if (!g_host || !*g_host) return;
       if (event == L::Background || event == L::Foreground) {
@@ -734,10 +772,11 @@ int main(int argc, char** argv) {
         switch (ev.kind) {
           case 'k': {
             using F = rnwebos::DevKeyFifo;
-            rnwebos::RemoteKey key{ev.code & 0xffffff, 0, true, false, (ev.code & F::kShiftFlag) != 0, (ev.code & F::kCtrlFlag) != 0, true};
-            onKey(key);
+            rnwebos::RemoteKey key{ev.code & 0xffffff, 0, true, (ev.code & F::kRepeatFlag) != 0,
+                                   (ev.code & F::kShiftFlag) != 0, (ev.code & F::kCtrlFlag) != 0, true};
+            if (!(ev.code & F::kReleaseOnly)) onKey(key);
             key.pressed = false;
-            onKey(key);
+            if (!(ev.code & F::kPressOnly)) onKey(key);
             break;
           }
           case 't': onText(ev.text); break;

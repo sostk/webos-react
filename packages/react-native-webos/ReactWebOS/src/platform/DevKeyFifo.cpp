@@ -55,6 +55,9 @@ std::vector<DevKeyFifo::Event> DevKeyFifo::pollEvents() {
         more = false;
         if (w.rfind("shift+", 0) == 0) { mods |= kShiftFlag; w.erase(0, 6); more = true; }
         if (w.rfind("ctrl+", 0) == 0) { mods |= kCtrlFlag; w.erase(0, 5); more = true; }
+        if (w.rfind("press ", 0) == 0) { mods |= kPressOnly; w.erase(0, 6); more = true; }
+        if (w.rfind("release ", 0) == 0) { mods |= kReleaseOnly; w.erase(0, 8); more = true; }
+        if (w.rfind("repeat ", 0) == 0) { mods |= kRepeatFlag | kPressOnly; w.erase(0, 7); more = true; }
       }
       uint32_t code = 0;
       for (auto& [name, c] : names) if (w == name) code = c;

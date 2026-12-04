@@ -149,10 +149,12 @@ function BidiScreen() {
 // launch with {"audioLanguage":"de"} (audio track), {"seekTo":30} (seek 3 s after load, onSeek),
 // {"audioLanguageLater":"fr"} (switch 8 s after load), {"loadTimeout":ms} (onError when the media never loads)
 // launch with {"screen":"input"} ({"prompt":"name"|"pin"|"later"} opens an Alert.prompt): multiline TextInput (grows / fixed numberOfLines), single line,
-// submitBehavior, and the events they send
-function InputScreen({prompt}) {
+// submitBehavior, and the events they send. {"noFocus":true}: no field starts focused (OK starts the edit)
+function InputScreen({prompt, noFocus}) {
   const [log, setLog] = useState([]);
   const note = line => { console.log('input', line); setLog(l => [...l.slice(-7), line]); };
+  // every TV key event is logged: each down should get its up, even one that starts an edit
+  useTVEventHandler(evt => console.log('tv event', evt.eventType, evt.eventKeyAction === 0 ? 'down' : 'up', evt.keyCode));
   const [name, setName] = useState('Living room TV');
   const askName = () => Alert.prompt('Rename', 'A name for this TV', [
     {text: 'Cancel', style: 'cancel', onPress: t => note(`prompt cancel: ${JSON.stringify(t)}`)},
@@ -175,7 +177,7 @@ function InputScreen({prompt}) {
         <TextInput style={field} multiline placeholder="Notes…" placeholderTextColor="#6b7c8f" value={notes}
           onChangeText={t => { setNotes(t); note(`notes: ${JSON.stringify(t)}`); }}
           onSelectionChange={e => { const {start, end} = e.nativeEvent.selection; note(`notes selection: ${start}-${end}`); }}
-          onEndEditing={e => note(`notes end: ${e.nativeEvent.text.split('\n').length} lines`)} autoFocus={!prompt || prompt === 'later'} />
+          onEndEditing={e => note(`notes end: ${e.nativeEvent.text.split('\n').length} lines`)} autoFocus={!noFocus && (!prompt || prompt === 'later')} />
         <Text style={label}>multiline, numberOfLines 4 (scrolls to the caret)</Text>
         <TextInput style={field} multiline numberOfLines={4} defaultValue={'one\ntwo\nthree'} selection={{start: 4, end: 7}}
           onEndEditing={e => note(`fixed end: ${JSON.stringify(e.nativeEvent.text)}`)} />
@@ -371,7 +373,7 @@ export default function App({launchParams = {}}) {
   if (launchParams.crash === 'render') return <ThrowOnRender />;
   if (launchParams.screen === 'bidi') return <BidiScreen />;
   if (launchParams.screen === 'focus') return <FocusScreen />;
-  if (launchParams.screen === 'input') return <InputScreen prompt={launchParams.prompt} />;
+  if (launchParams.screen === 'input') return <InputScreen prompt={launchParams.prompt} noFocus={!!launchParams.noFocus} />;
   if (launchParams.screen === 'components') return <ComponentsScreen openModal={!!launchParams.modal} />;
   const videoUri = launchParams.video || DEFAULT_VIDEO; // launch with {"video": URL} to try another file
   const [selected, setSelected] = useState(null);
