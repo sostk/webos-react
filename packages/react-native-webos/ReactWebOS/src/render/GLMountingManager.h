@@ -76,6 +76,8 @@ class GLMountingManager : public facebook::react::IMountingManager {
 
   // TextInput editing (UI thread). The keyboard callback raises/dismisses the TV keyboard.
   void setKeyboardHandler(std::function<void(bool show)> h) { keyboard_ = std::move(h); }
+  // Audio Guidance: given what to say about each view that takes focus (AudioGuidance.h)
+  void setSpeaker(std::function<void(const std::string&)> s) { speak_ = std::move(s); }
   bool beginEditingFocused();             // OK on a focused TextInput; false if it isn't one
   bool isEditing() const { return editing_ >= 0; }
   // BACK while a <Modal> is shown: its onRequestClose (as on Android). False when none is shown.
@@ -215,6 +217,12 @@ class GLMountingManager : public facebook::react::IMountingManager {
   // screen) doesn't cover it, like Android's adjustPan. Points; eased towards the target.
   float pan_{0}, panTarget_{0};
   std::function<void(bool)> keyboard_;
+  std::function<void(const std::string&)> speak_;
+  facebook::react::Tag spokenFocus_{-1}; // the focused view last described to speak_
+  std::string spokenState_;              // its state words then (stateForSpeech)
+  bool mountedSinceSpeech_ = false;
+  long spokenDialog_{-1};                // the dialog state last described (DialogOverlay::speechKey)
+  void speakFocus();
   OnMounted onMounted_;
   std::mutex mutex_;
   std::vector<Pending> pending_;

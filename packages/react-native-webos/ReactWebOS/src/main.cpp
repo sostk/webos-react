@@ -748,6 +748,32 @@ int main(int argc, char** argv) {
       }
     };
     gl->setKeyboardHandler([&window](bool show) { window.showKeyboard(show); });
+    // Audio Guidance (render/AudioGuidance.h): the TV's setting followed, the focused view spoken
+    // by its TTS (clear: a new focus interrupts the last one, as in LG's own apps)
+    static std::atomic<bool> guidance{false};
+    rnwebos::lunaSubscribe("luna://com.webos.settingsservice/getSystemSettings",
+                           R"({"category":"option","keys":["audioGuidance"],"subscribe":true})", [](std::string r) {
+      try {
+        auto m = folly::parseJson(r);
+        auto* st = m.get_ptr("settings");
+        auto* a = st ? st->get_ptr("audioGuidance") : nullptr;
+        if (!a || !a->isString()) return;
+        bool on = a->asString() == "on";
+        if (guidance.exchange(on) != on) std::printf("[a11y] audio guidance %s\n", on ? "on" : "off");
+      } catch (...) {
+      }
+    });
+    static std::atomic<bool> noTts{false}; // webOS 1 has the setting but no TTS service
+    gl->setSpeaker([](const std::string& text) {
+      if (!guidance || noTts) return;
+      std::printf("[a11y] speak: %s\n", text.c_str());
+      rnwebos::lunaCall("luna://com.webos.service.tts/speak", folly::toJson(folly::dynamic::object("text", text)("clear", true)),
+                        [](std::string r) {
+        if (r.find("\"returnValue\":false") == std::string::npos) return;
+        bool missing = r.find("Service does not exist") != std::string::npos;
+        if (!missing || !noTts.exchange(true)) std::printf("[a11y] tts: %s%s\n", r.c_str(), missing ? " (not speaking again)" : "");
+      });
+    });
     gl->dialog().setKeyboardHandler([&window](bool show) { window.showKeyboard(show); });
     // AppState: 'active' / 'background' (appStateDidChange) and focus/blur (appStateFocusChange)
     window.setLifecycleHandler([&dirty, &releaseHeldKeys](rnwebos::SDLWindow::Lifecycle event) {

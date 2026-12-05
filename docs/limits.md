@@ -58,6 +58,13 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
   height is estimated from its line count (long lines that wrap may overlap the next cue).
 - No CEA-608/708 captions inside the video stream, and no subtitle tracks muxed into MP4/MKV.
 
+## Audio Guidance
+
+- Role and state words ("button", "checked") are English, whatever the TV's language.
+- webOS 1 has the setting but no speech service: nothing is said.
+- Not said: `accessibilityLabelledBy`, live regions (`accessibilityLiveRegion`), text that changes
+  under focus (only state changes are said), react-native-svg elements' own labels.
+
 ## Libraries
 
 - react-native-webview: no embeddable browser engine in a native webOS app (the one failing
@@ -68,4 +75,3 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
 
 - The 1-hour showcase memory soak.
 - The firmware symbol check.
-- Audio Guidance: speaking the focused view's `accessibilityLabel` (LG's own apps do).

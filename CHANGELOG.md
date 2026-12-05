@@ -14,7 +14,8 @@ The first public release.
   gradients, `filter`, partial redraw.
 - **TV**: D-pad focus (with `Pressable`'s `focused` state), Magic Remote, `TVFocusGuideView`,
   remote key events, `BackHandler`, the TV's on-screen keyboard, `Alert` and `Alert.prompt`, app
-  lifecycle and deep links, screensaver control, memory pressure.
+  lifecycle and deep links, screensaver control, memory pressure; Audio Guidance (the focused view
+  and alerts spoken by the TV).
 - **Video**: the TV's media player (HLS, MP4, MOV), subtitles (WebVTT, SRT, HLS renditions; the TV's
   caption style), audio tracks.
 - **Libraries**: React Navigation (native-stack, stack, bottom-tabs), Reanimated 4, Gesture

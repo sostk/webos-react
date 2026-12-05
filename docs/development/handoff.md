@@ -251,8 +251,9 @@ native approach on the TV's Qt5):**
   runtime and modules.
 - `Keyboard`: done (events and `dismiss()`, §6). The TV keyboard crash (SIGSEGV in LG's SDL, about
   1 launch in 5) is fixed by our own `text_model` client (§6, TV keyboard).
-- `AccessibilityInfo` and fonts shipped by the app: done (§6). Later: speak the focused view's
-  `accessibilityLabel` while Audio Guidance is on (LG's own apps do; RN apps on webOS say nothing).
+- `AccessibilityInfo` and fonts shipped by the app: done (§6). Audio Guidance: done (the focused
+  view and alerts spoken; render/AudioGuidance.cpp, main.cpp; Beanjar webOS 3 and 6, webOS 1 has
+  no TTS service; `{"screen":"guidance"}` in apps/hello).
 - Known limits, gathered for future work: `docs/limits.md`.
 - Missing features (2026-12-05, in this order): react-native-svg, CSS `filter` (with `blur()`) and
   Android `elevation`, background size/position/repeat, native-stack transitions and headers,

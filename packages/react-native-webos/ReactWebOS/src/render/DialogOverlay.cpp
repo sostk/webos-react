@@ -22,6 +22,7 @@ bool DialogOverlay::adoptPending() {
   }
   if (!open_ && !queue_.empty()) {
     open_ = true;
+    ++serial_;
     const auto& s = queue_.front().first;
     focused_ = affirmative(); // the affirmative button, by RN/iOS convention
     text_ = s.text;
@@ -30,6 +31,26 @@ bool DialogOverlay::adoptPending() {
     return true;
   }
   return false;
+}
+
+std::string DialogOverlay::speech(bool intro) const {
+  if (!open_ || queue_.empty()) return {};
+  const DialogSpec& s = queue_.front().first;
+  std::string out;
+  auto add = [&](const std::string& t) {
+    if (t.empty()) return;
+    if (!out.empty()) out += ", ";
+    out += t;
+  };
+  if (intro) { add(s.title); add(s.message); }
+  if (fieldFocused_) {
+    add(s.secure ? std::string() : text_);
+    add(s.secure ? "password field" : "text field");
+  } else if (focused_ >= 0 && size_t(focused_) < s.buttons.size()) {
+    add(s.buttons[size_t(focused_)]);
+    add("button");
+  }
+  return out;
 }
 
 int DialogOverlay::affirmative() const {

@@ -1,0 +1,24 @@
+// Audio Guidance: what the TV says about the focused view, as LG's own apps do while the TV's
+// Audio Guidance (Settings > Accessibility) is on, and as TalkBack would on Android:
+//   label  its accessibilityLabel, else the text and labels inside it (in tree order; hidden
+//          subtrees left out: accessibilityElementsHidden, importantForAccessibility
+//          "no-hide-descendants")
+//   value  accessibilityValue's text, else its now (of max)
+//   role   role / accessibilityRole, as a word ("button", "checkbox", ...)
+//   state  disabled, selected, checked / not checked / partially checked, expanded / collapsed,
+//          busy
+//   hint   accessibilityHint
+// joined with ", ". The words for roles and states are English (the TV's speech speaks them in
+// its own voice).
+#pragma once
+#include "ViewTree.h"
+#include <string>
+
+namespace rnwebos {
+
+std::string describeForSpeech(const ViewTree& tree, facebook::react::Tag tag);
+// Its state words alone ("checked", "selected", ...): said again when they change while it has
+// focus (OK on a checkbox), as TalkBack does.
+std::string stateForSpeech(const ViewTree& tree, facebook::react::Tag tag);
+
+} // namespace rnwebos

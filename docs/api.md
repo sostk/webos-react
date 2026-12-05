@@ -13,6 +13,15 @@ webOS, as `*.android.js` and `*.ios.js` are on phones.
 | **APIs** | `fetch`, `XMLHttpRequest`, `WebSocket`, `Alert` (and `Alert.prompt`), `AppState`, `BackHandler`, `Linking` (deep links from launch parameters), `Keyboard`, `AccessibilityInfo`, `Dimensions`/`useWindowDimensions` (1920×1080), `PixelRatio`, `Intl` (on the TV's ICU), `crypto.getRandomValues`, `LogBox` |
 | **Remote** | D-pad focus on every focusable view, `hasTVPreferredFocus`, `nextFocusUp/Down/Left/Right`, `onFocus`/`onBlur`, `Pressable`'s `focused` state (`style` and `children` functions, as on react-native-tvos), Magic Remote pointer, click and wheel |
 
+**Audio Guidance.** While the TV's Audio Guidance is on (Settings > Accessibility), the TV says
+what takes focus, as in LG's own apps: the view's `accessibilityLabel` (else the text inside it,
+leaving out `accessibilityElementsHidden` / `aria-hidden` views), its `accessibilityValue`, role
+(`role` or `accessibilityRole`: "button", "checkbox", "tab", ...), state (`accessibilityState`:
+disabled, selected, checked, expanded, busy) and `accessibilityHint`. A change of state while it
+has focus is said ("checked"), and an `Alert` is read out with its focused button.
+`AccessibilityInfo.isScreenReaderEnabled()` tells if it is on, and `announceForAccessibility`
+speaks through the same voice.
+
 Not available: `WebView` (no browser engine in a native app), and Android- or iOS-only modules
 (`PermissionsAndroid`, `ActionSheetIOS`, …). The [limits](limits.md) list the rest.
 

@@ -41,6 +41,11 @@ class DialogOverlay {
   void keyboardClosed() { editing_ = false; } // the TV closed the panel: the field stays, unedited
   void setKeyboardHandler(std::function<void(bool)> h) { keyboard_ = std::move(h); }
   void paint(GLPainter& painter, int fbWidth, int fbHeight, float scale);
+  // Audio Guidance: what has focus (a key that changes with the dialog shown and with each focus
+  // move; -1 when closed), and what to say about it: with `intro`, the dialog's title and message
+  // first (when it has just opened)
+  long speechKey() const { return open_ ? serial_ * 1000L + (fieldFocused_ ? 999 : focused_) : -1; }
+  std::string speech(bool intro) const;
 
  private:
   void finish(int index);
@@ -54,6 +59,7 @@ class DialogOverlay {
   std::vector<std::pair<DialogSpec, DialogResult>> pending_;
   std::vector<std::pair<DialogSpec, DialogResult>> queue_; // shown one after another
   bool open_ = false;
+  long serial_ = 0; // dialogs shown
   int focused_ = 0;
   struct HitRect { float x, y, w, h; bool contains(float px, float py) const { return px >= x && py >= y && px < x + w && py < y + h; } };
   std::vector<HitRect> buttonRects_; // as last painted (points)

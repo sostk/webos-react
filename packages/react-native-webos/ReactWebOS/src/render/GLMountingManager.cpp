@@ -10,6 +10,7 @@
 #include "../modules/MediaPlayerModule.h"
 #include "../platform/VideoPlane.h"
 #include "../text/TextLayout.h"
+#include "AudioGuidance.h"
 #include <optional>
 #include <react/renderer/components/image/ImageEventEmitter.h>
 #include <react/renderer/components/image/ImageProps.h>
@@ -301,6 +302,7 @@ bool GLMountingManager::drainPending() {
   if ((imagesChanged || commandsChanged) && batch.empty()) return true;
   // pressable SVG elements' shapes are known once drawn: focus takes them then
   if (!batch.empty() || std::exchange(svgShapesChanged_, false)) focus_.update(trees_, targetOffsets());
+  if (!batch.empty()) mountedSinceSpeech_ = true;
   return !batch.empty();
 }
 
@@ -1088,10 +1090,41 @@ void GLMountingManager::placeVideo(const VideoSurface& v) {
   }
 }
 
+void GLMountingManager::speakFocus() {
+  if (!speak_) return;
+  // an Alert owns the remote while it shows: its title and message, then its focused button
+  if (long k = dialog_.speechKey(); k != spokenDialog_) {
+    bool intro = k >= 0 && k / 1000 != spokenDialog_ / 1000;
+    spokenDialog_ = k;
+    if (k >= 0) { speak_(dialog_.speech(intro)); return; }
+    spokenFocus_ = -1; // closed: the view focused under it again
+  }
+  if (spokenDialog_ >= 0) return;
+  Tag f = focus_.focused();
+  const bool mounted = std::exchange(mountedSinceSpeech_, false);
+  if (f == spokenFocus_ && !mounted) return;
+  const bool moved = f != spokenFocus_;
+  spokenFocus_ = f;
+  if (f < 0) return;
+  for (auto& [sid, tree] : trees_)
+    if (tree->find(f)) {
+      std::string state = stateForSpeech(*tree, f);
+      if (moved) {
+        std::string text = describeForSpeech(*tree, f);
+        if (!text.empty()) speak_(text);
+      } else if (state != spokenState_ && !state.empty()) {
+        speak_(state); // its state changed under focus (OK on a checkbox)
+      }
+      spokenState_ = state;
+      return;
+    }
+}
+
 bool GLMountingManager::tick(double now) {
   double dt = lastTick_ > 0 ? std::min(0.1, now - lastTick_) : 1.0 / 60;
   lastTick_ = now;
   bool moving = false;
+  speakFocus(); // focus moved since the last frame (a key, a pointer, a mount)
   for (size_t i = ghosts_.size(); i-- > 0;)
     if (now > ghosts_[i].deadline) {
       std::fprintf(stderr, "[ghost] %d: no exiting animation frames from JS, dropped\n", ghosts_[i].root);

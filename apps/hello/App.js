@@ -420,6 +420,39 @@ function EffectsScreen() {
   );
 }
 
+// {"screen":"guidance"}: what Audio Guidance says about each focusable (the runtime logs
+// "[a11y] speak: ..." while the TV's Audio Guidance is on); the last one opens an Alert
+function GuidanceScreen() {
+  const [subtitles, setSubtitles] = useState(true);
+  const card = ({focused}) => ({width: 300, height: 140, borderRadius: 14, padding: 18, justifyContent: 'center',
+    backgroundColor: focused ? '#4fc3f7' : '#22303f'});
+  const t = {color: '#fff', fontSize: 26};
+  return (
+    <View style={{flex: 1, backgroundColor: '#101820', padding: 60, flexDirection: 'row', flexWrap: 'wrap', gap: 30}}>
+      <Pressable style={card} hasTVPreferredFocus><Text style={t}>Movies</Text></Pressable>
+      <Pressable style={card} accessibilityLabel="Play trailer" accessibilityRole="button"><Text style={t}>▶</Text></Pressable>
+      <Pressable style={card} role="checkbox" accessibilityState={{checked: subtitles}} onPress={() => setSubtitles(v => !v)}>
+        <Text style={t}>Subtitles {subtitles ? '✓' : ''}</Text>
+      </Pressable>
+      <Pressable style={card} accessibilityRole="tab" accessibilityState={{selected: true}}>
+        <Text style={t}>Series</Text><Text style={[t, {fontSize: 18}]}>12 new</Text>
+      </Pressable>
+      <Pressable style={card} accessibilityRole="button" disabled accessibilityHint="Requires sign-in"><Text style={t}>Buy</Text></Pressable>
+      <Pressable style={card}>
+        <Text style={t}>Visible</Text>
+        <View accessibilityElementsHidden><Text style={[t, {fontSize: 18}]}>Hidden</Text></View>
+      </Pressable>
+      <Pressable style={card} accessibilityLabel="Volume" accessibilityRole="adjustable" accessibilityValue={{min: 0, max: 10, now: 7}}>
+        <Text style={t}>Volume 7</Text>
+      </Pressable>
+      <Pressable style={card} accessibilityRole="button"
+        onPress={() => Alert.alert('Delete recording?', "This can't be undone.", [{text: 'Cancel', style: 'cancel'}, {text: 'Delete', style: 'destructive'}])}>
+        <Text style={t}>Delete</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 // {"screen":"textshadow"}: textShadow* on Text: offset only (iOS's default colour), coloured,
 // blurred, a glow (no offset), per span, on translucent text, and in a scaled view
 function TextShadowScreen() {
@@ -571,6 +604,7 @@ export default function App({launchParams = {}}) {
   if (launchParams.screen === 'effects') return <EffectsScreen />;
   if (launchParams.screen === 'blur') return <BlurScreen />;
   if (launchParams.screen === 'textshadow') return <TextShadowScreen />;
+  if (launchParams.screen === 'guidance') return <GuidanceScreen />;
   if (launchParams.screen === 'input') return <InputScreen prompt={launchParams.prompt} noFocus={!!launchParams.noFocus} dismissAfter={launchParams.dismissAfter} />;
   if (launchParams.screen === 'components') return <ComponentsScreen openModal={!!launchParams.modal} />;
   const videoUri = launchParams.video || DEFAULT_VIDEO; // launch with {"video": URL} to try another file
