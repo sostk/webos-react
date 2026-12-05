@@ -3,6 +3,14 @@
 namespace facebook::react {
 const char LottieAnimationViewComponentName[] = "LottieAnimationView";
 
+inline void fromRawValue(const PropsParserContext& context, const RawValue& value, LottieColorFilterProp& result) {
+  if (!value.hasType<std::unordered_map<std::string, RawValue>>()) return;
+  auto map = static_cast<std::unordered_map<std::string, RawValue>>(value);
+  if (auto it = map.find("keypath"); it != map.end() && it->second.hasType<std::string>())
+    result.keypath = static_cast<std::string>(it->second);
+  if (auto it = map.find("color"); it != map.end()) fromRawValue(context, it->second, result.color);
+}
+
 LottieAnimationViewProps::LottieAnimationViewProps(const PropsParserContext& c, const LottieAnimationViewProps& s,
                                                    const RawProps& r)
     : ViewProps(c, s, r),
@@ -14,7 +22,8 @@ LottieAnimationViewProps::LottieAnimationViewProps(const PropsParserContext& c, 
       progress(convertRawProp(c, r, "progress", s.progress, Float(0))),
       speed(convertRawProp(c, r, "speed", s.speed, Float(1))),
       loop(convertRawProp(c, r, "loop", s.loop, true)),
-      autoPlay(convertRawProp(c, r, "autoPlay", s.autoPlay, false)) {}
+      autoPlay(convertRawProp(c, r, "autoPlay", s.autoPlay, false)),
+      colorFilters(convertRawProp(c, r, "colorFilters", s.colorFilters, std::vector<LottieColorFilterProp>{})) {}
 
 void LottieAnimationViewProps::setProp(const PropsParserContext& context, RawPropsPropNameHash hash, const char* name,
                                        const RawValue& value) {
@@ -30,6 +39,7 @@ void LottieAnimationViewProps::setProp(const PropsParserContext& context, RawPro
     RAW_SET_PROP_SWITCH_CASE_BASIC(speed);
     RAW_SET_PROP_SWITCH_CASE_BASIC(loop);
     RAW_SET_PROP_SWITCH_CASE_BASIC(autoPlay);
+    RAW_SET_PROP_SWITCH_CASE_BASIC(colorFilters);
   }
 }
 } // namespace facebook::react

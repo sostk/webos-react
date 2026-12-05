@@ -11,6 +11,13 @@ namespace facebook::react {
 
 extern const char LottieAnimationViewComponentName[];
 
+// colorFilters: [{keypath, color}] (render/LottieColorFilters.h)
+struct LottieColorFilterProp {
+  std::string keypath;
+  SharedColor color;
+  bool operator==(const LottieColorFilterProp& o) const { return keypath == o.keypath && color == o.color; }
+};
+
 class LottieAnimationViewProps final : public ViewProps {
  public:
   LottieAnimationViewProps() = default;
@@ -25,6 +32,7 @@ class LottieAnimationViewProps final : public ViewProps {
   Float speed{1};
   bool loop{true};
   bool autoPlay{false};
+  std::vector<LottieColorFilterProp> colorFilters;
 };
 
 class LottieAnimationViewEventEmitter : public ViewEventEmitter {

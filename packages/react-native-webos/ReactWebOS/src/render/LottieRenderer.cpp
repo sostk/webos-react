@@ -7,7 +7,9 @@
 #include <cstring>
 #include <fstream>
 #include <sstream>
+#include "LottieColorFilters.h"
 #include "ThorVG.h"
+#include <react/renderer/graphics/Color.h>
 #include <react/http/IHttpClient.h>
 
 using namespace facebook::react;
@@ -24,6 +26,8 @@ constexpr int kMaxPixels = 1920 * 1080;
 } // namespace
 
 struct LottieRenderer::View {
+  std::string json;        // the animation as loaded (colorFilters are applied to a copy)
+  std::vector<LottieColorFilterProp> colorFilters;
   std::shared_ptr<const LottieAnimationViewEventEmitter> emitter;
   std::string source;      // what is loaded (or loading): the JSON, or "url:..."/"name:..."
   uint64_t loadId = 0;
@@ -88,9 +92,13 @@ void LottieRenderer::sync(const std::vector<Mounted>& mounted) {
                          : !p.sourceURL.empty() ? "url:" + p.sourceURL
                          : !p.sourceName.empty() ? "name:" + p.sourceName
                          : !p.sourceDotLottieURI.empty() ? "dotlottie:" + p.sourceDotLottieURI : "";
+    const bool filtersChanged = p.colorFilters != v.colorFilters;
+    v.colorFilters = p.colorFilters;
     if (source != v.source) {
       v.source = source;
       load(v);
+    } else if (filtersChanged && v.loaded) {
+      buildPicture(v); // the same frame and playback, in the new colours
     } else if (autoPlayOn && v.loaded && !v.playing) {
       startPlay(v, -1, -1);
     }
@@ -156,15 +164,38 @@ void LottieRenderer::load(View& v) {
   finishLoad(v, ss.str(), "");
 }
 
-void LottieRenderer::finishLoad(View& v, const std::string& json, const std::string& error) {
+// v.json, with its colorFilters, as the animation ThorVG draws; "" or why it can't be.
+std::string LottieRenderer::buildPicture(View& v) {
   if (v.canvas) { tvg.tvg_canvas_destroy(v.canvas); v.canvas = nullptr; }
   if (v.anim) { tvg.tvg_animation_del(v.anim); v.anim = nullptr; v.picture = nullptr; }
+  std::vector<rnwebos::LottieColorFilter> filters;
+  for (const auto& f : v.colorFilters) {
+    if (f.keypath.empty() || !f.color) continue;
+    auto c = colorComponentsFromColor(f.color);
+    filters.push_back({f.keypath, c.red, c.green, c.blue, c.alpha});
+  }
+  const std::string json = applyLottieColorFilters(v.json, filters);
+  v.anim = tvg.tvg_lottie_animation_new();
+  v.picture = tvg.tvg_animation_get_picture(v.anim);
+  if (tvg.tvg_picture_load_data(v.picture, json.data(), uint32_t(json.size()), "lottie+json", nullptr, true) != TVG_RESULT_SUCCESS) {
+    tvg.tvg_animation_del(v.anim);
+    v.anim = nullptr;
+    v.picture = nullptr;
+    return "not a Lottie animation ThorVG can read";
+  }
+  v.canvas = tvg.tvg_swcanvas_create(TVG_ENGINE_OPTION_DEFAULT);
+  tvg.tvg_canvas_add(v.canvas, v.picture); // the canvas takes a reference; the animation keeps its own
+  v.pw = v.ph = 0;
+  v.layoutDirty = true;
+  v.drawnFrame = -1;
+  return "";
+}
+
+void LottieRenderer::finishLoad(View& v, const std::string& json, const std::string& error) {
   std::string why = error;
   if (why.empty()) {
-    v.anim = tvg.tvg_lottie_animation_new();
-    v.picture = tvg.tvg_animation_get_picture(v.anim);
-    if (tvg.tvg_picture_load_data(v.picture, json.data(), uint32_t(json.size()), "lottie+json", nullptr, true) != TVG_RESULT_SUCCESS)
-      why = "not a Lottie animation ThorVG can read";
+    v.json = json;
+    why = buildPicture(v);
   }
   if (why.empty()) {
     float duration = 0;
@@ -176,14 +207,11 @@ void LottieRenderer::finishLoad(View& v, const std::string& json, const std::str
   }
   if (!why.empty()) {
     std::printf("[lottie] %s\n", why.c_str());
+    if (v.canvas) { tvg.tvg_canvas_destroy(v.canvas); v.canvas = nullptr; }
     if (v.anim) { tvg.tvg_animation_del(v.anim); v.anim = nullptr; v.picture = nullptr; }
     if (v.emitter) v.emitter->onAnimationFailure(why);
     return;
   }
-  v.canvas = tvg.tvg_swcanvas_create(TVG_ENGINE_OPTION_DEFAULT);
-  tvg.tvg_canvas_add(v.canvas, v.picture); // the canvas takes a reference; the animation keeps its own
-  v.pw = v.ph = 0;
-  v.layoutDirty = true;
   v.loaded = true;
   v.frameNo = std::clamp(v.progress, 0.0f, 1.0f) * (v.total - 1);
   v.drawnFrame = -1;

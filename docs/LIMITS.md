@@ -46,8 +46,10 @@ what *is* done live in `HANDOFF.md` (§6); keep the two in step when a limit is 
 
 ## Lottie
 
-- `colorFilters` (next on the list), text filters, expressions (ThorVG's JerryScript left out),
-  image assets in a folder (`imageAssetsFolder`).
+- Text filters (`textFiltersAndroid/IOS`), expressions (ThorVG's JerryScript left out), image
+  assets in a folder (`imageAssetsFolder`), `.lottie` (zip) files.
+- `colorFilters` don't recolour text layers or image layers. A change of filters parses and
+  loads the animation again (fine for occasional theme changes, not every frame).
 
 ## Video
 
