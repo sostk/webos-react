@@ -38,17 +38,17 @@ jobs:
           V=$(node -p "require('./packages/react-native-webos/package.json').version")
           [ "v$V" = "$GITHUB_REF_NAME" ] || { echo "::error::tag $GITHUB_REF_NAME, packages $V"; exit 1; }
       - name: Cache the toolchain
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/webos-ndk
           key: webos-toolchain-2026.08-webos
       - name: Cache fetched sources
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: third_party/deps/downloads
           key: deps-${{ hashFiles('scripts/fetch-deps.sh') }}
       - name: Cache compiler output (ccache)
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.ccache
           key: ccache-${{ github.run_id }}
@@ -67,7 +67,7 @@ jobs:
             (cd "$p" && npm pack --pack-destination "$GITHUB_WORKSPACE/packs")
           done
           ls -la packs
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: packs
           path: packs/*.tgz
@@ -87,7 +87,7 @@ jobs:
         with:
           node-version: 20
           registry-url: https://registry.npmjs.org
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: packs
           path: packs
