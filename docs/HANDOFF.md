@@ -165,6 +165,7 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 | **Bidi (UAX #9 via SheenBidi)**: RTL, mixed direction, writingDirection, start/end align | ✅ webOS 24 VM and the TV |
 | Remote focus, BackHandler, Magic Remote pointer/click/wheel | ✅ |
 | `Keyboard`: `keyboardWillShow`/`DidShow`/`WillHide`/`DidHide` (DidShow when the TV reports the panel up; hides by the app or the TV), `endCoordinates` 0,620 1920×460 (0 high when hidden), `isVisible()`, `metrics()`; `Keyboard.dismiss()` ends the edit and hides the panel | ✅ TV (`{"screen":"input","noFocus":true,"dismissAfter":3000}`) |
+| `AccessibilityInfo` (`.webos.js`; RN's took the iOS path and every query rejected): the TV's settings through `com.webos.settingsservice`, each key subscribed on its own on first use: screen reader / accessibility service = Audio Guidance, high text contrast = High Contrast, grayscale = `adjustments.blackAndWhite`, invert colours = `adjustments.colorInversion`, reduce transparency = Menu Transparency off; bold text, reduce motion, darker colours, cross-fade: false. Change events for each. `announceForAccessibility(WithOptions)` speaks through `com.webos.service.tts/speak` while Audio Guidance is on (`queue`/`priority: 'low'` don't interrupt), then `announcementFinished` | ✅ TV (`{"a11y":true}`: values, TTS reachable from the app, `reduceTransparencyChanged` both ways). Other webOS versions: to check |
 | Focus restore: when the focused view goes (a screen popped, unmounted, hidden) focus returns to the latest view focused before it that is still there (history of 64); `hasTVPreferredFocus` takes focus once per mount (or when the prop turns on), not again when its screen shows again; the previously focused view always gets `onBlur` | ✅ TV (`apps/showcase`: BACK from Details lands on the card it was opened from, the row's scroll kept) |
 | react-native-screens (react-navigation native-stack): its native `ScreenStack`/`Screen` swapped by file (`COMPAT_FILES` in metro.js, `compat/react-native-screens/`): only the top screen is shown; those under it stay mounted at opacity 0 (not painted, not focusable: before, every screen was drawn and focusable under the top one); `Screen` sends onWillAppear/onAppear/onDisappear. No transition animation; native headers are not drawn (use `headerShown: false` and your own) | ✅ TV (`apps/showcase`) |
 | ScrollView/FlatList, Image, fetch/XHR, WebSocket, Animated (native driver) | ✅ |
@@ -251,7 +252,8 @@ native approach on the TV's Qt5):**
   stripped and loads Wayland at runtime, so it can't be patched; the way out is our own client of
   webOS's `text_model` protocol (`wayland-webos/text.xml` in the NDK sysroot), which also gives
   the panel's real rect (`input_panel_rect`) and state.
-- `AccessibilityInfo`, fonts shipped by the app.
+- `AccessibilityInfo`: done (§6). Next: fonts shipped by the app. Later: speak the focused view's
+  `accessibilityLabel` while Audio Guidance is on (LG's own apps do; RN apps on webOS say nothing).
 
 
 0. **Real-app readiness** (from the webos-native-app-kit survey, GPL-3.0: its findings only, no

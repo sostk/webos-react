@@ -1,5 +1,5 @@
 import React, {useEffect, useState, memo} from 'react';
-import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, Platform, Animated, Easing, TextInput, Alert, StyleSheet, TurboModuleRegistry, AppState, Linking, Modal, ActivityIndicator, Switch, Keyboard} from 'react-native';
+import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, Platform, Animated, Easing, TextInput, Alert, StyleSheet, TurboModuleRegistry, AppState, Linking, Modal, ActivityIndicator, Switch, Keyboard, AccessibilityInfo} from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import {Luna, Video, useKeepAwake, addRelaunchListener, useTVEventHandler, getPreviousCrash, launchApp, isAppInstalled} from 'react-native-webos';
 import AsyncStorage, {createAsyncStorage} from '@react-native-async-storage/async-storage';
@@ -352,6 +352,25 @@ function useLaunchCheck(appId) {
   }, [appId]);
 }
 
+// {"a11y": true}: AccessibilityInfo's answers (the TV's accessibility settings) and its events,
+// an announcement, and whether the app may use the TV's speech service
+function useAccessibilityLog(on) {
+  useEffect(() => {
+    if (!on) return;
+    const q = ['isScreenReaderEnabled', 'isHighTextContrastEnabled', 'isGrayscaleEnabled', 'isInvertColorsEnabled',
+               'isReduceTransparencyEnabled', 'isReduceMotionEnabled', 'isBoldTextEnabled', 'isAccessibilityServiceEnabled'];
+    Promise.all(q.map(name => AccessibilityInfo[name]().then(v => `${name}=${v}`, e => `${name} rejected: ${e.message}`)))
+      .then(r => console.log('a11y', r.join(' ')));
+    const subs = ['screenReaderChanged', 'highTextContrastChanged', 'grayscaleChanged', 'invertColorsChanged',
+                  'reduceTransparencyChanged', 'announcementFinished']
+      .map(name => AccessibilityInfo.addEventListener(name, v => console.log('a11y event', name, JSON.stringify(v))));
+    AccessibilityInfo.announceForAccessibility('Hello from React Native');
+    Luna.call('luna://com.webos.service.tts/getStatus', {})
+      .then(r => console.log('a11y tts', JSON.stringify(r.status)), e => console.log('a11y tts refused', e.message));
+    return () => subs.forEach(s => s.remove());
+  }, [on]);
+}
+
 // {"mem": true}: the JS heap (Hermes) once a minute, for soak tests
 function useMemoryLog(enabled) {
   useEffect(() => {
@@ -376,6 +395,7 @@ export default function App({launchParams = {}}) {
   useNetCheck(!!launchParams.net);
   useLaunchCheck(launchParams.launch);
   useMemoryLog(!!launchParams.mem);
+  useAccessibilityLog(!!launchParams.a11y);
   useStorageCheck(!!launchParams.storage);
   useLifecycleLog(); // {"storage": true}: AsyncStorage checks in the log
   useKeepAwake('launch-param', {isEnabled: !!launchParams.keepAwake}); // {"keepAwake": true}: hold off the screensaver
