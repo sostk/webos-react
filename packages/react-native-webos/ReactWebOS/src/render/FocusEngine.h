@@ -1,6 +1,9 @@
 // Spatial focus for the TV remote (D-pad), on the UI thread.
 //  - focusable views (focusable / hasTVPreferredFocus) are never flattened, so they are in the tree
-//  - initial focus: hasTVPreferredFocus, else the top-left focusable
+//  - initial focus: hasTVPreferredFocus, else the top-left focusable. A preferred view takes focus
+//    when it is mounted (or the prop turns on), not each time it shows again
+//  - when the focused view goes (unmounted, hidden, a screen popped), focus returns to the view
+//    focused most recently that is still there, as on Android TV and tvOS
 //  - arrows move to the best candidate in that direction (Android FocusFinder-style scoring)
 //  - focus/blur/click are delivered through each view's EventEmitter, so Pressable/Touchable*
 //    onFocus/onBlur/onPress work unchanged
@@ -14,6 +17,7 @@
 #include <functional>
 #include <map>
 #include <unordered_map>
+#include <unordered_set>
 #include <memory>
 
 namespace rnwebos {
@@ -82,7 +86,9 @@ class FocusEngine {
   std::vector<Guide> guides_;
   std::unordered_map<facebook::react::Tag, facebook::react::Tag> guideLast_; // guide -> child focused last
   facebook::react::Tag focused_{-1};
-  facebook::react::Tag lastPreferred_{-1};
+  facebook::react::SharedEventEmitter focusedEmitter_; // blurred even if its view is hidden or gone by then
+  std::unordered_set<facebook::react::Tag> preferredSeen_; // mounted views whose hasTVPreferredFocus was honoured
+  std::vector<facebook::react::Tag> history_;              // views focused, oldest first (bounded)
   int modalCount_ = 0;
   int topLayer_ = 0; // the highest shown layer (a <Modal>, a later surface): only its views take focus
   bool inModal_ = false;

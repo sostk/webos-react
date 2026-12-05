@@ -46,6 +46,14 @@ const COMPAT = {
   'react-native-worklets': 'react-native-worklets.js',
 };
 
+// library file -> compat/<file>: for a library's internal modules (imported by relative path,
+// so not reachable by package name). Matched on the resolved path: the TypeScript sources that a
+// package's "react-native" field points Metro to (src/), or a build (lib/module, lib/commonjs).
+const COMPAT_FILES = [
+  [/[\\/]react-native-screens[\\/](?:src|lib[\\/][^\\/]+)[\\/]fabric[\\/]ScreenStackNativeComponent\.[jt]sx?$/, 'react-native-screens/ScreenStackNativeComponent.js'],
+  [/[\\/]react-native-screens[\\/](?:src|lib[\\/][^\\/]+)[\\/]fabric[\\/]ScreenNativeComponent\.[jt]sx?$/, 'react-native-screens/ScreenNativeComponent.js'],
+];
+
 const isVariant = file => file.endsWith('.webos.js') && MIRRORED.some(d => file.startsWith(d));
 
 function withWebOS(config, options = {}) {
@@ -64,6 +72,9 @@ function withWebOS(config, options = {}) {
   };
   const compat = new Map(Object.entries(COMPAT).filter(([name]) => !exclude.has(name) && !exclude.has(name.split('/')[0]) && installed(name))
     .map(([name, file]) => [name, path.join(PKG, 'compat', file)]));
+  const compatFiles = options.compat === false ? [] : COMPAT_FILES
+    .filter(([, file]) => !exclude.has(file.split('/')[0]))
+    .map(([re, file]) => [re, path.join(PKG, 'compat', file)]);
   const rnDir = path.dirname(require.resolve('react-native/package.json', {paths: [projectRoot]}));
   const upstream = config.resolver && config.resolver.resolveRequest;
   const platforms = new Set([...(config.resolver?.platforms ?? ['ios', 'android']), 'webos']);
@@ -87,6 +98,12 @@ function withWebOS(config, options = {}) {
       if (variant) return {type: 'sourceFile', filePath: variant};
       const shim = compat.get(moduleName);
       if (shim) return {type: 'sourceFile', filePath: shim};
+      const resolved = next(context, moduleName, platform);
+      if (resolved.type === 'sourceFile' && compatFiles.length) {
+        const swap = compatFiles.find(([re]) => re.test(resolved.filePath));
+        if (swap) return {type: 'sourceFile', filePath: swap[1]};
+      }
+      return resolved;
     }
     return next(context, moduleName, platform);
   }
@@ -111,4 +128,4 @@ function withWebOS(config, options = {}) {
   };
 }
 
-module.exports = {withWebOS, COMPAT};
+module.exports = {withWebOS, COMPAT, COMPAT_FILES};

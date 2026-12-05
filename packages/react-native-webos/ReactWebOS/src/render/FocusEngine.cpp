@@ -147,15 +147,31 @@ void FocusEngine::update(const std::map<SurfaceId, std::unique_ptr<ViewTree>>& t
     lastCount = candidates_.size();
     std::printf("[focus] %zu focusable views\n", lastCount);
   }
+  // Forget preferred views that were unmounted or stopped being preferred: they count as new if
+  // they come back. Hidden ones (opacity 0, a screen under another) stay: shown again they
+  // don't take focus a second time (a screen returned to keeps the focus it had).
+  for (auto it = preferredSeen_.begin(); it != preferredSeen_.end();) {
+    bool still = false;
+    for (const auto& [sid, tree] : trees)
+      if (const HostView* v = tree->find(*it); v && v->view.props &&
+          static_cast<const ViewProps&>(*v->view.props).hasTVPreferredFocus) { still = true; break; }
+    it = still ? std::next(it) : preferredSeen_.erase(it);
+  }
   // a newly preferred view takes focus (like Android TV's hasTVPreferredFocus)
   for (const auto& c : candidates_) {
-    if (c.preferred && c.view.tag != lastPreferred_) {
-      lastPreferred_ = c.view.tag;
+    if (c.preferred && preferredSeen_.insert(c.view.tag).second) {
       setFocus(c.view.tag);
       return;
     }
   }
   if (focused_ >= 0 && find(focused_)) return;
+  // the focused view went: back to the latest one focused before that is still there
+  for (auto it = history_.rbegin(); it != history_.rend(); ++it)
+    if (*it != focused_ && find(*it)) {
+      std::printf("[focus] focused view gone: back to %d\n", *it);
+      setFocus(*it);
+      return;
+    }
   focused_ = -1;
   const Candidate* best = nullptr;
   for (const auto& c : candidates_) {
@@ -168,10 +184,16 @@ void FocusEngine::update(const std::map<SurfaceId, std::unique_ptr<ViewTree>>& t
 
 void FocusEngine::setFocus(Tag tag) {
   if (tag == focused_) return;
-  if (const Candidate* old = find(focused_))
-    std::static_pointer_cast<const BaseViewEventEmitter>(old->view.eventEmitter)->onBlur();
+  if (focusedEmitter_) std::static_pointer_cast<const BaseViewEventEmitter>(focusedEmitter_)->onBlur();
+  focusedEmitter_ = nullptr;
   focused_ = tag;
+  if (tag >= 0) {
+    history_.erase(std::remove(history_.begin(), history_.end(), tag), history_.end());
+    history_.push_back(tag);
+    if (history_.size() > 64) history_.erase(history_.begin());
+  }
   if (const Candidate* now = find(tag)) {
+    focusedEmitter_ = now->view.eventEmitter;
     for (int g : now->guides) guideLast_[guides_[size_t(g)].tag] = tag;
     std::static_pointer_cast<const BaseViewEventEmitter>(now->view.eventEmitter)->onFocus();
     if (reveal_ && !now->scrollers.empty()) reveal_(now->scrollers, now->frame);
@@ -258,7 +280,13 @@ bool FocusEngine::move(FocusDirection dir) {
       break;
     }
   }
-  if (!target || target->view.tag == focused_) return trap >= 0; // trapped: the key is used up
+  static const char* names[] = {"up", "down", "left", "right"};
+  if (!target || target->view.tag == focused_) {
+    std::printf("[focus] %s from %d (%.0f,%.0f): nothing that way\n", names[int(dir)], focused_, a.origin.x, a.origin.y);
+    return trap >= 0; // trapped: the key is used up
+  }
+  std::printf("[focus] %s %d (%.0f,%.0f) -> %d (%.0f,%.0f)\n", names[int(dir)], focused_, a.origin.x, a.origin.y,
+              target->view.tag, target->frame.origin.x, target->frame.origin.y);
   setFocus(target->view.tag);
   return true;
 }
