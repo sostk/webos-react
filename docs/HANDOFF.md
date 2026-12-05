@@ -61,6 +61,10 @@ packages/@react-native-webos/cli/     run-webos, dev-webos, log-webos, bundle-we
                                       package-webos, install-webos; `react-native-webos init`
 packages/@react-native-webos/template/ app template
 apps/hello/                           demo/test app (catalogue, TextInput, Alert, Luna, <Video>)
+apps/showcase/                        end-to-end app made with `react-native-webos init`: react-navigation
+                                      native-stack, react-query, FlashList, MMKV, react-native-video,
+                                      linear-gradient (Home with hero and rows, Details, Player, Photo,
+                                      Search); the soak target (`scripts/soak-tv.sh MIN OUT showcase`)
 apps/compat/                          which npm libraries work: one check per library (src/checks.js),
                                       "COMPAT <name> PASS|FAIL" and "COMPAT SUMMARY n/m" in the log
 patches/hermes/                       Intl on ICU's C API (applied by fetch-deps)
@@ -160,6 +164,8 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 | Text: FreeType, LG fonts, weights/italic, wrap, numberOfLines, script fallback, HarfBuzz | ✅ |
 | **Bidi (UAX #9 via SheenBidi)**: RTL, mixed direction, writingDirection, start/end align | ✅ webOS 24 VM and the TV |
 | Remote focus, BackHandler, Magic Remote pointer/click/wheel | ✅ |
+| Focus restore: when the focused view goes (a screen popped, unmounted, hidden) focus returns to the latest view focused before it that is still there (history of 64); `hasTVPreferredFocus` takes focus once per mount (or when the prop turns on), not again when its screen shows again; the previously focused view always gets `onBlur` | ✅ TV (`apps/showcase`: BACK from Details lands on the card it was opened from, the row's scroll kept) |
+| react-native-screens (react-navigation native-stack): its native `ScreenStack`/`Screen` swapped by file (`COMPAT_FILES` in metro.js, `compat/react-native-screens/`): only the top screen is shown; those under it stay mounted at opacity 0 (not painted, not focusable: before, every screen was drawn and focusable under the top one); `Screen` sends onWillAppear/onAppear/onDisappear. No transition animation; native headers are not drawn (use `headerShown: false` and your own) | ✅ TV (`apps/showcase`) |
 | ScrollView/FlatList, Image, fetch/XHR, WebSocket, Animated (native driver) | ✅ |
 | Luna bus (`Luna.call/subscribe`, media calls via a `com.webos.media.client.*` name) | ✅ |
 | TextInput (single line and `multiline`, `numberOfLines`, `submitBehavior`, TV keyboard; the UI pans above the keyboard), Alert, `Alert.prompt` | ✅ on the TV |
@@ -264,6 +270,15 @@ native approach on the TV's Qt5):**
      20 min of short navigation: 120-126 MB. The VM growth is likely its emulated GL stack (its
      driver memory is anonymous memory in our process; on the TV it is GPU mappings); not
      proven. Still to do: a 1-hour soak with video playback, and a 1-1.5 GB TV.
+   - **1-hour soak of `apps/showcase` (parked 2026-12-05):** `scripts/soak-tv.sh 60 /tmp/soak
+     showcase`. The first try ran 30 min flat (RSS 190-208 MB, anonymous 42-49 MB) but is not
+     valid: (a) after cycle 1 its ▲ presses no longer reached the hero, so "Play" opened a photo
+     and only one video was ever loaded. Unknown whether keys sent every 250 ms while rows
+     scroll move focus wrongly (a possible focus bug: candidate frames are computed after each
+     mount, not after a scroll) or the key route is just wrong; `[focus] up A (x,y) -> B (x,y)`
+     lines now log every move to find out. (b) Keys from the dev FIFO don't reset the TV's
+     screensaver timer (they never reach its input system), so outside video it showed the
+     screensaver after ~2 min; have dev keys reset it as real ones do before the next run.
 
 1. **Listen on the real TV** (needs a person in the room): launch with `{"cycle":true}`, open
    the player and listen for volume 0.3 at ~32 s, then mute at ~40 s. Everything else from the old
