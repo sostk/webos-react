@@ -42,11 +42,12 @@ step "pack"
 OUT=$(mktemp -d)
 for p in "${PKGS[@]}"; do (cd "$p" && npm pack --silent --pack-destination "$OUT" >/dev/null); done
 ls -la "$OUT"
-for t in "$OUT"/*.tgz; do
-  tar -tzf "$t" | grep -q '^package/LICENSE$' || fail "$(basename "$t") has no LICENSE"
+has() { grep -qx "package/$2" <<<"$(tar -tzf "$OUT/$1")"; } # (a listing read in full: pipefail)
+for t in react-native-webos-template react-native-webos-cli react-native-webos; do
+  has "$t-$V.tgz" LICENSE || fail "$t-$V.tgz has no LICENSE"
 done
-tar -tzf "$OUT"/react-native-webos-$V.tgz | grep -q '^package/runtime/rnwebos-release$' || fail "no release runtime in the pack"
-tar -tzf "$OUT"/react-native-webos-$V.tgz | grep -q '^package/THIRD_PARTY_NOTICES.md$' || fail "no THIRD_PARTY_NOTICES.md in the pack"
+has "react-native-webos-$V.tgz" runtime/rnwebos-release || fail "no release runtime in the pack"
+has "react-native-webos-$V.tgz" THIRD_PARTY_NOTICES.md || fail "no THIRD_PARTY_NOTICES.md in the pack"
 
 step "a new app from the packs (through a local registry, as from npm)"
 # Verdaccio on 127.0.0.1 holds the packs and proxies everything else to npm; nothing is published.
