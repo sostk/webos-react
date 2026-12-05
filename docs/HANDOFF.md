@@ -164,6 +164,7 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 | Text: FreeType, LG fonts, weights/italic, wrap, numberOfLines, script fallback, HarfBuzz | ✅ |
 | **Bidi (UAX #9 via SheenBidi)**: RTL, mixed direction, writingDirection, start/end align | ✅ webOS 24 VM and the TV |
 | Remote focus, BackHandler, Magic Remote pointer/click/wheel | ✅ |
+| `Keyboard`: `keyboardWillShow`/`DidShow`/`WillHide`/`DidHide` (DidShow when the TV reports the panel up; hides by the app or the TV), `endCoordinates` 0,620 1920×460 (0 high when hidden), `isVisible()`, `metrics()`; `Keyboard.dismiss()` ends the edit and hides the panel | ✅ TV (`{"screen":"input","noFocus":true,"dismissAfter":3000}`) |
 | Focus restore: when the focused view goes (a screen popped, unmounted, hidden) focus returns to the latest view focused before it that is still there (history of 64); `hasTVPreferredFocus` takes focus once per mount (or when the prop turns on), not again when its screen shows again; the previously focused view always gets `onBlur` | ✅ TV (`apps/showcase`: BACK from Details lands on the card it was opened from, the row's scroll kept) |
 | react-native-screens (react-navigation native-stack): its native `ScreenStack`/`Screen` swapped by file (`COMPAT_FILES` in metro.js, `compat/react-native-screens/`): only the top screen is shown; those under it stay mounted at opacity 0 (not painted, not focusable: before, every screen was drawn and focusable under the top one); `Screen` sends onWillAppear/onAppear/onDisappear. No transition animation; native headers are not drawn (use `headerShown: false` and your own) | ✅ TV (`apps/showcase`) |
 | ScrollView/FlatList, Image, fetch/XHR, WebSocket, Animated (native driver) | ✅ |
@@ -243,8 +244,14 @@ native approach on the TV's Qt5):**
   `packages/react-native-webos/modules` (a webOS platform file + modules.json).
 - A build-time firmware symbol check (webosbrew-ipk-verify against LG firmware dumps) for the
   runtime and modules.
-- `Keyboard` show/hide events and `Keyboard.dismiss()`, `AccessibilityInfo`, fonts shipped by the
-  app.
+- `Keyboard`: done (events and `dismiss()`, §6). **Open: the TV keyboard crash.** About 1 launch
+  in 5 the first `SDL_StartTextInput` dies with SIGSEGV in `wl_proxy_marshal_constructor+0x5` at an
+  odd, non-null address (LG's SDL uses an uninitialised or stale `text_model` proxy; it happened
+  5 s after launch, so the 2 s delay before the first show doesn't avoid it). LG's libSDL2 is
+  stripped and loads Wayland at runtime, so it can't be patched; the way out is our own client of
+  webOS's `text_model` protocol (`wayland-webos/text.xml` in the NDK sysroot), which also gives
+  the panel's real rect (`input_panel_rect`) and state.
+- `AccessibilityInfo`, fonts shipped by the app.
 
 
 0. **Real-app readiness** (from the webos-native-app-kit survey, GPL-3.0: its findings only, no

@@ -42,6 +42,10 @@ class SDLWindow {
   void showKeyboard(bool show);
   // the TV closed the keyboard panel on its own (not through showKeyboard(false))
   void setKeyboardClosedHandler(std::function<void()> h) { onKeyboardClosed_ = std::move(h); }
+  // The panel's visibility as RN's Keyboard events: WillShow when it is asked for, DidShow when the
+  // TV reports it up, WillHide + DidHide when it goes (hidden by the app or closed by the TV).
+  enum class KeyboardEvent { WillShow, DidShow, WillHide, DidHide };
+  void setKeyboardEventHandler(std::function<void(KeyboardEvent)> h) { onKeyboardEvent_ = std::move(h); }
   // The app's lifecycle as SDL reports it (measured on the webOS 6 VM, as on the C1): another app
   // or Home -> minimized + WILL/DIDENTERBACKGROUND + focus lost; back -> restored +
   // WILL/DIDENTERFOREGROUND + focus gained (also once after the first frame); an overlay such as
@@ -75,6 +79,8 @@ class SDLWindow {
   bool keyboardSeenUp_{false};  // SDL_IsScreenKeyboardShown reported it up since the last show
   Uint32 keyboardShownAt_{0}, keyboardCheckedAt_{0};
   std::function<void()> onKeyboardClosed_;
+  std::function<void(KeyboardEvent)> onKeyboardEvent_;
+  void keyboardEvent(KeyboardEvent e) { if (onKeyboardEvent_) onKeyboardEvent_(e); }
   std::function<void(Lifecycle)> onLifecycle_;
   void grabWaylandSurface();
   void initEgl();

@@ -704,6 +704,22 @@ int main(int argc, char** argv) {
         (*g_host)->emitDeviceEvent(folly::dynamic::array("appStateFocusChange", event == L::Focus));
       }
     });
+    // RN's Keyboard module (keyboardWillShow ... keyboardDidHide, as on Android/iOS). The panel's
+    // frame is fixed: the full width, from y 620 (the pan logic's panel top) to the bottom.
+    window.setKeyboardEventHandler([&](rnwebos::SDLWindow::KeyboardEvent ev) {
+      using E = rnwebos::SDLWindow::KeyboardEvent;
+      if (!g_host || !*g_host) return;
+      const bool showing = ev == E::WillShow || ev == E::DidShow;
+      auto frame = [](bool up) {
+        return folly::dynamic::object("screenX", 0)("screenY", up ? 620 : 1080)("width", 1920)("height", up ? 460 : 0);
+      };
+      const char* name = ev == E::WillShow ? "keyboardWillShow" : ev == E::DidShow ? "keyboardDidShow"
+                       : ev == E::WillHide ? "keyboardWillHide" : "keyboardDidHide";
+      std::printf("[keyboard] %s\n", name);
+      (*g_host)->emitDeviceEvent(folly::dynamic::array(name, folly::dynamic::object
+          ("startCoordinates", frame(!showing))("endCoordinates", frame(showing))
+          ("duration", ev == E::WillShow || ev == E::WillHide ? 250 : 0)("easing", "keyboard")("isEventFromThisApp", true)));
+    });
     window.setKeyboardClosedHandler([&] { // as BACK: the edit ends, a prompt keeps its dialog
       if (gl->dialog().isEditing()) gl->dialog().keyboardClosed();
       else if (gl->isEditing()) gl->endEditing(false);

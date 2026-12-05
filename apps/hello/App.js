@@ -1,5 +1,5 @@
 import React, {useEffect, useState, memo} from 'react';
-import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, Platform, Animated, Easing, TextInput, Alert, StyleSheet, TurboModuleRegistry, AppState, Linking, Modal, ActivityIndicator, Switch} from 'react-native';
+import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, Platform, Animated, Easing, TextInput, Alert, StyleSheet, TurboModuleRegistry, AppState, Linking, Modal, ActivityIndicator, Switch, Keyboard} from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import {Luna, Video, useKeepAwake, addRelaunchListener, useTVEventHandler, getPreviousCrash, launchApp, isAppInstalled} from 'react-native-webos';
 import AsyncStorage, {createAsyncStorage} from '@react-native-async-storage/async-storage';
@@ -149,12 +149,21 @@ function BidiScreen() {
 // launch with {"audioLanguage":"de"} (audio track), {"seekTo":30} (seek 3 s after load, onSeek),
 // {"audioLanguageLater":"fr"} (switch 8 s after load), {"loadTimeout":ms} (onError when the media never loads)
 // launch with {"screen":"input"} ({"prompt":"name"|"pin"|"later"} opens an Alert.prompt): multiline TextInput (grows / fixed numberOfLines), single line,
-// submitBehavior, and the events they send. {"noFocus":true}: no field starts focused (OK starts the edit)
-function InputScreen({prompt, noFocus}) {
+// submitBehavior, and the events they send. {"noFocus":true}: no field starts focused (OK starts the edit).
+// Keyboard events are logged; {"dismissAfter": ms}: Keyboard.dismiss() that long after the panel is up
+function InputScreen({prompt, noFocus, dismissAfter}) {
   const [log, setLog] = useState([]);
   const note = line => { console.log('input', line); setLog(l => [...l.slice(-7), line]); };
   // every TV key event is logged: each down should get its up, even one that starts an edit
   useTVEventHandler(evt => console.log('tv event', evt.eventType, evt.eventKeyAction === 0 ? 'down' : 'up', evt.keyCode));
+  useEffect(() => {
+    const subs = ['keyboardWillShow', 'keyboardDidShow', 'keyboardWillHide', 'keyboardDidHide'].map(name =>
+      Keyboard.addListener(name, e => {
+        console.log('keyboard', name, JSON.stringify(e.endCoordinates), 'isVisible', Keyboard.isVisible());
+        if (name === 'keyboardDidShow' && dismissAfter) setTimeout(() => { console.log('keyboard', 'dismiss()'); Keyboard.dismiss(); }, dismissAfter);
+      }));
+    return () => subs.forEach(s => s.remove());
+  }, [dismissAfter]);
   const [name, setName] = useState('Living room TV');
   const askName = () => Alert.prompt('Rename', 'A name for this TV', [
     {text: 'Cancel', style: 'cancel', onPress: t => note(`prompt cancel: ${JSON.stringify(t)}`)},
@@ -373,7 +382,7 @@ export default function App({launchParams = {}}) {
   if (launchParams.crash === 'render') return <ThrowOnRender />;
   if (launchParams.screen === 'bidi') return <BidiScreen />;
   if (launchParams.screen === 'focus') return <FocusScreen />;
-  if (launchParams.screen === 'input') return <InputScreen prompt={launchParams.prompt} noFocus={!!launchParams.noFocus} />;
+  if (launchParams.screen === 'input') return <InputScreen prompt={launchParams.prompt} noFocus={!!launchParams.noFocus} dismissAfter={launchParams.dismissAfter} />;
   if (launchParams.screen === 'components') return <ComponentsScreen openModal={!!launchParams.modal} />;
   const videoUri = launchParams.video || DEFAULT_VIDEO; // launch with {"video": URL} to try another file
   const [selected, setSelected] = useState(null);

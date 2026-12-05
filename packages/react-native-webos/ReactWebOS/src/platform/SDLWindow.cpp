@@ -155,11 +155,17 @@ void SDLWindow::applyKeyboard() {
     if (now - keyboardCheckedAt_ < 250) return;
     keyboardCheckedAt_ = now;
     bool up = SDL_IsScreenKeyboardShown(window_);
-    if (up) { keyboardSeenUp_ = true; return; }
+    if (up) {
+      if (!keyboardSeenUp_) keyboardEvent(KeyboardEvent::DidShow);
+      keyboardSeenUp_ = true;
+      return;
+    }
     if (!keyboardSeenUp_ && now - keyboardShownAt_ < 3000) return; // still rising
     std::printf("[keyboard] closed by the TV\n");
     SDL_StopTextInput();
     keyboardShown_ = keyboardWanted_ = false;
+    keyboardEvent(KeyboardEvent::WillHide);
+    keyboardEvent(KeyboardEvent::DidHide);
     if (onKeyboardClosed_) onKeyboardClosed_();
     return;
   }
@@ -168,6 +174,8 @@ void SDLWindow::applyKeyboard() {
     SDL_StopTextInput();
     keyboardShown_ = false;
     std::printf("[keyboard] hide\n");
+    keyboardEvent(KeyboardEvent::WillHide);
+    keyboardEvent(KeyboardEvent::DidHide);
     return;
   }
   // Not in the window's first seconds either: a show right after launch (an autoFocus input, a
@@ -189,6 +197,7 @@ void SDLWindow::applyKeyboard() {
   keyboardShown_ = true;
   keyboardSeenUp_ = false;
   keyboardShownAt_ = keyboardCheckedAt_ = SDL_GetTicks();
+  keyboardEvent(KeyboardEvent::WillShow);
 }
 
 uint32_t webKeyCode(const RemoteKey& k) {
