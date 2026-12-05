@@ -79,6 +79,10 @@ class GLPainter {
   // CSS filter's colour functions for what is drawn next: a 4x5 matrix, rows r, g, b, a of
   // (r, g, b, a, constant) on straight colour; null: none.
   void setColorFilter(const float* m20);
+  // CSS filter blur(): what is drawn between these is drawn offscreen, blurred (sigma in pixels)
+  // and composited, as one call (partial redraw sees any change inside it). Nest freely.
+  void pushBlur(float sigma);
+  void popBlur();
 
   // Text: glyphs are rasterised on demand into an alpha atlas; drawGlyphs batches one paragraph.
   struct GlyphQuad { int face; uint32_t glyph; float pixelSize; float x, y; RGBA color; }; // x = pen, y = baseline (px)
@@ -97,7 +101,7 @@ class GLPainter {
                     float opacity);
 
  private:
-  enum class Kind : uint8_t { Box, Hole, Glyphs, Image, Shadow, Gradient };
+  enum class Kind : uint8_t { Box, Hole, Glyphs, Image, Shadow, Gradient, Layer };
   struct Cmd {
     Kind kind;
     Mat4 model;
@@ -114,6 +118,26 @@ class GLPainter {
     uint64_t hash = 0;
   };
   bool record(Cmd& c, float x0, float y0, float x1, float y1); // local rect -> bbox; false if empty
+  // blur layers: their calls (recorded into them while open), sigma, the clip when opened
+  struct LayerRec { std::vector<Cmd> cmds; float sigma{0}; int clip[4]{}; float roundClip[8]{}; };
+  std::vector<LayerRec> layers_;
+  std::vector<size_t> openLayers_; // SIZE_MAX: a blur too small to draw (not a layer)
+  std::vector<Cmd>& recording() { return openLayers_.empty() || openLayers_.back() == SIZE_MAX ? cmdsTarget() : layers_[openLayers_.back()].cmds; }
+  std::vector<Cmd>& cmdsTarget(); // the innermost real layer's calls, or the frame's
+  // where calls are drawn: the window / retained frame, or a layer's texture (screen pixels ->
+  // target: (p - origin) / scale), height in target pixels
+  struct Target { GLuint fbo{0}; float ox{0}, oy{0}, k{1}; int w{0}, h{0}; };
+  Target target_;
+  void bindTarget(const Target& t);
+  void scissorScreen(int x0, int y0, int x1, int y1);
+  void execCmd(const Cmd& c, int x0, int y0, int x1, int y1);
+  void drawLayer(const Cmd& c, int depth, int x0, int y0, int x1, int y1);
+  struct LayerTex { GLuint tex[2]{}, fbo[2]{}; int w{0}, h{0}; };
+  std::vector<LayerTex> layerTex_; // per nesting depth
+  GLuint blurProgram_{0}, compositeProgram_{0};
+  GLint blTex_{-1}, blStep_{-1}, blSigma_{-1}, blScale_{-1};
+  GLint coProj_{-1}, coModel_{-1}, coSize_{-1}, coTex_{-1}, coMap_{-1};
+
   void execBox(const Mat4& model, const BoxStyle& style);
   void execHole(const Mat4& model, float width, float height, const float radii[4]);
   void execGlyphs(const Mat4& model, const std::vector<GlyphQuad>& glyphs, float opacity);
@@ -143,7 +167,7 @@ class GLPainter {
   struct ClipLocations { GLint clip{-1}, radii{-1}, fbH{-1}, filterM{-1}, filterB{-1}, filterOn{-1}; };
   static ClipLocations clipLocations(GLuint program);
   void applyClip(const ClipLocations& l);
-  ClipLocations boxClip_, textClip_, imageClip_, shadowClip_, gradientClip_;
+  ClipLocations boxClip_, textClip_, imageClip_, shadowClip_, gradientClip_, compositeClip_;
   RGBA clear_{}, prevClear_{-1, -1, -1, -1};
   int fbWidth_{0};
   bool forceFull_{false}, showDamage_{false}, needFull_{true}, windowPreserved_{false};

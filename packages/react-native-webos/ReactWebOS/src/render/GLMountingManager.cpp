@@ -6,6 +6,7 @@
 #include "../components/video/WebOSVideoSurface.h"
 #include "../components/lottie/LottieAnimationView.h"
 #include "../components/svg/WebOSSvg.h"
+#include "../components/view/WebOSView.h"
 #include "../modules/MediaPlayerModule.h"
 #include "../platform/VideoPlane.h"
 #include "../text/TextLayout.h"
@@ -361,8 +362,9 @@ bool GLMountingManager::render(int fbWidth, int fbHeight, float scale) {
 // --- CSS filter's colour functions (the Filter Effects spec's matrices, as browsers use): each a
 // 4x5 matrix on straight colour, rows r, g, b, a of (r, g, b, a, constant). A chain composes into
 // one matrix, and a filtered view's matrix composes with its filtered ancestors', so every draw
-// in the subtree costs one matrix multiply in its shader. blur() needs the subtree drawn offscreen:
-// not done. opacity() is the view's opacity; drop-shadow() is drawn as its box's shadow.
+// in the subtree costs one matrix multiply in its shader. blur() draws the box and subtree
+// offscreen and blurs it (GLPainter::pushBlur). opacity() is the view's opacity; drop-shadow()
+// is drawn as its box's shadow.
 namespace {
 using CM = std::array<float, 20>;
 CM cmIdentity() { return {1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0}; }
@@ -433,13 +435,14 @@ bool cmOf(const FilterFunction& f, CM& out) {
 // Pushes a view's colour filter (composed with the enclosing ones) for its box and subtree.
 struct FilterScope {
   GLMountingManager* gl;
-  bool pushed = false;
+  bool pushed = false, blurred = false;
   ~FilterScope() {
+    if (blurred) gl->painter_.popBlur();
     if (!pushed) return;
     gl->filterStack_.pop_back();
     gl->painter_.setColorFilter(gl->filterStack_.empty() ? nullptr : gl->filterStack_.back().data());
   }
-  void push(const std::vector<FilterFunction>& filters, float& opacity) {
+  void push(const std::vector<FilterFunction>& filters, float& opacity, float scale) {
     CM m = cmIdentity();
     bool any = false;
     for (const auto& f : filters) {
@@ -447,10 +450,17 @@ struct FilterScope {
         opacity *= std::clamp(float(std::get<Float>(f.parameters)), 0.0f, 1.0f);
         continue;
       }
-      if (f.type == FilterType::Blur) {
-        static bool warned = false;
-        if (!warned) std::fprintf(stderr, "[paint] filter: blur() is not drawn on webOS yet\n");
-        warned = true;
+      if (f.type == FilterType::Blur && std::holds_alternative<Float>(f.parameters)) {
+        if (!blurred) { // (one blur a view: a second in the chain adds to it as Gaussians do)
+          float sigma = 0;
+          for (const auto& b : filters)
+            if (b.type == FilterType::Blur && std::holds_alternative<Float>(b.parameters)) {
+              float s = float(std::get<Float>(b.parameters)) * scale;
+              sigma = std::sqrt(sigma * sigma + s * s);
+            }
+          gl->painter_.pushBlur(sigma);
+          blurred = true;
+        }
         continue;
       }
       CM one;
@@ -482,7 +492,7 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
     const DirectProps* dp = nullptr;
     if (auto it = direct_.find(sv.tag); it != direct_.end()) dp = &it->second;
     opacity *= (dp && dp->opacity) ? *dp->opacity : props.opacity;
-    if (!props.filter.empty()) filterScope.push(props.filter, opacity);
+    if (!props.filter.empty()) filterScope.push(props.filter, opacity, scale);
     if (opacity <= 0.001f) return;
     const Transform& transform = (dp && dp->transform) ? *dp->transform : props.transform;
     if (transform != Transform::Identity()) {
@@ -531,7 +541,11 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
       }
       if (clips || node.children.empty()) return;
     }
-    if (visible) paintBox(props, model, box, scale);
+    if (visible) {
+      float elevation = std::strcmp(sv.componentName, "View") == 0
+          ? float(static_cast<const WebOSViewProps&>(*sv.props).elevation) : 0.0f;
+      paintBox(props, model, box, scale, elevation);
+    }
     if (!visible) {
     } else if (sv.state && std::strcmp(sv.componentName, "Paragraph") == 0) paintParagraph(sv, model, opacity, scale);
     else if (std::strcmp(sv.componentName, "Image") == 0) paintImage(sv, model, box.radii, opacity, scale);
@@ -701,7 +715,8 @@ static bool toGradient(const BackgroundImage& image, float w, float h, float sca
   return g.count > 0;
 }
 
-void GLMountingManager::paintBox(const ViewProps& props, const Mat4& model, const BoxStyle& box, float scale) {
+void GLMountingManager::paintBox(const ViewProps& props, const Mat4& model, const BoxStyle& box, float scale,
+                                 float elevation) {
   const float w = box.width, h = box.height;
   bool hasBorder = box.border.a > 0 && (box.borderWidths[0] > 0 || box.borderWidths[1] > 0 ||
                                         box.borderWidths[2] > 0 || box.borderWidths[3] > 0);
@@ -742,6 +757,34 @@ void GLMountingManager::paintBox(const ViewProps& props, const Mat4& model, cons
     if (!it->inset)
       shadowOf(it->offsetX * scale, it->offsetY * scale, it->spreadDistance * scale, it->blurRadius * scale, it->color,
                ShadowStyle::Outer);
+  // Android's elevation, as Android casts it: only from a view with a background (its outline),
+  // and not when the view sets boxShadow or iOS's shadow* (an app styled for both platforms).
+  // Two shadows, in shadowColor when set: an ambient one around the view, and a key one from a
+  // light above the top of the screen, so its offset grows the lower the view sits (as Android's
+  // spot shadow; the light's height is Android's 600 dp, our 1080-point screen being 540 dp).
+  if (elevation > 0 && box.fill.a > 0 && props.boxShadow.empty() && props.shadowOpacity <= 0) {
+    const float e = elevation * scale;
+    const float centreY = model[13] + model[5] * h / 2; // screen pixels
+    const float screenH = float(fbHeight_) > 0 ? float(fbHeight_) : 1080 * scale;
+    const float lightZ = 1200 * scale;                    // 600 dp at 2 px a dp
+    RGBA c = props.shadowColor ? toRGBA(props.shadowColor) : RGBA{0, 0, 0, 1};
+    auto cast = [&](float dy, float blur, float alpha) {
+      ShadowStyle s;
+      s.mode = ShadowStyle::Outer;
+      s.rect[0] = 0; s.rect[1] = dy; s.rect[2] = w; s.rect[3] = h;
+      std::copy(box.radii, box.radii + 4, s.radii);
+      std::copy(box.radii, box.radii + 4, s.boxRadii);
+      s.box[2] = w; s.box[3] = h;
+      s.color = c;
+      s.color.a *= alpha;
+      s.sigma = blur / 2;
+      s.opacity = box.opacity;
+      painter_.drawShadow(model, s);
+    };
+    cast(e * 0.25f, e * 0.6f, 0.12f);                                       // ambient
+    cast(e * 2 * std::clamp(centreY / screenH, 0.0f, 1.0f) * screenH / lightZ + e * 0.15f,
+         e * 1.4f, 0.28f);                                                  // key
+  }
   // iOS's shadow*: follows a view with a background or border (a layer's content), not cut by it
   if (props.shadowOpacity > 0 && (box.fill.a > 0 || hasBorder)) {
     RGBA c = props.shadowColor ? toRGBA(props.shadowColor) : RGBA{0, 0, 0, 1};

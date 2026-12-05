@@ -114,7 +114,9 @@ class GLMountingManager : public facebook::react::IMountingManager {
   void paintParagraph(const facebook::react::ShadowView& sv, const Mat4& model, float opacity, float scale);
   void paint(const ViewTree& tree, const HostView& node, const Mat4& parent, float opacity, float scale);
   // A view's box in CSS order: outer shadows, background colour, gradients, inset shadows, border.
-  void paintBox(const facebook::react::ViewProps& props, const Mat4& model, const BoxStyle& box, float scale);
+  // elevation: Android's (View only; WebOSViewProps), drawn as its shadows
+  void paintBox(const facebook::react::ViewProps& props, const Mat4& model, const BoxStyle& box, float scale,
+                float elevation = 0);
 
   // Paragraph layouts by Text view, reused while its state (text + attributes), width and scale
   // are the same: laying text out (shaping, bidi, wrapping) was ~40% of a frame. The state is held

@@ -88,7 +88,6 @@ function withWebOS(config, options = {}) {
     const next = upstream ?? context.resolveRequest;
     if (platform === 'webos') {
       let origin = context.originModulePath;
-      const fromVariant = isVariant(origin) ? origin : null;
       // a variant's own relative imports resolve as if it lived inside react-native
       if (isVariant(origin)) {
         origin = path.join(rnDir, path.relative(PKG, origin).replace(/\.webos\.js$/, '.js'));
@@ -100,9 +99,7 @@ function withWebOS(config, options = {}) {
       } else if (moduleName.startsWith('react-native/')) {
         target = path.join(rnDir, moduleName.slice('react-native/'.length));
       }
-      let variant = target && variantFor(rnDir, target);
-      // a variant that wraps react-native's own file imports it by its own name ('./View')
-      if (variant && variant === fromVariant) variant = null;
+      const variant = target && variantFor(rnDir, target);
       if (variant) return {type: 'sourceFile', filePath: variant};
       const shim = compat.get(moduleName);
       if (shim) return {type: 'sourceFile', filePath: shim};

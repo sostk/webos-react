@@ -420,6 +420,49 @@ function EffectsScreen() {
   );
 }
 
+// {"screen":"blur"}: filter blur() (offscreen, nested, large radius) and elevation shadows at the
+// top and bottom of the screen (Android's offset grows lower down)
+function BlurScreen() {
+  const img = {uri: 'https://picsum.photos/seed/rnwebos-fx/320/200'};
+  const label = {color: '#cdd6e0', fontSize: 22, marginTop: 8};
+  const content = (
+    <View style={{alignItems: 'center'}}>
+      <Image source={img} style={{width: 240, height: 150, borderRadius: 10}} />
+      <Text style={{color: '#ff6a3d', fontSize: 28, fontWeight: 'bold', marginTop: 6}}>Blurred text</Text>
+    </View>
+  );
+  const tile = (name, filter, inner) => (
+    <View key={name} style={{alignItems: 'center'}}>
+      <View style={{filter}}>{inner ?? content}</View>
+      <Text style={label}>{name}</Text>
+    </View>
+  );
+  const cards = y => (
+    <View style={{position: 'absolute', left: 0, right: 0, top: y, flexDirection: 'row', justifyContent: 'center', gap: 60,
+      backgroundColor: '#cfd8e3', paddingVertical: 30}}>
+      {[4, 12, 24].map(e => (
+        <View key={e} style={{width: 220, height: 90, backgroundColor: '#fff', borderRadius: 12, elevation: e, alignItems: 'center', justifyContent: 'center'}}>
+          <Text style={{fontSize: 24, color: '#123'}}>elevation {e}</Text>
+        </View>
+      ))}
+    </View>
+  );
+  return (
+    <View style={{flex: 1, backgroundColor: '#0b1016'}}>
+      {cards(0)}
+      <View style={{flexDirection: 'row', gap: 40, paddingHorizontal: 60, top: 200}}>
+        {tile('none', undefined)}
+        {tile('blur(2px)', 'blur(2px)')}
+        {tile('blur(8px)', 'blur(8px)')}
+        {tile('blur(24px)', 'blur(24px)')}
+        {tile('nested 2 + 6', 'blur(2px)', <View style={{filter: 'blur(6px)'}}>{content}</View>)}
+        {tile('blur + grayscale', 'blur(4px) grayscale(1)')}
+      </View>
+      {cards(900)}
+    </View>
+  );
+}
+
 // {"screen":"fonts"}: fonts the app ships (assets/fonts via react-native.config.js): DejaVu Serif
 // Regular and Bold, asked for by family + weight/style, PostScript name and file name
 function FontsScreen() {
@@ -494,6 +537,7 @@ export default function App({launchParams = {}}) {
   if (launchParams.screen === 'focus') return <FocusScreen />;
   if (launchParams.screen === 'fonts') return <FontsScreen />;
   if (launchParams.screen === 'effects') return <EffectsScreen />;
+  if (launchParams.screen === 'blur') return <BlurScreen />;
   if (launchParams.screen === 'input') return <InputScreen prompt={launchParams.prompt} noFocus={!!launchParams.noFocus} dismissAfter={launchParams.dismissAfter} />;
   if (launchParams.screen === 'components') return <ComponentsScreen openModal={!!launchParams.modal} />;
   const videoUri = launchParams.video || DEFAULT_VIDEO; // launch with {"video": URL} to try another file

@@ -185,6 +185,42 @@ void main() {
   gl_FragColor = filt(c) * (mask * uOpacity * clipMask());
 })";
 
+// blur(): one pass of a separable Gaussian over a layer's texture (uStep: one texel along the
+// pass's axis), 25 taps: sigma up to 4 texels (larger blurs are drawn at a lower resolution).
+static const char* kBlurVS = R"(
+attribute vec2 aPos;
+uniform vec2 uScale;           // the layer's part of the texture
+varying vec2 vUV;
+void main() { vUV = aPos * uScale; gl_Position = vec4(aPos * 2.0 - 1.0, 0.0, 1.0); }
+)";
+static const char* kBlurFS = R"(
+precision mediump float;
+varying vec2 vUV;
+uniform sampler2D uTex;
+uniform vec2 uStep;
+uniform float uSigma;
+void main() {
+  vec4 sum = vec4(0.0);
+  float total = 0.0;
+  for (int i = -12; i <= 12; ++i) {
+    float x = float(i);
+    float w = exp(-x * x / (2.0 * uSigma * uSigma));
+    sum += texture2D(uTex, vUV + uStep * x) * w;
+    total += w;
+  }
+  gl_FragColor = sum / total;
+})";
+// a blurred layer back onto its target: box pixels -> the layer's texels (drawn upside down)
+static const char* kCompositeFS = R"(
+precision mediump float;
+varying vec2 vLocal;
+uniform sampler2D uTex;
+uniform vec4 uMap;             // scale (screen px per texel), texture w, h, layer height in texels
+void main() {
+  vec2 uv = vec2(vLocal.x / uMap.x / uMap.y, (uMap.w - vLocal.y / uMap.x) / uMap.z);
+  gl_FragColor = texture2D(uTex, uv) * clipMask();
+})";
+
 static const char* kBlitVS = R"(
 attribute vec2 aPos;
 varying vec2 vUV;
@@ -312,6 +348,33 @@ bool GLPainter::init() {
     gradientClip_ = clipLocations(gradientProgram_);
   }
 
+  {
+    GLuint p = glCreateProgram();
+    glAttachShader(p, compile(GL_VERTEX_SHADER, kBlurVS));
+    glAttachShader(p, compile(GL_FRAGMENT_SHADER, kBlurFS));
+    glBindAttribLocation(p, 0, "aPos");
+    glLinkProgram(p);
+    GLint linked = 0;
+    glGetProgramiv(p, GL_LINK_STATUS, &linked);
+    if (linked) {
+      blurProgram_ = p;
+      blTex_ = glGetUniformLocation(p, "uTex");
+      blStep_ = glGetUniformLocation(p, "uStep");
+      blSigma_ = glGetUniformLocation(p, "uSigma");
+      blScale_ = glGetUniformLocation(p, "uScale");
+    } else {
+      std::fprintf(stderr, "[gl] blur program link failed\n");
+    }
+  }
+  if ((compositeProgram_ = link(kCompositeFS, "composite"))) {
+    coProj_ = glGetUniformLocation(compositeProgram_, "uProj");
+    coModel_ = glGetUniformLocation(compositeProgram_, "uModel");
+    coSize_ = glGetUniformLocation(compositeProgram_, "uSize");
+    coTex_ = glGetUniformLocation(compositeProgram_, "uTex");
+    coMap_ = glGetUniformLocation(compositeProgram_, "uMap");
+    compositeClip_ = clipLocations(compositeProgram_);
+  }
+
   blitProgram_ = glCreateProgram();
   glAttachShader(blitProgram_, compile(GL_VERTEX_SHADER, kBlitVS));
   glAttachShader(blitProgram_, compile(GL_FRAGMENT_SHADER, kBlitFS));
@@ -340,9 +403,19 @@ GLPainter::ClipLocations GLPainter::clipLocations(GLuint program) {
 
 void GLPainter::applyClip(const ClipLocations& l) {
   if (l.clip < 0) return;
-  glUniform4fv(l.clip, 1, curClip_);
-  glUniform4fv(l.radii, 1, curClip_ + 4);
-  glUniform1f(l.fbH, float(fbHeight_));
+  if (target_.fbo == 0 && target_.k == 1 && target_.ox == 0 && target_.oy == 0) {
+    glUniform4fv(l.clip, 1, curClip_);
+    glUniform4fv(l.radii, 1, curClip_ + 4);
+    glUniform1f(l.fbH, float(fbHeight_));
+  } else { // in a layer's texture: its origin and scale
+    const float k = target_.k;
+    float r[4] = {(curClip_[0] - target_.ox) / k, (curClip_[1] - target_.oy) / k, curClip_[2] < 0 ? -1 : curClip_[2] / k,
+                  curClip_[3] / k};
+    float rr[4] = {curClip_[4] / k, curClip_[5] / k, curClip_[6] / k, curClip_[7] / k};
+    glUniform4fv(l.clip, 1, r);
+    glUniform4fv(l.radii, 1, rr);
+    glUniform1f(l.fbH, float(target_.h));
+  }
   if (l.filterOn >= 0) {
     const float* f = curFilter_;
     glUniform1f(l.filterOn, f ? 1.0f : 0.0f);
@@ -574,6 +647,177 @@ void GLPainter::beginFrame(int w, int h, RGBA clear) {
   clip_[2] = clip_[3] = -1;
   roundClip_[2] = -1;
   filterOn_ = false;
+  layers_.clear();
+  openLayers_.clear();
+}
+
+std::vector<GLPainter::Cmd>& GLPainter::cmdsTarget() {
+  for (auto it = openLayers_.rbegin(); it != openLayers_.rend(); ++it)
+    if (*it != SIZE_MAX) return layers_[*it].cmds;
+  return cmds_;
+}
+
+void GLPainter::pushBlur(float sigma) {
+  if (sigma < 0.5f || !blurProgram_ || !compositeProgram_) { openLayers_.push_back(SIZE_MAX); return; }
+  LayerRec l;
+  l.sigma = sigma;
+  std::copy(clip_, clip_ + 4, l.clip);
+  std::copy(roundClip_, roundClip_ + 8, l.roundClip);
+  layers_.push_back(std::move(l));
+  openLayers_.push_back(layers_.size() - 1);
+}
+
+void GLPainter::popBlur() {
+  if (openLayers_.empty()) return;
+  size_t idx = openLayers_.back();
+  openLayers_.pop_back();
+  if (idx == SIZE_MAX || layers_[idx].cmds.empty()) return;
+  const LayerRec& l = layers_[idx];
+  int b[4] = {1 << 30, 1 << 30, -(1 << 30), -(1 << 30)};
+  uint64_t h = mixv(1469598103934665603ull, Kind::Layer);
+  h = mixv(h, l.sigma);
+  for (const auto& c : l.cmds) {
+    b[0] = std::min(b[0], c.bbox[0]); b[1] = std::min(b[1], c.bbox[1]);
+    b[2] = std::max(b[2], c.bbox[2]); b[3] = std::max(b[3], c.bbox[3]);
+    h = mixv(h, c.hash);
+  }
+  // the blur spreads 3 sigma outward, within the clip the layer was opened in and the screen
+  const int e = int(std::ceil(l.sigma * 3)) + 1;
+  b[0] -= e; b[1] -= e; b[2] += e; b[3] += e;
+  int cx0 = 0, cy0 = 0, cx1 = fbWidth_, cy1 = fbHeight_;
+  if (l.clip[2] >= 0) {
+    cx0 = std::max(cx0, l.clip[0]); cy0 = std::max(cy0, l.clip[1]);
+    cx1 = std::min(cx1, l.clip[0] + l.clip[2]); cy1 = std::min(cy1, l.clip[1] + l.clip[3]);
+  }
+  b[0] = std::max(b[0], cx0); b[1] = std::max(b[1], cy0); b[2] = std::min(b[2], cx1); b[3] = std::min(b[3], cy1);
+  if (b[0] >= b[2] || b[1] >= b[3]) return;
+  Cmd c{Kind::Layer, mat4Identity(), {}};
+  c.glyphs = uint32_t(idx);
+  std::copy(b, b + 4, c.bbox);
+  std::copy(l.clip, l.clip + 4, c.clip);
+  std::copy(l.roundClip, l.roundClip + 8, c.roundClip);
+  if (c.roundClip[2] >= 0) h = mix(h, c.roundClip, sizeof c.roundClip);
+  c.hash = mix(h, c.bbox, sizeof c.bbox);
+  recording().push_back(c);
+}
+
+void GLPainter::bindTarget(const Target& t) {
+  target_ = t;
+  glBindFramebuffer(GL_FRAMEBUFFER, t.fbo);
+  glViewport(0, 0, t.w, t.h);
+  // screen pixels (top-left origin) -> clip space of this target
+  const float W = t.w * t.k, H = t.h * t.k;
+  proj_ = {2.0f / W, 0, 0, 0, 0, -2.0f / H, 0, 0, 0, 0, -1.0f / 4096.0f, 0,
+           -1 - 2 * t.ox / W, 1 + 2 * t.oy / H, 0, 1};
+  boxActive_ = false;
+}
+
+void GLPainter::scissorScreen(int x0, int y0, int x1, int y1) {
+  const Target& t = target_;
+  int tx0 = int(std::floor((x0 - t.ox) / t.k)), ty0 = int(std::floor((y0 - t.oy) / t.k));
+  int tx1 = int(std::ceil((x1 - t.ox) / t.k)), ty1 = int(std::ceil((y1 - t.oy) / t.k));
+  glScissor(tx0, t.h - ty1, std::max(0, tx1 - tx0), std::max(0, ty1 - ty0));
+}
+
+void GLPainter::execCmd(const Cmd& c, int x0, int y0, int x1, int y1) {
+  scissorScreen(x0, y0, x1, y1); // = clip ∩ damage (bbox is inside the clip)
+  curClip_ = c.roundClip;
+  curFilter_ = c.hasFilter ? c.filter : nullptr;
+  switch (c.kind) {
+    case Kind::Box: execBox(c.model, c.box); break;
+    case Kind::Hole: execHole(c.model, c.box.width, c.box.height, c.box.radii); break;
+    case Kind::Glyphs: execGlyphs(c.model, glyphPool_[c.glyphs], c.opacity); break;
+    case Kind::Image: execImage(c.model, c.box.width, c.box.height, c.box.radii, c.texture, c.dest, c.opacity); break;
+    case Kind::Shadow: execShadow(c.model, c.box, shadows_[c.glyphs]); break;
+    case Kind::Gradient: execGradient(c.model, c.box, gradients_[c.glyphs], c.opacity); break;
+    case Kind::Layer: {
+      static int depth = 0;
+      ++depth;
+      drawLayer(c, depth - 1, x0, y0, x1, y1);
+      --depth;
+      break;
+    }
+  }
+}
+
+// A blur layer: its calls drawn into a texture (at 1/k resolution, k so that sigma <= 4 texels),
+// blurred horizontally then vertically, and composited into the current target within the
+// region (x0..y1, screen pixels).
+void GLPainter::drawLayer(const Cmd& c, int depth, int x0, int y0, int x1, int y1) {
+  const LayerRec& l = layers_[c.glyphs];
+  const float k = std::clamp(std::ceil(l.sigma / 4.0f), 1.0f, 8.0f);
+  const int lw = c.bbox[2] - c.bbox[0], lh = c.bbox[3] - c.bbox[1];
+  const int tw = std::max(1, int(std::ceil(lw / k))), th = std::max(1, int(std::ceil(lh / k)));
+  if (int(layerTex_.size()) <= depth) layerTex_.resize(depth + 1);
+  LayerTex& lt = layerTex_[depth];
+  if (lt.w < tw || lt.h < th) { // grow (both textures), never shrink
+    const int nw = std::max(lt.w, tw), nh = std::max(lt.h, th);
+    for (int i = 0; i < 2; ++i) {
+      if (!lt.tex[i]) { glGenTextures(1, &lt.tex[i]); glGenFramebuffers(1, &lt.fbo[i]); }
+      glBindTexture(GL_TEXTURE_2D, lt.tex[i]);
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, nw, nh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+      glBindFramebuffer(GL_FRAMEBUFFER, lt.fbo[i]);
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, lt.tex[i], 0);
+    }
+    lt.w = nw;
+    lt.h = nh;
+    glBindFramebuffer(GL_FRAMEBUFFER, target_.fbo);
+  }
+  const Target outer = target_;
+  const float* outerClip = curClip_;
+  const float* outerFilter = curFilter_;
+  // 1. the calls, into texture 0 (cleared whole: the blur reads past the layer's edge)
+  auto clearWhole = [&](int i) {
+    glBindFramebuffer(GL_FRAMEBUFFER, lt.fbo[i]);
+    glScissor(0, 0, lt.w, lt.h);
+    glClearColor(0, 0, 0, 0);
+    glClear(GL_COLOR_BUFFER_BIT);
+  };
+  clearWhole(1);
+  clearWhole(0);
+  bindTarget({lt.fbo[0], float(c.bbox[0]), float(c.bbox[1]), k, tw, th});
+  for (const Cmd& ch : l.cmds) execCmd(ch, ch.bbox[0], ch.bbox[1], ch.bbox[2], ch.bbox[3]);
+  // 2. blur: 0 -> 1 horizontally, 1 -> 0 vertically, over the layer's part
+  glDisable(GL_BLEND);
+  glUseProgram(blurProgram_);
+  glUniform1i(blTex_, 0);
+  glUniform1f(blSigma_, std::max(0.5f, l.sigma / k));
+  glUniform2f(blScale_, float(tw) / lt.w, float(th) / lt.h);
+  bindQuad();
+  glActiveTexture(GL_TEXTURE0);
+  for (int pass = 0; pass < 2; ++pass) {
+    glBindFramebuffer(GL_FRAMEBUFFER, lt.fbo[1 - pass]);
+    glViewport(0, 0, tw, th);
+    glScissor(0, 0, tw, th);
+    glBindTexture(GL_TEXTURE_2D, lt.tex[pass]);
+    glUniform2f(blStep_, pass == 0 ? 1.0f / lt.w : 0.0f, pass == 0 ? 0.0f : 1.0f / lt.h);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  }
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+  // 3. back onto the target it belongs to
+  bindTarget(outer);
+  curClip_ = outerClip;
+  curFilter_ = nullptr;
+  scissorScreen(x0, y0, x1, y1);
+  glUseProgram(compositeProgram_);
+  Mat4 model = mat4Translate(float(c.bbox[0]), float(c.bbox[1]));
+  glUniformMatrix4fv(coProj_, 1, GL_FALSE, proj_.data());
+  glUniformMatrix4fv(coModel_, 1, GL_FALSE, model.data());
+  glUniform2f(coSize_, float(lw), float(lh));
+  glUniform4f(coMap_, k, float(lt.w), float(lt.h), float(th));
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, lt.tex[0]);
+  glUniform1i(coTex_, 0);
+  applyClip(compositeClip_);
+  bindQuad();
+  glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  boxActive_ = false;
+  curFilter_ = outerFilter;
 }
 
 void GLPainter::setScissor(int x, int y, int w, int h) {
@@ -616,7 +860,7 @@ bool GLPainter::record(Cmd& c, float x0, float y0, float x1, float y1) {
   if (c.roundClip[2] >= 0) h = mix(h, c.roundClip, sizeof c.roundClip);
   if (c.hasFilter) h = mix(h, c.filter, sizeof c.filter);
   c.hash = mixv(h, c.hash); // the caller's extra content hash (glyphs, image version)
-  cmds_.push_back(c);
+  recording().push_back(c);
   return true;
 }
 
@@ -795,33 +1039,20 @@ bool GLPainter::endFrame() {
   lastDamage_ = float(sum) / float(std::max(1L, area(screen)));
   if (damage.empty()) return false; // nothing changed: keep showing the last frame
 
-  glBindFramebuffer(GL_FRAMEBUFFER, retained ? fbo_ : 0);
-  glViewport(0, 0, fbWidth_, fbHeight_);
+  bindTarget({retained ? fbo_ : 0, 0, 0, 1, fbWidth_, fbHeight_});
   glEnable(GL_BLEND);
   glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); // premultiplied alpha
-  // pixels (top-left origin) -> clip space
-  proj_ = {2.0f / fbWidth_, 0, 0, 0, 0, -2.0f / fbHeight_, 0, 0, 0, 0, -1.0f / 4096.0f, 0, -1, 1, 0, 1};
-  boxActive_ = false;
   glEnable(GL_SCISSOR_TEST);
   glClearColor(clear_.r, clear_.g, clear_.b, clear_.a);
   for (const Rect& d : damage) {
     glScissorTopLeft(d[0], d[1], d[2] - d[0], d[3] - d[1]);
+    glClearColor(clear_.r, clear_.g, clear_.b, clear_.a); // (a blur layer clears to transparent)
     glClear(GL_COLOR_BUFFER_BIT);
     for (const Cmd& c : prevCmds_) { // (this frame's, swapped above)
       int x0 = std::max(c.bbox[0], d[0]), y0 = std::max(c.bbox[1], d[1]);
       int x1 = std::min(c.bbox[2], d[2]), y1 = std::min(c.bbox[3], d[3]);
       if (x0 >= x1 || y0 >= y1) continue;
-      glScissorTopLeft(x0, y0, x1 - x0, y1 - y0); // = clip ∩ damage, as bbox is inside the clip
-      curClip_ = c.roundClip;
-      curFilter_ = c.hasFilter ? c.filter : nullptr;
-      switch (c.kind) {
-        case Kind::Box: execBox(c.model, c.box); break;
-        case Kind::Hole: execHole(c.model, c.box.width, c.box.height, c.box.radii); break;
-        case Kind::Glyphs: execGlyphs(c.model, glyphPool_[c.glyphs], c.opacity); break;
-        case Kind::Image: execImage(c.model, c.box.width, c.box.height, c.box.radii, c.texture, c.dest, c.opacity); break;
-        case Kind::Shadow: execShadow(c.model, c.box, shadows_[c.glyphs]); break;
-        case Kind::Gradient: execGradient(c.model, c.box, gradients_[c.glyphs], c.opacity); break;
-      }
+      execCmd(c, x0, y0, x1, y1);
     }
   }
   glDisable(GL_SCISSOR_TEST);
