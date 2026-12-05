@@ -142,3 +142,13 @@ export interface TVFocusGuideViewProps extends import('react-native').ViewProps 
 export declare const TVFocusGuideView: import('react').ForwardRefExoticComponent<
   TVFocusGuideViewProps & import('react').RefAttributes<
     import('react-native').View & {setDestinations(destinations: TVFocusGuideViewProps['destinations']): void}>>;
+
+// Pressable's state has the TV's focus on webOS, as on react-native-tvos:
+//   <Pressable style={({pressed, focused}) => ...}>
+// (in TypeScript apps that import react-native-webos, or list it in tsconfig's "types")
+declare module 'react-native' {
+  interface PressableStateCallbackType {
+    /** The Pressable has the D-pad / Magic Remote focus (webOS; react-native-tvos). */
+    readonly focused?: boolean;
+  }
+}

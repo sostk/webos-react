@@ -50,22 +50,18 @@ npm run webos:dev                   # the TV loads its JS from Metro
 ```
 
 ```jsx
-import {useState} from 'react';
 import {Pressable, Text, View} from 'react-native';
 import {useTVEventHandler, Video} from 'react-native-webos';
 
 export default function App() {
-  const [focused, setFocused] = useState(false);
   useTVEventHandler(e => e.eventType === 'playPause' && console.log('play/pause pressed'));
   return (
     <View style={{flex: 1, padding: 48, backgroundColor: '#0b1016'}}>
       <Video source={{uri: 'https://example.com/trailer.m3u8'}} style={{width: 960, height: 540}} />
       <Pressable
         hasTVPreferredFocus
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
         onPress={() => console.log('OK pressed')}
-        style={{padding: 16, backgroundColor: focused ? '#4fc3f7' : '#1c2733'}}>
+        style={({focused}) => ({padding: 16, backgroundColor: focused ? '#4fc3f7' : '#1c2733'})}>
         <Text style={{color: 'white', fontSize: 28}}>Watch now</Text>
       </Pressable>
     </View>

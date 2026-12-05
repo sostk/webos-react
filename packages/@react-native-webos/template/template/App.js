@@ -2,15 +2,12 @@ import React, {useState} from 'react';
 import {View, Text, Pressable, StyleSheet} from 'react-native';
 
 function Button({title, onPress, preferred}) {
-  const [focused, setFocused] = useState(false);
   return (
     <Pressable
       hasTVPreferredFocus={preferred}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
       onPress={onPress}
-      style={[styles.button, focused && styles.buttonFocused]}>
-      <Text style={[styles.buttonText, focused && styles.buttonTextFocused]}>{title}</Text>
+      style={({focused}) => [styles.button, focused && styles.buttonFocused]}>
+      {({focused}) => <Text style={[styles.buttonText, focused && styles.buttonTextFocused]}>{title}</Text>}
     </Pressable>
   );
 }

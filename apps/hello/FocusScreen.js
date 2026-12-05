@@ -11,14 +11,16 @@ import React, {useEffect, useRef, useState} from 'react';
 import {Pressable, StyleSheet, Text, View, findNodeHandle} from 'react-native';
 import {TVFocusGuideView} from 'react-native-webos';
 
+// Pressable's ({focused}) state: logged as 'styled <name>' when the style sees the focus
 const Item = React.forwardRef(function Item({name, style, preferred, ...rest}, ref) {
-  const [focused, setFocused] = useState(false);
   return (
     <Pressable ref={ref} hasTVPreferredFocus={preferred} {...rest}
-               onFocus={() => { setFocused(true); console.log('focus', name); }}
-               onBlur={() => setFocused(false)}
-               style={[styles.item, style, focused && styles.focused]}>
-      <Text style={styles.label}>{name}</Text>
+               onFocus={() => console.log('focus', name)}
+               style={({focused}) => {
+                 focused && console.log('styled', name);
+                 return [styles.item, style, focused && styles.focused];
+               }}>
+      {({focused}) => <Text style={[styles.label, focused && styles.labelFocused]}>{name}</Text>}
     </Pressable>
   );
 });
@@ -60,5 +62,6 @@ const styles = StyleSheet.create({
          alignItems: 'center', justifyContent: 'center'},
   focused: {backgroundColor: '#fff'},
   label: {color: '#89a', fontSize: 32, fontWeight: '700'},
+  labelFocused: {color: '#101820'},
   note: {color: '#678', fontSize: 26, margin: 20},
 });

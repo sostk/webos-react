@@ -11,6 +11,8 @@
  * react-native-webos/Libraries/.../Foo.webos.js stands for react-native/Libraries/.../Foo.js when
  * bundling for `--platform webos`. A variant is written as if it sat next to the module it
  * replaces: its relative imports resolve inside react-native, so RN is neither forked nor copied.
+ * A variant that imports its own module (Pressable.webos.js: `import Pressable from './Pressable'`)
+ * gets react-native's, to wrap it.
  *
  * Community libraries whose native side is iOS / Android only are swapped, by exact package name,
  * for webOS implementations of the same API in compat/ (react-native-device-info answered from
@@ -96,6 +98,7 @@ function withWebOS(config, options = {}) {
     const next = upstream ?? context.resolveRequest;
     if (platform === 'webos') {
       let origin = context.originModulePath;
+      const self = origin;
       // a variant's own relative imports resolve as if it lived inside react-native
       if (isVariant(origin)) {
         origin = path.join(rnDir, path.relative(PKG, origin).replace(/\.webos\.js$/, '.js'));
@@ -108,7 +111,8 @@ function withWebOS(config, options = {}) {
         target = path.join(rnDir, moduleName.slice('react-native/'.length));
       }
       const variant = target && variantFor(rnDir, target);
-      if (variant) return {type: 'sourceFile', filePath: variant};
+      // a variant that imports the module it stands for gets react-native's own (to wrap it)
+      if (variant && variant !== self) return {type: 'sourceFile', filePath: variant};
       const shim = compat.get(moduleName);
       if (shim) return {type: 'sourceFile', filePath: shim};
       const resolved = next(context, moduleName, platform);

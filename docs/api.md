@@ -11,7 +11,7 @@ webOS, as `*.android.js` and `*.ios.js` are on phones.
 | **Styles** | Flexbox (Yoga), borders and per-corner radii, opacity, transforms, `overflow`, `boxShadow`, iOS shadow props, Android `elevation`, `filter` (colour functions and `blur()`), `backgroundImage` gradients (linear, radial; `backgroundSize`, `backgroundPosition`, `backgroundRepeat`), `fontFamily` with the TV's and your own fonts |
 | **Animation** | `Animated` (with `useNativeDriver`), `requestAnimationFrame` paced by the display |
 | **APIs** | `fetch`, `XMLHttpRequest`, `WebSocket`, `Alert` (and `Alert.prompt`), `AppState`, `BackHandler`, `Linking` (deep links from launch parameters), `Keyboard`, `AccessibilityInfo`, `Dimensions`/`useWindowDimensions` (1920×1080), `PixelRatio`, `Intl` (on the TV's ICU), `crypto.getRandomValues`, `LogBox` |
-| **Remote** | D-pad focus on every focusable view, `hasTVPreferredFocus`, `nextFocusUp/Down/Left/Right`, `onFocus`/`onBlur`, Magic Remote pointer, click and wheel |
+| **Remote** | D-pad focus on every focusable view, `hasTVPreferredFocus`, `nextFocusUp/Down/Left/Right`, `onFocus`/`onBlur`, `Pressable`'s `focused` state (`style` and `children` functions, as on react-native-tvos), Magic Remote pointer, click and wheel |
 
 Not available: `WebView` (no browser engine in a native app), and Android- or iOS-only modules
 (`PermissionsAndroid`, `ActionSheetIOS`, …). The [limits](limits.md) list the rest.

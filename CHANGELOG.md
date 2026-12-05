@@ -12,9 +12,9 @@ The first public release.
   Fabric, Yoga and TurboModules running natively on the TV; one runtime binary for webOS 1–26.
 - **Rendering**: views, text (FreeType, HarfBuzz, bidi), images, shadows, `elevation`, gradients,
   `filter`, partial redraw.
-- **TV**: D-pad focus, Magic Remote, `TVFocusGuideView`, remote key events, `BackHandler`, the
-  TV's on-screen keyboard, `Alert` and `Alert.prompt`, app lifecycle and deep links, screensaver
-  control, memory pressure.
+- **TV**: D-pad focus (with `Pressable`'s `focused` state), Magic Remote, `TVFocusGuideView`,
+  remote key events, `BackHandler`, the TV's on-screen keyboard, `Alert` and `Alert.prompt`, app
+  lifecycle and deep links, screensaver control, memory pressure.
 - **Video**: the TV's media player (HLS, MP4, MOV), subtitles (WebVTT, SRT, HLS renditions), audio
   tracks.
 - **Libraries**: React Navigation (native-stack, stack, bottom-tabs), Reanimated 4, Gesture

@@ -105,7 +105,8 @@ JS uses.
 
 - **Everything is reached with the remote.** Anything `Pressable`/`Touchable`, or with
   `focusable`, takes focus; the D-pad moves it to the nearest focusable view in that direction.
-  Show focus clearly (`onFocus`/`onBlur`), and pick the first focus with `hasTVPreferredFocus`.
+  Show focus clearly (`Pressable`'s `style={({focused}) => ...}`, or `onFocus`/`onBlur`), and
+  pick the first focus with `hasTVPreferredFocus`.
   Shape the movement with [`TVFocusGuideView`](api.md#tvfocusguideview) and
   `nextFocusUp/Down/Left/Right`.
 - **BACK** goes to `BackHandler`. When nothing handles it, the app closes (React Navigation pops
