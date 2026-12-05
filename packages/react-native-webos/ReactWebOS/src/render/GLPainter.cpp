@@ -158,6 +158,8 @@ uniform vec4 uGeom;
 uniform float uRadial, uCount, uOpacity;
 uniform vec4 uColors[8];       // premultiplied
 uniform float uStops[8];
+uniform vec4 uTile;            // x, y, w, h in the box; w <= 0: the box itself
+uniform vec2 uRepeat;          // per axis: 1 repeated, 0 one tile
 float sdRound(vec2 p, vec2 b, vec4 r) {
   float rad = p.x < 0.0 ? (p.y < 0.0 ? r.x : r.w) : (p.y < 0.0 ? r.y : r.z);
   vec2 q = abs(p) - b + vec2(rad);
@@ -166,7 +168,14 @@ float sdRound(vec2 p, vec2 b, vec4 r) {
 void main() {
   vec2 hs = uSize * 0.5;
   float mask = clamp(0.5 - sdRound(vLocal - hs, hs, uRadii), 0.0, 1.0);
-  float t = uRadial > 0.5 ? length((vLocal - uGeom.xy) * uGeom.zw) : dot(vLocal - hs, uGeom.xy) * uGeom.z + 0.5;
+  vec2 p = vLocal, ts = uSize;
+  if (uTile.z > 0.0) {
+    ts = uTile.zw;
+    p = vLocal - uTile.xy;
+    if (uRepeat.x > 0.5) p.x = mod(p.x, ts.x); else mask *= step(0.0, p.x) * step(p.x, ts.x);
+    if (uRepeat.y > 0.5) p.y = mod(p.y, ts.y); else mask *= step(0.0, p.y) * step(p.y, ts.y);
+  }
+  float t = uRadial > 0.5 ? length((p - uGeom.xy) * uGeom.zw) : dot(p - ts * 0.5, uGeom.xy) * uGeom.z + 0.5;
   vec4 c = uColors[0];
   for (int i = 1; i < 8; ++i) {
     if (float(i) >= uCount) break;
@@ -298,6 +307,8 @@ bool GLPainter::init() {
     gColors_ = glGetUniformLocation(gradientProgram_, "uColors");
     gStops_ = glGetUniformLocation(gradientProgram_, "uStops");
     gOpacity_ = glGetUniformLocation(gradientProgram_, "uOpacity");
+    gTile_ = glGetUniformLocation(gradientProgram_, "uTile");
+    gRepeat_ = glGetUniformLocation(gradientProgram_, "uRepeat");
     gradientClip_ = clipLocations(gradientProgram_);
   }
 
@@ -518,6 +529,8 @@ void GLPainter::execGradient(const Mat4& model, const BoxStyle& box, const Gradi
   glUniform4fv(gColors_, GradientStyle::kMaxStops, colors);
   glUniform1fv(gStops_, GradientStyle::kMaxStops, g.stops);
   glUniform1f(gOpacity_, opacity);
+  glUniform4fv(gTile_, 1, g.tile);
+  glUniform2fv(gRepeat_, 1, g.repeat);
   applyClip(gradientClip_);
   bindQuad();
   glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);

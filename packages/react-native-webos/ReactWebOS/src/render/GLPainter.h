@@ -45,6 +45,8 @@ struct GradientStyle {
   int32_t count{0};
   RGBA colors[kMaxStops]; // straight alpha
   float stops[kMaxStops]{}; // 0..1 along the gradient line / ray, ascending
+  float tile[4]{0, 0, -1, -1}; // backgroundSize/Position: the gradient's tile in the box (px); w < 0: the box
+  float repeat[2]{1, 1};       // backgroundRepeat per axis: 1 tiles, 0 one tile only
 };
 
 // Partial redraw: the draw calls of a frame are recorded, each with the screen rect it can touch
@@ -126,7 +128,7 @@ class GLPainter {
   GLint sProj_{-1}, sModel_{-1}, sSize_{-1}, sRect_{-1}, sRadii_{-1}, sBox_{-1}, sBoxRadii_{-1}, sColor_{-1},
       sSigma_{-1}, sMode_{-1};
   GLint gProj_{-1}, gModel_{-1}, gSize_{-1}, gRadii_{-1}, gGeom_{-1}, gRadial_{-1}, gCount_{-1}, gColors_{-1},
-      gStops_{-1}, gOpacity_{-1};
+      gStops_{-1}, gOpacity_{-1}, gTile_{-1}, gRepeat_{-1};
   void glScissorTopLeft(int x, int y, int w, int h);
   bool ensureTarget();
   std::vector<Cmd> cmds_, prevCmds_;

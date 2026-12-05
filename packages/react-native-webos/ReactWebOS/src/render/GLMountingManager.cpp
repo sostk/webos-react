@@ -767,10 +767,51 @@ void GLMountingManager::paintBox(const ViewProps& props, const Mat4& model, cons
   fill.border = {};
   std::fill(std::begin(fill.borderWidths), std::end(fill.borderWidths), 0.0f);
   if (fill.fill.a > 0) painter_.drawBox(model, fill);
-  // background images: the first listed on top
-  for (auto it = props.backgroundImage.rbegin(); it != props.backgroundImage.rend(); ++it) {
+  // background images: the first listed on top; layer i takes the i-th backgroundSize, Position
+  // and Repeat, cycling through shorter lists (CSS). Gradients have no size of their own: auto,
+  // cover and contain are the box.
+  for (size_t i = props.backgroundImage.size(); i-- > 0;) {
+    float tile[4] = {0, 0, w, h};
+    bool tiled = false;
+    auto res = [scale](const ValueUnit& v, float ref) {
+      return v.unit == UnitType::Point ? v.value * scale : v.unit == UnitType::Percent ? v.value * ref / 100.0f : 0.0f;
+    };
+    if (!props.backgroundSize.empty()) {
+      const auto& bs = props.backgroundSize[i % props.backgroundSize.size()];
+      if (const auto* lp = std::get_if<BackgroundSizeLengthPercentage>(&bs)) {
+        if (const auto* x = std::get_if<ValueUnit>(&lp->x)) tile[2] = res(*x, w);
+        if (const auto* y = std::get_if<ValueUnit>(&lp->y)) tile[3] = res(*y, h);
+        tiled = true;
+      }
+    }
+    BackgroundRepeat rep;
+    if (!props.backgroundRepeat.empty()) rep = props.backgroundRepeat[i % props.backgroundRepeat.size()];
+    // round: as many whole tiles as fit best, stretched to fill; space: as repeat (not spaced)
+    if (rep.x == BackgroundRepeatStyle::Round && tile[2] > 0) tile[2] = w / std::max(1.0f, std::round(w / tile[2]));
+    if (rep.y == BackgroundRepeatStyle::Round && tile[3] > 0) tile[3] = h / std::max(1.0f, std::round(h / tile[3]));
+    if (!props.backgroundPosition.empty()) {
+      const auto& bp = props.backgroundPosition[i % props.backgroundPosition.size()];
+      // percentages place the tile's point at the box's (CSS): (box - tile) * p
+      auto at = [&](const ValueUnit& v, float box, float t) {
+        return v.unit == UnitType::Percent ? (box - t) * v.value / 100.0f : res(v, box);
+      };
+      // (left and top default to 0 even when right / bottom are given: those win)
+      if (bp.right) tile[0] = w - tile[2] - at(*bp.right, w, tile[2]);
+      else if (bp.left) tile[0] = at(*bp.left, w, tile[2]);
+      if (bp.bottom) tile[1] = h - tile[3] - at(*bp.bottom, h, tile[3]);
+      else if (bp.top) tile[1] = at(*bp.top, h, tile[3]);
+      tiled = true;
+    }
+    if (!props.backgroundRepeat.empty()) tiled = true;
+    if (tile[2] <= 0 || tile[3] <= 0) continue;
     GradientStyle g;
-    if (toGradient(*it, w, h, scale, g)) painter_.drawGradient(model, w, h, box.radii, g, box.opacity);
+    if (!toGradient(props.backgroundImage[i], tile[2], tile[3], scale, g)) continue;
+    if (tiled) {
+      std::copy(tile, tile + 4, g.tile);
+      g.repeat[0] = rep.x == BackgroundRepeatStyle::NoRepeat ? 0.0f : 1.0f;
+      g.repeat[1] = rep.y == BackgroundRepeatStyle::NoRepeat ? 0.0f : 1.0f;
+    }
+    painter_.drawGradient(model, w, h, box.radii, g, box.opacity);
   }
   for (auto it = props.boxShadow.rbegin(); it != props.boxShadow.rend(); ++it)
     if (it->inset)

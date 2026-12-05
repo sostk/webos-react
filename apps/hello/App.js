@@ -388,7 +388,7 @@ function EffectsScreen() {
           <Text style={label}>nested: invert + hue-rotate(180deg)</Text>
         </View>
       </View>
-      <View style={{flexDirection: 'row', gap: 56, marginTop: 40, alignItems: 'center', backgroundColor: '#cfd8e3', padding: 40, borderRadius: 16}}>
+      <View style={{flexDirection: 'row', gap: 56, marginTop: 28, alignItems: 'center', backgroundColor: '#cfd8e3', padding: 28, borderRadius: 16}}>
         {[2, 6, 12, 24].map(e => (
           <View key={e} style={{width: 200, height: 110, backgroundColor: '#fff', borderRadius: 12, elevation: e, alignItems: 'center', justifyContent: 'center'}}>
             <Text style={{fontSize: 26, color: '#123'}}>elevation {e}</Text>
@@ -400,6 +400,21 @@ function EffectsScreen() {
         <View style={{width: 200, height: 110, backgroundColor: '#4fc3f7', borderRadius: 12, filter: 'drop-shadow(8px 8px 6px #ff6a3d)', alignItems: 'center', justifyContent: 'center'}}>
           <Text style={{fontSize: 22, color: '#123'}}>drop-shadow</Text>
         </View>
+      </View>
+      <View style={{flexDirection: 'row', gap: 28, marginTop: 36}}>
+        {[
+          ['stripes 40px', {backgroundImage: 'linear-gradient(45deg, #ff6a3d 25%, transparent 25%, transparent 50%, #ff6a3d 50%, #ff6a3d 75%, transparent 75%)', backgroundSize: '40px 40px'}],
+          ['no-repeat, center', {backgroundImage: 'radial-gradient(circle, #ffca28 0%, #ff6a3d 60%, transparent 62%)', backgroundSize: '90px 90px', backgroundRepeat: 'no-repeat', backgroundPosition: 'center'}],
+          ['repeat-x, bottom', {backgroundImage: 'linear-gradient(to bottom, #4fc3f7, #0d47a1)', backgroundSize: '30px 40px', backgroundRepeat: 'repeat-x', backgroundPosition: 'bottom'}],
+          ['two layers', {backgroundImage: 'radial-gradient(circle, #fff 0%, #fff 20%, transparent 22%), linear-gradient(90deg, #7c3aed 50%, #4fc3f7 50%)', backgroundSize: '20px 20px, 80px 80px'}],
+          ['round (3 per row)', {backgroundImage: 'radial-gradient(circle, #9ccc65 0%, #9ccc65 45%, transparent 47%)', backgroundSize: '70px 70px', backgroundRepeat: 'round'}],
+          ['right 10px top 20%', {backgroundImage: 'linear-gradient(#e8eef5, #e8eef5)', backgroundSize: '50px 50px', backgroundRepeat: 'no-repeat', backgroundPosition: 'right 10px top 20%'}],
+        ].map(([name, bg]) => (
+          <View key={name} style={{alignItems: 'center'}}>
+            <View style={[{width: 200, height: 160, backgroundColor: '#1a2230', borderRadius: 12}, bg]} />
+            <Text style={label}>{name}</Text>
+          </View>
+        ))}
       </View>
     </View>
   );
