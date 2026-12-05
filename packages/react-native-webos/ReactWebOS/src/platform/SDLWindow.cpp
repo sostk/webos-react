@@ -4,7 +4,9 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <SDL2/SDL_syswm.h>
+#include <chrono>
 #include <cstdio>
+#include <thread>
 #include <cstring>
 
 namespace rnwebos {
@@ -251,7 +253,16 @@ bool SDLWindow::pump(int timeoutMs, const std::function<void(const RemoteKey&)>&
                      const std::function<void(const PointerEvent&)>& onPointer,
                      const std::function<void(const std::string&)>& onText) {
   SDL_Event e;
-  bool have = timeoutMs > 0 ? SDL_WaitEventTimeout(&e, timeoutMs) : SDL_PollEvent(&e);
+  bool have;
+  if (timeoutMs > 0 && timeoutMs < 8) {
+    // a short wait (an animation frame due): polled in 1 ms sleeps, as SDL's timed wait can wake
+    // several ms late, which cost JS animation frames
+    const Uint64 end = SDL_GetPerformanceCounter() + SDL_GetPerformanceFrequency() * Uint64(timeoutMs) / 1000;
+    while (!(have = SDL_PollEvent(&e)) && SDL_GetPerformanceCounter() < end)
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  } else {
+    have = timeoutMs > 0 ? SDL_WaitEventTimeout(&e, timeoutMs) : SDL_PollEvent(&e);
+  }
   while (have) {
     switch (e.type) {
       case SDL_QUIT:

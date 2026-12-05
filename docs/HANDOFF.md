@@ -262,9 +262,16 @@ native approach on the TV's Qt5):**
 - Known limits, gathered for future work: `docs/LIMITS.md`.
 - Missing features (2026-12-05, in this order): react-native-svg, CSS `filter` (with `blur()`) and
   Android `elevation`, background size/position/repeat, native-stack transitions and headers,
-  Reanimated layout animations (done, §6); then Lottie `colorFilters`. Seen meanwhile: JS
-  `requestAnimationFrame` callbacks run every 2-3 ms, not once a display frame (timers fire at
-  once), so JS-driven animation does several times the work it needs. webosbrew/react-native-webos (MIT)
+  Reanimated layout animations, display-paced `requestAnimationFrame` (done); then Lottie
+  `colorFilters`.
+- `requestAnimationFrame` (main.cpp, `installAnimationFrames` / `runAnimationFrame`): React
+  Native's is `setTimeout(0)`, so a JS animation loop ran every 2-3 ms (~350 a second). Ours is
+  installed over it by the host's bindings (after RN's timers): callbacks wait in a JS queue, the
+  UI loop posts one run of the queue a display frame (60 Hz grid, at user-blocking priority, one
+  in flight, at least 14 ms after the last run started), all with one timestamp; none in the
+  background. Short waits in the UI loop now poll in 1 ms sleeps: SDL's timed wait woke ~4 ms
+  late (frames came 20 ms apart). Compat check `requestAnimationFrame (display-paced)`: 61 a
+  second alone, 24-26 during the suite (long JS work), never closer than ~14 ms. webosbrew/react-native-webos (MIT)
   has `filter` as one composed 4x5 colour matrix (the Filter Effects spec's matrices: applied on
   the CPU to solid colours and gradient ramps, in the shader for images and text) plus a blur pass,
   and `elevation` as an ambient + key shadow whose offset grows with the view's height on screen

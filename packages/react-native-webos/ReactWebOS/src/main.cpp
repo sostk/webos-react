@@ -10,7 +10,9 @@
 #include "modules/NetInfoModule.h"
 #include <react/renderer/scheduler/SurfaceDelegate.h>
 #include <dirent.h>
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include "LoggingMountingManager.h"
 #include <optional>
 #include <GLES2/gl2.h>
@@ -133,6 +135,65 @@ Options parse(int argc, char** argv) {
 }
 
 std::unique_ptr<ReactHost>* g_host = nullptr;
+
+// requestAnimationFrame, once a display frame. React Native's (TimerManager) is setTimeout(0):
+// a JS animation loop ran again as soon as the JS thread was free, every 2-3 ms, doing several
+// times the work the screen shows. Here callbacks wait in JS until the UI loop's next frame, then
+// all run with one timestamp, as in a browser; none while in the background. One frame is in
+// flight at a time, and a frame starts at least kMinGapMs after the last one started on the JS
+// thread (late frames don't bunch up), else on the 60 Hz grid. Installed over React Native's
+// after its timers (bindings run after them).
+std::atomic<bool> g_frameWanted{false}, g_frameInFlight{false};
+std::atomic<double> g_frameRanMs{-1e9}; // when the last frame started on the JS thread
+constexpr double kFrameMs = 1000.0 / 60, kMinGapMs = kFrameMs * 0.85;
+double steadyMs() { return SDL_GetPerformanceCounter() * 1000.0 / SDL_GetPerformanceFrequency(); }
+const char* kAnimationFrameJs = R"((function (g) {
+  var queue = new Map(), next = 1;
+  g.requestAnimationFrame = function requestAnimationFrame(callback) {
+    if (typeof callback !== 'function') throw new TypeError('requestAnimationFrame: the callback must be a function');
+    var id = next++;
+    queue.set(id, callback);
+    g.__rnwWantFrame();
+    return id;
+  };
+  g.cancelAnimationFrame = function cancelAnimationFrame(id) { queue.delete(id); };
+  g.__rnwRunFrame = function () {
+    if (!queue.size) return;
+    var callbacks = queue;
+    queue = new Map();
+    var now = g.performance.now();
+    callbacks.forEach(function (callback) {
+      try { callback(now); } catch (e) { setTimeout(function () { throw e; }, 0); }
+    });
+  };
+})(globalThis);)";
+void installAnimationFrames(facebook::jsi::Runtime& rt) {
+  g_frameInFlight = false; // (a reload drops a frame posted to the old runtime)
+  rt.global().setProperty(rt, "__rnwWantFrame", facebook::jsi::Function::createFromHostFunction(
+      rt, facebook::jsi::PropNameID::forAscii(rt, "__rnwWantFrame"), 0,
+      [](facebook::jsi::Runtime&, const facebook::jsi::Value&, const facebook::jsi::Value*, size_t) {
+        g_frameWanted = true;
+        return facebook::jsi::Value::undefined();
+      }));
+  rt.evaluateJavaScript(std::make_shared<facebook::jsi::StringBuffer>(kAnimationFrameJs), "rnwebos/animationFrames.js");
+}
+// When the next frame may start (steadyMs), given the 60 Hz grid.
+double nextFrameDue(double gridMs) { return std::max(gridMs, g_frameRanMs.load() + kMinGapMs); }
+// The UI loop, each pass: the JS queue's turn if a frame is wanted and due.
+void runAnimationFrame(ReactHost& host, double nowMs, double& gridMs) {
+  if (g_frameInFlight || nowMs < nextFrameDue(gridMs) || !g_frameWanted.exchange(false)) return;
+  // the grid's next frame; less than a frame late, it is caught up (kMinGapMs keeps frames apart);
+  // more (a stall, or frames not wanted for a while), it starts again from now
+  gridMs += kFrameMs;
+  if (gridMs < nowMs - kFrameMs || gridMs > nowMs + kFrameMs) gridMs = nowMs + kFrameMs;
+  g_frameInFlight = true;
+  host.runOnRuntimeScheduler([](facebook::jsi::Runtime& rt) {
+    g_frameRanMs = steadyMs();
+    g_frameInFlight = false; // (callbacks asking for the next frame may be served from now on)
+    auto run = rt.global().getProperty(rt, "__rnwRunFrame");
+    if (run.isObject() && run.asObject(rt).isFunction(rt)) run.asObject(rt).asFunction(rt).call(rt);
+  }, SchedulerPriority::UserBlockingPriority); // ahead of ordinary JS work, as a browser's frame
+}
 float g_pointScale = 1.0f; // drawable pixels per layout point (the surface is 1920x1080 points)
 bool g_restart = false; // the error screen's Restart: run again after the clean close
 
@@ -270,7 +331,7 @@ std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, 
   });
   return std::make_unique<ReactHost>(config, std::move(mounting), std::move(runLoop),
                                      context, onJsError, consoleLog, nullptr, modules, std::move(logBox),
-                                     std::move(animated));
+                                     std::move(animated), installAnimationFrames);
 }
 
 } // namespace
@@ -782,7 +843,16 @@ int main(int argc, char** argv) {
     }
 #endif
     bool hidden = false; // in the background: nothing drawn (or polled for) until the app is back
-    while (window.pump(dirty && !hidden ? 0 : 8, onKey, onPointer, onText)) {
+    double nextFrameMs = 0;  // when JS's next animation frame is due (runAnimationFrame)
+    auto nowMs = steadyMs;
+    // idle: wait for input up to 8 ms, or until JS's next animation frame is due
+    auto waitMs = [&] {
+      if (hidden) return 8;
+      if (dirty) return 0;
+      if (g_frameWanted && !g_frameInFlight) return std::clamp(int(std::ceil(nextFrameDue(nextFrameMs) - nowMs())), 0, 8);
+      return 8;
+    };
+    while (window.pump(waitMs(), onKey, onPointer, onText)) {
       drainUiTasks();
       for (const auto& ev : devKeys.pollEvents()) { // injected input, in order (dev builds)
         using K = rnwebos::PointerEvent::Kind;
@@ -802,6 +872,7 @@ int main(int argc, char** argv) {
         }
       }
       runLoop->onRender();
+      if (!hidden && host) runAnimationFrame(*host, nowMs(), nextFrameMs);
       dirty |= gl->drainPending();
       bool animating = gl->tick(SDL_GetTicks() / 1000.0);
       std::function<void()> frame;

@@ -6,12 +6,9 @@ what *is* done live in `HANDOFF.md` (§6); keep the two in step when a limit is 
 
 ## Runtime and performance
 
-- **JS animation frames are not paced to the display.** `requestAnimationFrame` callbacks run
-  every 2-3 ms instead of once a display frame (timers fire at once), so JS-driven animation
-  (the Reanimated compat, JS-driver `Animated`) does several times the work it needs. Fix: fire
-  frame callbacks from the UI loop's frame.
 - **Reanimated has no worklet runtime** (decided 2026-12-04): its API runs on the JS thread. A
-  busy JS thread stalls its animations.
+  busy JS thread stalls its animations: `requestAnimationFrame` runs at most once a display frame
+  (60 Hz), fewer times while long JS work runs (24-26 a second during the compat suite).
 
 ## Reanimated layout animations
 

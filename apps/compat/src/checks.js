@@ -31,6 +31,31 @@ export const JS_CHECKS = [
     const r = await axios.get('https://jsonplaceholder.typicode.com/todos/1');
     return `status ${r.status}, id ${r.data.id}`;
   }},
+  // the runtime's own requestAnimationFrame: at most once a display frame (React Native's ran as
+  // fast as the JS thread allowed: ~350 a second), one timestamp for the frame's callbacks,
+  // cancelAnimationFrame. Fewer than 60 a second while the JS thread is busy (the other checks).
+  {name: 'requestAnimationFrame (display-paced)', run: () => new Promise((resolve, reject) => {
+    let frames = 0, start = null, last = null, shortest = Infinity, cancelledRan = false;
+    const cancelled = requestAnimationFrame(() => { cancelledRan = true; });
+    cancelAnimationFrame(cancelled);
+    const stamps = [];
+    requestAnimationFrame(t => stamps.push(t));
+    requestAnimationFrame(t => stamps.push(t));
+    const tick = t => {
+      if (start == null) start = t;
+      if (last != null) shortest = Math.min(shortest, t - last);
+      last = t;
+      frames++;
+      if (t - start < 1000) return requestAnimationFrame(tick);
+      const perSecond = Math.round(frames * 1000 / (t - start));
+      if (cancelledRan) return reject(new Error('a cancelled callback ran'));
+      if (stamps.length !== 2 || stamps[0] !== stamps[1]) return reject(new Error(`one frame's timestamps differ: ${stamps}`));
+      if (perSecond > 70 || shortest < 12) return reject(new Error(`${perSecond} frames a second, ${shortest.toFixed(1)} ms apart at least`));
+      if (perSecond < 5) return reject(new Error(`stalled: ${perSecond} frames a second`));
+      resolve(`${perSecond} frames a second, ${shortest.toFixed(1)} ms apart at least`);
+    };
+    requestAnimationFrame(tick);
+  })},
   {name: 'date-fns', run: async () => require('date-fns').format(new Date(2026, 0, 2, 13, 5), "EEEE d MMMM yyyy HH:mm")},
   {name: 'dayjs', run: async () => require('dayjs')('2026-01-02').add(1, 'month').format('YYYY-MM-DD')},
   {name: 'lodash', run: async () => JSON.stringify(require('lodash').groupBy([1.2, 1.5, 2.1], Math.floor))},
