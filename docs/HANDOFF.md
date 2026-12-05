@@ -250,13 +250,8 @@ native approach on the TV's Qt5):**
   `packages/react-native-webos/modules` (a webOS platform file + modules.json).
 - A build-time firmware symbol check (webosbrew-ipk-verify against LG firmware dumps) for the
   runtime and modules.
-- `Keyboard`: done (events and `dismiss()`, §6). **Open: the TV keyboard crash.** About 1 launch
-  in 5 the first `SDL_StartTextInput` dies with SIGSEGV in `wl_proxy_marshal_constructor+0x5` at an
-  odd, non-null address (LG's SDL uses an uninitialised or stale `text_model` proxy; it happened
-  5 s after launch, so the 2 s delay before the first show doesn't avoid it). LG's libSDL2 is
-  stripped and loads Wayland at runtime, so it can't be patched; the way out is our own client of
-  webOS's `text_model` protocol (`wayland-webos/text.xml` in the NDK sysroot), which also gives
-  the panel's real rect (`input_panel_rect`) and state.
+- `Keyboard`: done (events and `dismiss()`, §6). The TV keyboard crash (SIGSEGV in LG's SDL, about
+  1 launch in 5) is fixed by our own `text_model` client (§6, TV keyboard).
 - `AccessibilityInfo` and fonts shipped by the app: done (§6). Later: speak the focused view's
   `accessibilityLabel` while Audio Guidance is on (LG's own apps do; RN apps on webOS say nothing).
 - Known limits, gathered for future work: `docs/LIMITS.md`.
@@ -333,9 +328,7 @@ native approach on the TV's Qt5):**
    - Multiple simultaneous `<Video>` on webOS 5+ (slots exist; untested).
 3. **TextInput follow-ups** (multiline, `Alert.prompt`, caret and selection are done; demo:
    `{"screen":"input"}`):
-   - Not yet checked: whether the TV keyboard panel's own ◁ ▷ cursor buttons reach the app as
-     key codes 37/39 (the injected keys do; a USB keyboard should, also untested). Press them on the TV while
-     editing and look for `[key] code=37` in the log.
+   - The panel's ◁ ▷ buttons reach the app as 37/39 (checked); a USB keyboard is untested.
    - No drag-to-select with the Magic Remote, no copy/paste. Backspace deletes one code point
      (as phones do); Delete and the arrows step over whole clusters.
    - `Alert.prompt` 'login-password' has one (password) field.
@@ -469,13 +462,22 @@ native approach on the TV's Qt5):**
   while playing, paused around it, with a seek to un-stick it. Works for MP4 embedded tracks.
   `Video.js` skips it for HLS/DASH with a warning.
 - The runtime logs only every 20th `currentTime` event: count them accordingly.
-- TV keyboard (`SDLWindow::applyKeyboard`): showKeyboard() only records the wish; once per pump
-  the difference is applied, so hide+show bursts cancel and a show is never repeated. A show is
-  held until the window has keyboard focus (without it the panel is silently skipped) and is 2 s
-  old: earlier, LG's WebOSShowScreenKeyboard crashed in wl_proxy_marshal_constructor (its
-  text-model factory not valid yet; 2 of ~10 launches with an autoFocus input). The TV can also
-  close the panel itself (seen shortly after launch, ~1 in 4): SDL_IsScreenKeyboardShown is
-  polled and the edit ends as with BACK; OK reopens it.
+- TV keyboard: our own client of webOS's Wayland `text_model` (`platform/TextModel.cpp`), not
+  LG's SDL. SDL_StartTextInput died about 1 launch in 5 with SIGSEGV in
+  wl_proxy_marshal_constructor: LG's SDL reuses a stale text_model, and the compositor drops one
+  once its panel closes (an activate on it is "invalid object" and ends the connection). The
+  client binds text_model_factory and wl_seat on its own event queue (dispatched after SDL's pump
+  read the socket) and makes a new text_model for each edit. Requests and events are looked up by
+  name in the TV's own `libwayland-webos-client.so.1` tables: on webOS 6.5 the order differs from
+  the NDK's `wayland-webos/text.xml` (set_enter_key_type is request 6, show_input_panel 11), and
+  numbered by the NDK's file a hide became set_max_text_length and the compositor dropped the
+  client. Panel text arrives as commit_string (-> SDL-style text input), its Backspace, Enter
+  and ◁ ▷ as keysyms (-> web key codes 8, 13, 37, 39), its state as input_panel_state (up ->
+  keyboardDidShow, down while editing -> the edit ends as with BACK). No start-up delay: 15 of 15
+  launches with an autoFocus input showed the panel. LG's SDL keyboard is still used where the
+  client can't start (no factory, seat or library) or with `RNW_SDL_KEYBOARD=1`. Test without
+  hands: `tv.sh remote ok right ok back` presses keys on the remote's own input device, which
+  reach the panel (the dev key FIFO doesn't); BACK there is key 412.
 - Subtitles (`Video.js` + `Libraries/Components/Video/subtitles.js`, tests: `npm test`): NDL
   shows none and reports no HLS subtitle tracks, so the app fetches and parses them (an HLS
   rendition's segments from 5 s behind to 60 s ahead of the position) and draws the cues as

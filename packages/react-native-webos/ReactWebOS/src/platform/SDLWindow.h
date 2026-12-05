@@ -1,6 +1,7 @@
 // The TV's window: LG's SDL2 fork creates a fullscreen Wayland surface through the webOS
 // compositor and registers the app with the system app manager, on every webOS release.
 #pragma once
+#include "TextModel.h"
 #include <SDL2/SDL.h>
 #include <array>
 #include <functional>
@@ -38,7 +39,8 @@ class SDLWindow {
   bool pump(int timeoutMs, const std::function<void(const RemoteKey&)>& onKey,
             const std::function<void(const PointerEvent&)>& onPointer = nullptr,
             const std::function<void(const std::string&)>& onText = nullptr);
-  // The TV's on-screen keyboard (LG's SDL fork drives it through its Wayland text_model client).
+  // The TV's on-screen keyboard: our own text_model client (TextModel.h); LG's SDL's where the TV
+  // lacks what it needs.
   void showKeyboard(bool show);
   // the TV closed the keyboard panel on its own (not through showKeyboard(false))
   void setKeyboardClosedHandler(std::function<void()> h) { onKeyboardClosed_ = std::move(h); }
@@ -71,6 +73,12 @@ class SDLWindow {
   SDL_Window* window_{nullptr};
   SDL_GLContext gl_{nullptr};
   void* wlSurface_{nullptr};
+  void* wlDisplay_{nullptr};
+  TextModel textModel_;
+  // the pump's handlers, for the text model's events (dispatched inside pump())
+  const std::function<void(const RemoteKey&)>* pumpKey_{nullptr};
+  const std::function<void(const std::string&)>* pumpText_{nullptr};
+  void panelKey(uint32_t webCode, bool pressed);
   void applyKeyboard();
   Uint32 createdAt_{0};        // SDL_GetTicks() when the window was made
   bool keyboardWanted_{false}; // asked for by showKeyboard()

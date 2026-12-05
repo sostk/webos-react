@@ -33,8 +33,7 @@ what *is* done live in `HANDOFF.md` (§6); keep the two in step when a limit is 
 
 - A centred title (`headerTitleAlign: 'center'`) is react-navigation's own `HeaderTitle`, at
   its 18 px default unless `headerTitleStyle` sets a size: small on a TV.
-- Typing into the header search bar is untested (it opens the TV keyboard; see the keyboard
-  crash below). `toggleCancelButton` does nothing (there is no cancel button).
+- `toggleCancelButton` does nothing on the header search bar (there is no cancel button).
 
 ## react-native-svg
 
@@ -68,7 +67,4 @@ what *is* done live in `HANDOFF.md` (§6); keep the two in step when a limit is 
 
 - The 1-hour showcase memory soak.
 - The firmware symbol check.
-- The TV keyboard SIGSEGV.
 - Audio Guidance: speaking the focused view's `accessibilityLabel` (LG's own apps do).
-- Not yet checked: whether the TV keyboard panel's own ◁ ▷ buttons reach the app as key codes
-  37/39.

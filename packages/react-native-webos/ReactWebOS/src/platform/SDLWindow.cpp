@@ -1,4 +1,5 @@
 #include "SDLWindow.h"
+#include "TextModel.h"
 #include <GLES2/gl2.h>
 #include <dlfcn.h>
 #include <EGL/egl.h>
@@ -6,6 +7,7 @@
 #include <SDL2/SDL_syswm.h>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <thread>
 #include <cstring>
 
@@ -66,6 +68,45 @@ bool SDLWindow::create(const char* title) {
               (const char*)glGetString(GL_VERSION), width_, height_, alphaBits);
   grabWaylandSurface();
   initEgl();
+  textModel_.onCommit = [this](const std::string& text) {
+    if (pumpText_ && *pumpText_) (*pumpText_)(text);
+  };
+  textModel_.onKeysym = [this](uint32_t sym, bool pressed) {
+    uint32_t code = 0;
+    switch (sym) { // X keysyms -> web key codes
+      case 0xff08: code = 8; break;                 // BackSpace
+      case 0xff0d: case 0xff8d: code = 13; break;   // Return, KP_Enter
+      case 0xff51: code = 37; break;                // Left
+      case 0xff52: code = 38; break;                // Up
+      case 0xff53: code = 39; break;                // Right
+      case 0xff54: code = 40; break;                // Down
+      case 0xff50: code = 36; break;                // Home
+      case 0xff57: code = 35; break;                // End
+      case 0xffff: code = 46; break;                // Delete
+      default: std::printf("[keyboard] panel keysym 0x%x not mapped\n", sym); return;
+    }
+    panelKey(code, pressed);
+  };
+  textModel_.onDeleteSurrounding = [this](int index, uint32_t length) {
+    // relative to the caret: before it as Backspaces, after it as Deletes
+    const uint32_t code = index < 0 ? 8 : 46;
+    for (uint32_t i = 0; i < length; ++i) { panelKey(code, true); panelKey(code, false); }
+  };
+  textModel_.onPanel = [this](bool up) {
+    if (up) {
+      if (keyboardShown_) keyboardEvent(KeyboardEvent::DidShow);
+      return;
+    }
+    if (!keyboardShown_ || !keyboardWanted_) return;
+    // the TV closed it (its own close key, BACK on the panel): the edit ends as with BACK
+    std::printf("[keyboard] closed by the TV\n");
+    textModel_.hide();
+    keyboardShown_ = keyboardWanted_ = false;
+    keyboardEvent(KeyboardEvent::WillHide);
+    keyboardEvent(KeyboardEvent::DidHide);
+    if (onKeyboardClosed_) onKeyboardClosed_();
+  };
+  if (!getenv("RNW_SDL_KEYBOARD")) textModel_.init(wlDisplay_, wlSurface_);
   return true;
 }
 
@@ -124,7 +165,10 @@ void SDLWindow::grabWaylandSurface() {
   int ok = SDL_GetWindowWMInfo(window_, reinterpret_cast<SDL_SysWMinfo*>(info));
   int subsystem;
   std::memcpy(&subsystem, info + 4, sizeof subsystem);
-  if (ok && subsystem == 6 /* SDL_SYSWM_WAYLAND */) std::memcpy(&wlSurface_, info + 8 + sizeof(void*), sizeof(void*));
+  if (ok && subsystem == 6 /* SDL_SYSWM_WAYLAND */) {
+    std::memcpy(&wlDisplay_, info + 8, sizeof(void*));
+    std::memcpy(&wlSurface_, info + 8 + sizeof(void*), sizeof(void*));
+  }
   std::printf("[sdl] wm subsystem=%d wl_surface=%p\n", subsystem, wlSurface_);
 }
 
@@ -151,6 +195,31 @@ void SDLWindow::showKeyboard(bool show) {
 }
 
 void SDLWindow::applyKeyboard() {
+  if (textModel_.ready()) { // our own client: no start-up delay, the panel reports its state
+    if (keyboardWanted_ == keyboardShown_) return;
+    if (!keyboardWanted_) {
+      textModel_.hide();
+      keyboardShown_ = false;
+      std::printf("[keyboard] hide\n");
+      keyboardEvent(KeyboardEvent::WillHide);
+      keyboardEvent(KeyboardEvent::DidHide);
+      return;
+    }
+    if (!(SDL_GetWindowFlags(window_) & SDL_WINDOW_INPUT_FOCUS)) { // the panel needs the window focused
+      if (!keyboardWaiting_) {
+        keyboardWaiting_ = true;
+        std::printf("[keyboard] waiting for window focus\n");
+        SDL_RaiseWindow(window_);
+      }
+      return;
+    }
+    keyboardWaiting_ = false;
+    std::printf("[keyboard] show (text_model)\n");
+    textModel_.show();
+    keyboardShown_ = true;
+    keyboardEvent(KeyboardEvent::WillShow);
+    return;
+  }
   if (keyboardWanted_ && keyboardShown_) {
     // The TV may close the panel itself: tell the app (once), which ends the edit as BACK would.
     Uint32 now = SDL_GetTicks();
@@ -328,8 +397,22 @@ bool SDLWindow::pump(int timeoutMs, const std::function<void(const RemoteKey&)>&
     }
     have = SDL_PollEvent(&e);
   }
+  // the text model's events (SDL's pump above read them from the display's socket)
+  pumpKey_ = &onKey;
+  pumpText_ = &onText;
+  textModel_.dispatch();
+  pumpKey_ = nullptr;
+  pumpText_ = nullptr;
   applyKeyboard();
   return true;
+}
+
+// a key of the panel's, as the remote's keys reach the app (a web key code)
+void SDLWindow::panelKey(uint32_t webCode, bool pressed) {
+  if (!pumpKey_ || !*pumpKey_) return;
+  RemoteKey k{webCode, 0, pressed, false};
+  k.webCode = true;
+  (*pumpKey_)(k);
 }
 
 void SDLWindow::swap(const std::vector<std::array<int, 4>>& damage) {
