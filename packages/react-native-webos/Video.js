@@ -13,7 +13,8 @@
 //          selectedTextTrack={{type: 'system' | 'disabled' | 'index' | 'language' | 'title', value}}
 //          onTextTracks={({textTracks}) => ...} onTextTrackDataChanged={({subtitleTracks}) => ...}
 //          subtitleStyle={{fontSize, paddingTop, paddingBottom, paddingLeft, paddingRight, opacity,
-//                          subtitlesFollowVideo, color, backgroundColor}} />
+//                          subtitlesFollowVideo, color, backgroundColor,
+//                          textShadowColor, textShadowOffset, textShadowRadius}} />
 //   (the TV's own caption style, when the user set one, applies under subtitleStyle)
 //   ref.current.seek(seconds)
 //
@@ -39,7 +40,7 @@ import React, {forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useS
 import {AppState, DeviceEventEmitter, Platform, Text, TurboModuleRegistry, View} from 'react-native';
 import {Luna} from './luna';
 import {activateKeepAwake, deactivateKeepAwake} from './keepAwake';
-import {activeCues, CAPTION_KEYS, captionStyle, createCueLoader, cueBox, hlsSubtitleRenditions, subtitleFormat, textTrackIndex} from './Libraries/Components/Video/subtitles';
+import {activeCues, CAPTION_KEYS, captionEdge, captionStyle, createCueLoader, cueBox, hlsSubtitleRenditions, subtitleFormat, textTrackIndex} from './Libraries/Components/Video/subtitles';
 import VideoSurface from './Libraries/Components/Video/WebOSVideoSurfaceNativeComponent.webos.js';
 
 const Media = TurboModuleRegistry.get('WebOSMediaPlayer');
@@ -99,20 +100,39 @@ function pictureRect(view, source, resizeMode) {
   return {x: (view.width - width) / 2, y: (view.height - height) / 2, width, height};
 }
 
-// Cue text: lines of styled runs
+// Cue text: lines of styled runs, with the caption style's edge (captionEdge) or the app's text
+// shadow. Copies of the text sit under it in the same box (so they wrap the same way): the
+// outline's, offset, and one per text shadow after the first (a text has one).
 function CueText({lines, style, fontSize, textAlign = 'center'}) {
-  return (
-    <Text style={{color: style.color ?? '#fff', fontSize, lineHeight: Math.round(fontSize * 1.3), textAlign}}>
-      {lines.map((runs, i) => (
-        <Text key={i}>
-          {i > 0 ? '\n' : ''}
-          {runs.map((r, j) => (
-            <Text key={j} style={{fontStyle: r.italic ? 'italic' : 'normal', fontWeight: r.bold ? 'bold' : 'normal',
-              textDecorationLine: r.underline ? 'underline' : 'none'}}>{r.text}</Text>
-          ))}
-        </Text>
+  const color = style.color ?? '#fff';
+  const text = {color, fontSize, lineHeight: Math.round(fontSize * 1.3), textAlign};
+  const content = lines.map((runs, i) => (
+    <Text key={i}>
+      {i > 0 ? '\n' : ''}
+      {runs.map((r, j) => (
+        <Text key={j} style={{fontStyle: r.italic ? 'italic' : 'normal', fontWeight: r.bold ? 'bold' : 'normal',
+          textDecorationLine: r.underline ? 'underline' : 'none'}}>{r.text}</Text>
       ))}
     </Text>
+  ));
+  const appShadow = style.textShadowColor != null || style.textShadowOffset != null || style.textShadowRadius != null;
+  const edge = appShadow ? {shadows: [], copies: []} : captionEdge(style.edge, fontSize);
+  const shadow = s => s && {textShadowColor: s.color, textShadowOffset: {width: s.dx, height: s.dy}, textShadowRadius: s.radius};
+  const own = appShadow
+    ? {textShadowColor: style.textShadowColor, textShadowOffset: style.textShadowOffset, textShadowRadius: style.textShadowRadius}
+    : shadow(edge.shadows[0]);
+  const under = [
+    ...edge.copies.map(c => ({color: edge.color, transform: [{translateX: c.dx}, {translateY: c.dy}]})),
+    ...edge.shadows.slice(1).map(s => ({color, ...shadow(s)})),
+  ];
+  if (!under.length) return <Text style={[text, own]}>{content}</Text>;
+  return (
+    <View>
+      {under.map((u, i) => (
+        <Text key={i} style={[text, {position: 'absolute', left: 0, top: 0, right: 0}, u]}>{content}</Text>
+      ))}
+      <Text style={[text, own]}>{content}</Text>
+    </View>
   );
 }
 

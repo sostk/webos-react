@@ -420,6 +420,38 @@ function EffectsScreen() {
   );
 }
 
+// {"screen":"textshadow"}: textShadow* on Text: offset only (iOS's default colour), coloured,
+// blurred, a glow (no offset), per span, on translucent text, and in a scaled view
+function TextShadowScreen() {
+  const label = {color: '#8fa0b3', fontSize: 20, marginTop: 6};
+  const big = {fontSize: 56, fontWeight: 'bold', color: '#fff'};
+  const tile = (name, style, text = 'Shadow') => (
+    <View key={name} style={{width: 380, alignItems: 'flex-start'}}>
+      <Text style={[big, style]}>{text}</Text>
+      <Text style={label}>{name}</Text>
+    </View>
+  );
+  return (
+    <View style={{flex: 1, backgroundColor: '#3a4a5c', padding: 60, flexDirection: 'row', flexWrap: 'wrap', gap: 40}}>
+      {tile('offset 4,4 (default colour)', {textShadowOffset: {width: 4, height: 4}})}
+      {tile('offset 6,6 #ff6a3d', {textShadowOffset: {width: 6, height: 6}, textShadowColor: '#ff6a3d'})}
+      {tile('offset 4,4 radius 8 black', {textShadowOffset: {width: 4, height: 4}, textShadowRadius: 8, textShadowColor: '#000'})}
+      {tile('glow: radius 16 #4fc3f7', {textShadowRadius: 16, textShadowColor: '#4fc3f7'})}
+      <View style={{width: 380}}>
+        <Text style={big}>Per <Text style={{textShadowOffset: {width: -5, height: 5}, textShadowColor: '#9ccc65'}}>span</Text> only</Text>
+        <Text style={label}>span: offset -5,5 #9ccc65</Text>
+      </View>
+      {tile('translucent text', {color: 'rgba(255,255,255,0.4)', textShadowOffset: {width: 4, height: 4}, textShadowColor: '#000'})}
+      {tile('colour, no offset/radius: none', {textShadowColor: '#ff6a3d'})}
+      <View style={{width: 380, transform: [{scale: 1.3}], transformOrigin: 'left top'}}>
+        {tile('scale 1.3, radius 6', {textShadowOffset: {width: 3, height: 3}, textShadowRadius: 6, textShadowColor: '#000'})}
+      </View>
+      {tile('multi-line, centred', {fontSize: 40, textAlign: 'center', textShadowOffset: {width: 3, height: 3}, textShadowRadius: 4, textShadowColor: '#000'},
+        'Two lines of\ncentred text')}
+    </View>
+  );
+}
+
 // {"screen":"blur"}: filter blur() (offscreen, nested, large radius) and elevation shadows at the
 // top and bottom of the screen (Android's offset grows lower down)
 function BlurScreen() {
@@ -538,6 +570,7 @@ export default function App({launchParams = {}}) {
   if (launchParams.screen === 'fonts') return <FontsScreen />;
   if (launchParams.screen === 'effects') return <EffectsScreen />;
   if (launchParams.screen === 'blur') return <BlurScreen />;
+  if (launchParams.screen === 'textshadow') return <TextShadowScreen />;
   if (launchParams.screen === 'input') return <InputScreen prompt={launchParams.prompt} noFocus={!!launchParams.noFocus} dismissAfter={launchParams.dismissAfter} />;
   if (launchParams.screen === 'components') return <ComponentsScreen openModal={!!launchParams.modal} />;
   const videoUri = launchParams.video || DEFAULT_VIDEO; // launch with {"video": URL} to try another file

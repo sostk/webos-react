@@ -1158,6 +1158,10 @@ void GLMountingManager::paintParagraph(const ShadowView& sv, const Mat4& model, 
   if (!frags.empty() && frags.front().textAttributes.alignment) align = *frags.front().textAttributes.alignment;
 
   std::vector<GLPainter::GlyphQuad> quads;
+  // textShadow*: the glyphs again, under the text, offset, in the shadow's colour and blurred by
+  // its radius; one batch per radius (a paragraph's spans may differ). As on iOS, a shadow needs
+  // an offset or a radius, and its colour defaults to black at a third.
+  std::vector<std::pair<float, std::vector<GLPainter::GlyphQuad>>> shadows;
   for (const auto& line : layout.lines) {
     float dx = 0;
     if (align == TextAlignment::Center) dx = (contentWidth - line.width) / 2;
@@ -1166,9 +1170,25 @@ void GLMountingManager::paintParagraph(const ShadowView& sv, const Mat4& model, 
       const auto& a = frags[g.fragment].textAttributes;
       RGBA c = a.foregroundColor ? toRGBA(a.foregroundColor) : RGBA{0, 0, 0, 1};
       if (!std::isnan(a.opacity)) c.a *= a.opacity;
-      quads.push_back({g.face, g.glyph, g.pixelSize, (insets.left + dx + g.x + g.dx) * scale,
-                       (insets.top + line.baseline - g.dy) * scale, c});
+      const float x = (insets.left + dx + g.x + g.dx) * scale, y = (insets.top + line.baseline - g.dy) * scale;
+      quads.push_back({g.face, g.glyph, g.pixelSize, x, y, c});
+      const float radius = std::isnan(a.textShadowRadius) ? 0 : std::max<float>(0, a.textShadowRadius);
+      if (!a.textShadowOffset && radius == 0) continue;
+      RGBA sc = a.textShadowColor ? toRGBA(a.textShadowColor) : RGBA{0, 0, 0, 1.0f / 3};
+      sc.a *= c.a; // a translucent text casts a lighter shadow
+      if (sc.a <= 0) continue;
+      const Size off = a.textShadowOffset.value_or(Size{});
+      auto it = std::find_if(shadows.begin(), shadows.end(), [&](auto& s) { return s.first == radius; });
+      if (it == shadows.end()) it = shadows.insert(shadows.end(), {radius, {}});
+      it->second.push_back({g.face, g.glyph, g.pixelSize, x + float(off.width) * scale, y + float(off.height) * scale, sc});
     }
+  }
+  for (const auto& [radius, sq] : shadows) {
+    // the radius is a CSS-like blur radius (the Gaussian's sigma is half of it)
+    const bool blur = radius * scale >= 1;
+    if (blur) painter_.pushBlur(radius * scale / 2);
+    painter_.drawGlyphs(model, sq, opacity);
+    if (blur) painter_.popBlur();
   }
   painter_.drawGlyphs(model, quads, opacity);
 }

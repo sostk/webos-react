@@ -25,7 +25,8 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
 ## Painter
 
 - `drop-shadow()` in `filter` is the shadow of the view's box (background or border), not of
-  text or image alpha.
+  text or image alpha (a Text's `textShadow*` styles draw a text shadow).
+- `textShadow*` styles are drawn on Text, not on TextInput.
 - Several `blur()`s in one filter chain are combined into one blur.
 - The shadow and gradient shaders are skipped if they fail to link (Mali-4xx untested).
 
@@ -53,8 +54,7 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
 
 ## Video
 
-- Subtitles: caption edges from the TV's caption style (`captionEdgeType`) are not drawn (no text
-  shadows yet), nor its font choice; `vertical:` cues are drawn horizontally; a placed cue's
+- Subtitles: the TV's caption font choice is not used; `vertical:` cues are drawn horizontally; a placed cue's
   height is estimated from its line count (long lines that wrap may overlap the next cue).
 - No CEA-608/708 captions inside the video stream, and no subtitle tracks muxed into MP4/MKV.
 

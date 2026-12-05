@@ -93,4 +93,22 @@ test("the TV's caption style", () => {
     captionTextOpacity: 'solid', captionBgColor: 'blue', captionBgOpacity: 'translucent'}),
     {fontScale: 1.3, color: 'rgba(255,255,0,1)', backgroundColor: 'rgba(0,0,255,0.5)'});
   assert.equal(S.captionStyle({captionStyle: 'manual', captionBgOpacity: 'transparent'}).backgroundColor, 'rgba(0,0,0,0)');
+  assert.deepEqual(S.captionStyle({captionStyle: 'manual', captionEdgeType: 'uniform', captionEdgeColor: 'red',
+    captionTextOpacity: 'translucent'}).edge, {type: 'uniform', color: 'rgba(255,0,0,0.5)'});
+  assert.equal(S.captionStyle({captionStyle: 'manual', captionEdgeType: 'none'}).edge, undefined);
+});
+
+test('caption edges', () => {
+  const black = 'rgba(0,0,0,1)';
+  assert.deepEqual(S.captionEdge(undefined, 40), {shadows: [], copies: []});
+  const outline = S.captionEdge({type: 'uniform', color: black}, 40);
+  assert.equal(outline.copies.length, 8);
+  assert.deepEqual(outline.copies[0], {dx: -2, dy: -2});
+  assert.equal(outline.color, black);
+  assert.deepEqual(S.captionEdge({type: 'left_drop_shadow', color: black}, 45).shadows, [{dx: -3, dy: 3, radius: 3, color: black}]);
+  assert.equal(S.captionEdge({type: 'right_drop_shadow', color: black}, 45).shadows[0].dx, 3);
+  const raised = S.captionEdge({type: 'raised', color: black}, 50).shadows;
+  assert.deepEqual(raised.map(s => [s.dx, s.color]), [[-2, 'rgba(255,255,255,1)'], [2, black]]);
+  const depressed = S.captionEdge({type: 'depressed', color: black}, 50).shadows;
+  assert.deepEqual(depressed.map(s => [s.dx, s.color]), [[-2, black], [2, 'rgba(255,255,255,1)']]);
 });

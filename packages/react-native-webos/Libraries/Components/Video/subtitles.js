@@ -307,23 +307,57 @@ export function createCueLoader(track, onCues, onError, opts = {}) {
 
 // The TV's caption style (Settings > Accessibility > Closed captions, category 'caption') as a
 // subtitleStyle, when the user chose a manual style ({} for 'auto'): size, text and background
-// colour and opacity. Edges (captionEdgeType) are not drawn (no text shadows yet).
+// colour and opacity, and the text's edge ({type, color}; drawn by captionEdge()).
 export const CAPTION_KEYS = ['captionStyle', 'captionSize', 'captionTextColor', 'captionTextOpacity', 'captionBgColor',
-  'captionBgOpacity'];
+  'captionBgOpacity', 'captionEdgeType', 'captionEdgeColor'];
 const CAPTION_COLORS = {white: [255, 255, 255], black: [0, 0, 0], red: [255, 0, 0], green: [0, 255, 0], blue: [0, 0, 255],
   cyan: [0, 255, 255], magenta: [255, 0, 255], yellow: [255, 255, 0]};
 const CAPTION_OPACITY = {solid: 1, flash: 1, translucent: 0.5, transparent: 0};
+const CAPTION_EDGES = ['uniform', 'raised', 'depressed', 'left_drop_shadow', 'right_drop_shadow'];
+
 export function captionStyle(settings) {
   if (settings?.captionStyle !== 'manual') return {};
   const rgba = (color, opacity, fallback) => {
     const c = CAPTION_COLORS[color] ?? fallback;
     return `rgba(${c.join(',')},${CAPTION_OPACITY[opacity] ?? 1})`;
   };
-  return {
+  const style = {
     fontScale: {small: 0.8, standard: 1, large: 1.3}[settings.captionSize] ?? 1,
     color: rgba(settings.captionTextColor, settings.captionTextOpacity, CAPTION_COLORS.white),
     backgroundColor: rgba(settings.captionBgColor, settings.captionBgOpacity, CAPTION_COLORS.black),
   };
+  if (CAPTION_EDGES.includes(settings.captionEdgeType)) {
+    // the edge is as opaque as the text
+    style.edge = {type: settings.captionEdgeType, color: rgba(settings.captionEdgeColor, settings.captionTextOpacity, CAPTION_COLORS.black)};
+  }
+  return style;
+}
+
+// A caption edge ({type, color}) at a font size, drawn as Android's caption renderer draws it:
+//   shadows: text shadows ({dx, dy, radius, color}) the text casts (raised / depressed: a light
+//     one up-left and a dark one down-right, or the other way; drop shadows: one, to the side)
+//   copies: offsets ({dx, dy}) at which the text is drawn again, in the edge colour, under the
+//     text (uniform: an outline, the text drawn around itself)
+export function captionEdge(edge, fontSize) {
+  if (!edge) return {shadows: [], copies: []};
+  const {type, color} = edge;
+  if (type === 'uniform') {
+    const w = Math.max(1, Math.round(fontSize / 20));
+    const copies = [];
+    for (const dy of [-w, 0, w]) for (const dx of [-w, 0, w]) if (dx || dy) copies.push({dx, dy});
+    return {shadows: [], copies, color};
+  }
+  if (type === 'left_drop_shadow' || type === 'right_drop_shadow') {
+    const d = Math.max(2, Math.round(fontSize / 15));
+    return {shadows: [{dx: type === 'left_drop_shadow' ? -d : d, dy: d, radius: d, color}], copies: []};
+  }
+  if (type === 'raised' || type === 'depressed') {
+    const o = Math.max(1, Math.round(fontSize / 25));
+    const light = 'rgba(255,255,255,1)';
+    const [up, down] = type === 'raised' ? [light, color] : [color, light];
+    return {shadows: [{dx: -o, dy: -o, radius: o * 2, color: up}, {dx: o, dy: o, radius: o * 2, color: down}], copies: []};
+  }
+  return {shadows: [], copies: []};
 }
 
 // selectedTextTrack ({type, value}, as react-native-video takes it) -> track index, or -1.
