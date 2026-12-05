@@ -53,6 +53,10 @@ const COMPAT = {
 const COMPAT_FILES = [
   [/[\\/]react-native-screens[\\/](?:src|lib[\\/][^\\/]+)[\\/]fabric[\\/]ScreenStackNativeComponent\.[jt]sx?$/, 'react-native-screens/ScreenStackNativeComponent.js'],
   [/[\\/]react-native-screens[\\/](?:src|lib[\\/][^\\/]+)[\\/]fabric[\\/]ScreenNativeComponent\.[jt]sx?$/, 'react-native-screens/ScreenNativeComponent.js'],
+  [/[\\/]react-native-screens[\\/](?:src|lib[\\/][^\\/]+)[\\/]fabric[\\/]ScreenStackHeaderConfigNativeComponent\.[jt]sx?$/, 'react-native-screens/ScreenStackHeaderConfigNativeComponent.js'],
+  [/[\\/]react-native-screens[\\/](?:src|lib[\\/][^\\/]+)[\\/]fabric[\\/]ScreenStackHeaderSubviewNativeComponent\.[jt]sx?$/, 'react-native-screens/ScreenStackHeaderSubviewNativeComponent.js'],
+  [/[\\/]react-native-screens[\\/](?:src|lib[\\/][^\\/]+)[\\/]fabric[\\/]Screen(?:Navigation)?ContainerNativeComponent\.[jt]sx?$/, 'react-native-screens/ScreenContainerNativeComponent.js'],
+  [/[\\/]react-native-screens[\\/](?:src|lib[\\/][^\\/]+)[\\/]core\.[jt]sx?$/, 'react-native-screens/core.js'],
 ];
 
 const isVariant = file => file.endsWith('.webos.js') && MIRRORED.some(d => file.startsWith(d));

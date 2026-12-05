@@ -4,6 +4,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {ScrollView, StyleSheet, Text, View} from 'react-native';
 import {JS_CHECKS as ALL_JS, RENDER_CHECKS as ALL_RENDER} from './src/checks';
 import SvgScreen from './src/SvgScreen';
+import StackScreen from './src/StackScreen';
 
 class Boundary extends React.Component {
   state = {error: null};
@@ -20,6 +21,7 @@ function short(e) {
 // launch with {"only": "lottie"} to run only the checks whose name contains that text
 export default function App({launchParams}) {
   if (launchParams?.screen === 'svg') return <SvgScreen />;
+  if (launchParams?.screen === 'stack') return <StackScreen />;
   const only = typeof launchParams?.only === 'string' ? launchParams.only : '';
   const JS_CHECKS = ALL_JS.filter(c => c.name.includes(only));
   const RENDER_CHECKS = ALL_RENDER.filter(c => c.name.includes(only));
