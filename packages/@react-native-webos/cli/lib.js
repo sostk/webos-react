@@ -100,9 +100,42 @@ function createProject(options = {}) {
     else fs.copyFileSync(runtimeBinary(), main);
     fs.chmodSync(main, 0o755);
     copyNativeModules(stage, fs.existsSync(strip) ? strip : null);
+    copyFonts(stage);
     const ipk = writeIpk(stage, out);
     console.log(`packaged -> ${path.relative(root, ipk)}`);
     return ipk;
+  }
+
+  // Fonts: webos/fonts/ (copied with webos/), and the .ttf/.otf files in React Native's usual
+  // font folders: the app's react-native.config.js `assets` and its direct dependencies'
+  // `dependency.assets` (what react-native-asset links on iOS/Android), into fonts/. The runtime
+  // matches fontFamily against each file's family, PostScript name and file name.
+  function copyFonts(stage) {
+    const readConfig = dir => {
+      const file = path.join(dir, 'react-native.config.js');
+      if (!fs.existsSync(file)) return null;
+      try { return require(file); } catch (e) { console.warn(`warning: ${file}: ${e.message}`); return null; }
+    };
+    const dirs = [];
+    for (const a of readConfig(root)?.assets ?? []) dirs.push(path.resolve(root, a));
+    let deps = {};
+    try { deps = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).dependencies ?? {}; } catch {}
+    for (const name of Object.keys(deps)) {
+      const dir = packageDir(root, name);
+      for (const a of (dir && readConfig(dir)?.dependency?.assets) ?? []) dirs.push(path.resolve(dir, a));
+    }
+    const dest = path.join(stage, 'fonts');
+    let n = 0;
+    for (const dir of dirs) {
+      if (!fs.existsSync(dir)) continue;
+      for (const file of fs.readdirSync(dir)) {
+        if (!/\.(ttf|otf)$/i.test(file)) continue;
+        fs.mkdirSync(dest, {recursive: true});
+        fs.copyFileSync(path.join(dir, file), path.join(dest, file));
+        n++;
+      }
+    }
+    if (n) console.log(`fonts: ${n} from ${dirs.map(d => path.relative(root, d)).join(', ')}`);
   }
 
   // Native modules (react-native-webos/sdk): webos/modules/*.so of the app and of each of its

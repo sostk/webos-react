@@ -62,6 +62,11 @@ class FontManager {
   int openFace(const std::string& path, bool bold = false, bool oblique = false); // -1 if missing
   void setSize(FT_Face f, float px);
   std::vector<int> fallbacks();
+  // The app's own fonts (<app>/fonts/*.ttf|otf), indexed at start by their names and style.
+  struct AppFont { std::string path, family, postscript, file; int weight; bool italic; }; // names lower case
+  std::vector<AppFont> appFonts_;
+  void indexAppFonts();
+  int resolveAppFont(const FontRequest& req);
 
   std::recursive_mutex mutex_;
   FT_Library ft_ = nullptr;

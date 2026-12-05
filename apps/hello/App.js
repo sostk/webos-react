@@ -352,6 +352,28 @@ function useLaunchCheck(appId) {
   }, [appId]);
 }
 
+// {"screen":"fonts"}: fonts the app ships (assets/fonts via react-native.config.js): DejaVu Serif
+// Regular and Bold, asked for by family + weight/style, PostScript name and file name
+function FontsScreen() {
+  const line = {color: '#e8eef5', fontSize: 40, marginBottom: 14};
+  const rows = [
+    ['family, 400', {fontFamily: 'DejaVu Serif'}],
+    ['family, 700 (its Bold file)', {fontFamily: 'DejaVu Serif', fontWeight: '700'}],
+    ['family, 900 (nearest: Bold)', {fontFamily: 'DejaVu Serif', fontWeight: '900'}],
+    ['family, 300 (nearest: Regular)', {fontFamily: 'DejaVu Serif', fontWeight: '300'}],
+    ['family, italic (synthetic)', {fontFamily: 'DejaVu Serif', fontStyle: 'italic'}],
+    ['family, bold italic (Bold, slanted)', {fontFamily: 'DejaVu Serif', fontWeight: 'bold', fontStyle: 'italic'}],
+    ['PostScript name DejaVuSerif-Bold', {fontFamily: 'DejaVuSerif-Bold'}],
+    ['file name DejaVuSerif', {fontFamily: 'DejaVuSerif'}],
+    ['unknown family (the TV\'s font)', {fontFamily: 'No Such Font'}],
+  ];
+  return (
+    <View style={{flex: 1, backgroundColor: '#0b1016', paddingHorizontal: 96, paddingTop: 64}}>
+      {rows.map(([label, style]) => <Text key={label} style={[line, style]}>Quick brown fox · {label}</Text>)}
+    </View>
+  );
+}
+
 // {"a11y": true}: AccessibilityInfo's answers (the TV's accessibility settings) and its events,
 // an announcement, and whether the app may use the TV's speech service
 function useAccessibilityLog(on) {
@@ -402,6 +424,7 @@ export default function App({launchParams = {}}) {
   if (launchParams.crash === 'render') return <ThrowOnRender />;
   if (launchParams.screen === 'bidi') return <BidiScreen />;
   if (launchParams.screen === 'focus') return <FocusScreen />;
+  if (launchParams.screen === 'fonts') return <FontsScreen />;
   if (launchParams.screen === 'input') return <InputScreen prompt={launchParams.prompt} noFocus={!!launchParams.noFocus} dismissAfter={launchParams.dismissAfter} />;
   if (launchParams.screen === 'components') return <ComponentsScreen openModal={!!launchParams.modal} />;
   const videoUri = launchParams.video || DEFAULT_VIDEO; // launch with {"video": URL} to try another file

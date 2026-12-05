@@ -2,8 +2,11 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include FT_SYNTHESIS_H
+#include FT_TRUETYPE_TABLES_H
+#include <dirent.h>
 #include <sys/stat.h>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <dlfcn.h>
@@ -92,6 +95,70 @@ FontManager::FontManager() {
 void FontManager::setAppDir(const std::string& dir) {
   std::lock_guard lock(mutex_);
   appDir_ = dir;
+  indexAppFonts();
+}
+
+static std::string lower(std::string s) {
+  for (auto& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
+  return s;
+}
+
+static bool os2Italic(FT_Face f) {
+  auto* os2 = static_cast<TT_OS2*>(FT_Get_Sfnt_Table(f, FT_SFNT_OS2));
+  return os2 && (os2->fsSelection & 1); // ITALIC
+}
+
+// The app's fonts (webos/fonts/ and the react-native.config.js `assets` the CLI packages into
+// fonts/): each file's family, PostScript name, weight (OS/2 usWeightClass) and italic flag, so
+// fontFamily can name a family (iOS: 'Inter' + fontWeight), a PostScript name ('Inter-Bold') or a
+// file ('Inter-Bold', Android's convention).
+void FontManager::indexAppFonts() {
+  appFonts_.clear();
+  if (!ft_ || appDir_.empty()) return;
+  std::string dir = appDir_ + "/fonts/";
+  DIR* d = opendir(dir.c_str());
+  if (!d) return;
+  while (dirent* e = readdir(d)) {
+    std::string name = e->d_name;
+    std::string ext = name.size() > 4 ? lower(name.substr(name.size() - 4)) : "";
+    if (ext != ".ttf" && ext != ".otf") continue;
+    FT_Face f = nullptr;
+    if (FT_New_Face(ft_, (dir + name).c_str(), 0, &f) != 0) {
+      std::fprintf(stderr, "[font] %s: not a font FreeType can open\n", name.c_str());
+      continue;
+    }
+    AppFont a{dir + name, lower(f->family_name ? f->family_name : ""), "", lower(name.substr(0, name.size() - 4)),
+              (f->style_flags & FT_STYLE_FLAG_BOLD) ? 700 : 400, (f->style_flags & FT_STYLE_FLAG_ITALIC) != 0};
+    if (const char* ps = FT_Get_Postscript_Name(f)) a.postscript = lower(ps);
+    if (auto* os2 = static_cast<TT_OS2*>(FT_Get_Sfnt_Table(f, FT_SFNT_OS2)); os2 && os2->usWeightClass >= 1 && os2->usWeightClass <= 1000)
+      a.weight = os2->usWeightClass;
+    if (os2Italic(f)) a.italic = true;
+    std::printf("[font] app font %s: family '%s' weight %d%s (%s)\n", name.c_str(), f->family_name ? f->family_name : "",
+                a.weight, a.italic ? " italic" : "", a.postscript.c_str());
+    FT_Done_Face(f);
+    appFonts_.push_back(std::move(a));
+  }
+  closedir(d);
+}
+
+// The best of the app's faces for a request, as CSS matches: a PostScript or file name is that
+// face; a family gets the right style first (italic), then the nearest weight (heavier for bold
+// requests, lighter for light ones), emboldened/slanted by FreeType when it has no such face.
+int FontManager::resolveAppFont(const FontRequest& req) {
+  if (appFonts_.empty() || req.family.empty()) return -1;
+  const std::string want = lower(req.family);
+  for (const auto& a : appFonts_)
+    if (a.postscript == want || a.file == want) return openFace(a.path);
+  const AppFont* best = nullptr;
+  float bestScore = 0;
+  for (const auto& a : appFonts_) {
+    if (a.family != want) continue;
+    float score = (a.italic != req.italic ? 10000.0f : 0.0f) + float(std::abs(a.weight - req.weight));
+    if (req.weight >= 500 ? a.weight < req.weight : a.weight > req.weight) score += 0.5f; // CSS's direction
+    if (!best || score < bestScore) { best = &a; bestScore = score; }
+  }
+  if (!best) return -1;
+  return openFace(best->path, req.weight >= 600 && best->weight < 600, req.italic && !best->italic);
 }
 
 int FontManager::openFace(const std::string& path, bool bold, bool oblique) {
@@ -159,6 +226,7 @@ int FontManager::resolve(const FontRequest& req) {
   int face = -1;
   for (auto& c : candidates)
     if ((face = openFace(c)) >= 0) break;
+  if (face < 0) face = resolveAppFont(req);
   if (face < 0)
     for (auto& c : sys)
       if ((face = openFace(c.path, c.bold, c.oblique)) >= 0) break;
