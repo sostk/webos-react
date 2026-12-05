@@ -374,6 +374,7 @@ int main(int argc, char** argv) {
     if (!gl->initGL()) return 1;
     gl->images().setAppDir(exeDir());
     gl->lottie().setAppDir(exeDir());
+    gl->svg().setAppDir(exeDir());
     g_dialog = &gl->dialog();
     mounting = gl;
   }

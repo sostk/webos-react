@@ -177,7 +177,11 @@ function createProject(options = {}) {
     for (const dir of sources) {
       if (!fs.existsSync(dir)) continue;
       for (const file of fs.readdirSync(dir).filter(f => f.endsWith('.so')).sort()) {
-        if (seen.has(file)) die(`native module ${file} is in both ${seen.get(file)} and ${dir}`);
+        if (seen.has(file)) {
+          // the same library for two packages (libthorvg.so: lottie-react-native and react-native-svg)
+          if (fs.readFileSync(path.join(seen.get(file), file)).equals(fs.readFileSync(path.join(dir, file)))) continue;
+          die(`native module ${file} is in both ${seen.get(file)} and ${dir}`);
+        }
         seen.set(file, dir);
         fs.mkdirSync(dest, {recursive: true});
         const target = path.join(dest, file);

@@ -38,6 +38,7 @@ const COMPAT = {
   'react-native-linear-gradient': 'react-native-linear-gradient.js',
   'expo-linear-gradient': 'expo-linear-gradient.js',
   'react-native-video': 'react-native-video.js',
+  'react-native-svg': 'react-native-svg.js',
   'react-native-gesture-handler': 'react-native-gesture-handler.js',
   'react-native-gesture-handler/ReanimatedSwipeable': 'ReanimatedSwipeable.js',
   'react-native-gesture-handler/ReanimatedDrawerLayout': 'ReanimatedDrawerLayout.js',

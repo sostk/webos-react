@@ -2,6 +2,7 @@
 #include "components/textinput/WebOSTextInput.h"
 #include "components/video/WebOSVideoSurface.h"
 #include "components/lottie/LottieAnimationView.h"
+#include "components/svg/WebOSSvg.h"
 #include <react/renderer/components/image/ImageComponentDescriptor.h>
 #include <react/renderer/components/modal/ModalHostViewComponentDescriptor.h>
 #include <react/renderer/components/scrollview/ScrollViewComponentDescriptor.h>
@@ -28,6 +29,8 @@ ComponentRegistryFactory defaultComponentRegistryFactory() {
       r->add(concreteComponentDescriptorProvider<WebOSTextInputComponentDescriptor>());
       r->add(concreteComponentDescriptorProvider<WebOSVideoSurfaceComponentDescriptor>());
       r->add(concreteComponentDescriptorProvider<LottieAnimationViewComponentDescriptor>());
+      r->add(concreteComponentDescriptorProvider<WebOSSvgViewComponentDescriptor>());
+      r->add(concreteComponentDescriptorProvider<WebOSSvgNodeComponentDescriptor>());
       return r;
     }();
     return providers->createComponentDescriptorRegistry({eventDispatcher, contextContainer, nullptr});

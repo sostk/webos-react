@@ -7,7 +7,7 @@
 #include <cstring>
 #include <fstream>
 #include <sstream>
-#include <thorvg_capi.h>
+#include "ThorVG.h"
 #include <react/http/IHttpClient.h>
 
 using namespace facebook::react;
@@ -15,29 +15,8 @@ using namespace facebook::react;
 namespace rnwebos {
 
 namespace {
-// ThorVG's C API, from libthorvg.so (dlopened: only apps with lottie-react-native ship it)
-struct Tvg {
-#define TVG_FN(name) decltype(&::name) name = nullptr;
-  TVG_FN(tvg_engine_init)
-  TVG_FN(tvg_swcanvas_create)
-  TVG_FN(tvg_swcanvas_set_target)
-  TVG_FN(tvg_canvas_add)
-  TVG_FN(tvg_canvas_update)
-  TVG_FN(tvg_canvas_draw)
-  TVG_FN(tvg_canvas_sync)
-  TVG_FN(tvg_canvas_destroy)
-  TVG_FN(tvg_lottie_animation_new)
-  TVG_FN(tvg_animation_get_picture)
-  TVG_FN(tvg_animation_set_frame)
-  TVG_FN(tvg_animation_get_total_frame)
-  TVG_FN(tvg_animation_get_duration)
-  TVG_FN(tvg_animation_del)
-  TVG_FN(tvg_picture_load_data)
-  TVG_FN(tvg_picture_get_size)
-  TVG_FN(tvg_picture_set_size)
-  TVG_FN(tvg_paint_translate)
-#undef TVG_FN
-} tvg;
+const ThorVG* g_tvg = nullptr; // set by loadLibrary()
+#define tvg (*g_tvg)
 enum class Lib { Unknown, Loaded, Missing } g_lib = Lib::Unknown;
 std::string g_libError;
 // Largest frame rendered: a full-screen animation at 1080p (8 MB); bigger views are scaled up.
@@ -79,44 +58,11 @@ LottieRenderer::~LottieRenderer() = default;
 
 bool LottieRenderer::loadLibrary() {
   if (g_lib != Lib::Unknown) return g_lib == Lib::Loaded;
-  g_lib = Lib::Missing;
-  std::string path = appDir_ + "/lib/modules/libthorvg.so";
-  void* h = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
-  if (!h) {
-    g_libError = "lottie-react-native: libthorvg.so is not in this app (" + std::string(dlerror()) + ")";
-    std::printf("[lottie] %s\n", g_libError.c_str());
-    return false;
-  }
-  bool ok = true;
-#define TVG_LOAD(name) ok &= (tvg.name = reinterpret_cast<decltype(tvg.name)>(dlsym(h, #name))) != nullptr;
-  TVG_LOAD(tvg_engine_init)
-  TVG_LOAD(tvg_swcanvas_create)
-  TVG_LOAD(tvg_swcanvas_set_target)
-  TVG_LOAD(tvg_canvas_add)
-  TVG_LOAD(tvg_canvas_update)
-  TVG_LOAD(tvg_canvas_draw)
-  TVG_LOAD(tvg_canvas_sync)
-  TVG_LOAD(tvg_canvas_destroy)
-  TVG_LOAD(tvg_lottie_animation_new)
-  TVG_LOAD(tvg_animation_get_picture)
-  TVG_LOAD(tvg_animation_set_frame)
-  TVG_LOAD(tvg_animation_get_total_frame)
-  TVG_LOAD(tvg_animation_get_duration)
-  TVG_LOAD(tvg_animation_del)
-  TVG_LOAD(tvg_picture_load_data)
-  TVG_LOAD(tvg_picture_get_size)
-  TVG_LOAD(tvg_picture_set_size)
-  TVG_LOAD(tvg_paint_translate)
-#undef TVG_LOAD
-  // two rendering threads besides the UI thread: TVs have 2-4 cores, the JS thread needs one
-  if (!ok || tvg.tvg_engine_init(2) != TVG_RESULT_SUCCESS) {
-    g_libError = "lottie-react-native: libthorvg.so is not the version this runtime needs";
-    std::printf("[lottie] %s\n", g_libError.c_str());
-    return false;
-  }
-  g_lib = Lib::Loaded;
-  std::printf("[lottie] ThorVG loaded\n");
-  return true;
+  std::string error;
+  g_tvg = thorvg(appDir_, error);
+  g_lib = g_tvg ? Lib::Loaded : Lib::Missing;
+  if (!g_tvg) g_libError = "lottie-react-native: " + error;
+  return g_tvg != nullptr;
 }
 
 void LottieRenderer::sync(const std::vector<Mounted>& mounted) {

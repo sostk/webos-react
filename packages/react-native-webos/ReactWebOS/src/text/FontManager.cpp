@@ -128,7 +128,8 @@ void FontManager::indexAppFonts() {
       continue;
     }
     AppFont a{dir + name, lower(f->family_name ? f->family_name : ""), "", lower(name.substr(0, name.size() - 4)),
-              (f->style_flags & FT_STYLE_FLAG_BOLD) ? 700 : 400, (f->style_flags & FT_STYLE_FLAG_ITALIC) != 0};
+              (f->style_flags & FT_STYLE_FLAG_BOLD) ? 700 : 400, (f->style_flags & FT_STYLE_FLAG_ITALIC) != 0,
+              f->family_name ? f->family_name : ""};
     if (const char* ps = FT_Get_Postscript_Name(f)) a.postscript = lower(ps);
     if (auto* os2 = static_cast<TT_OS2*>(FT_Get_Sfnt_Table(f, FT_SFNT_OS2)); os2 && os2->usWeightClass >= 1 && os2->usWeightClass <= 1000)
       a.weight = os2->usWeightClass;
@@ -139,6 +140,24 @@ void FontManager::indexAppFonts() {
     appFonts_.push_back(std::move(a));
   }
   closedir(d);
+}
+
+std::vector<std::pair<std::string, std::string>> FontManager::vectorFonts() {
+  std::lock_guard lock(mutex_);
+  std::vector<std::pair<std::string, std::string>> out;
+  for (const char* n : {"LG_Smart_UI-Regular.ttf", "LG_Display-Regular.ttf", "DroidSans.ttf"}) {
+    std::string p = std::string(kSystemFontDir) + n;
+    struct stat st;
+    if (stat(p.c_str(), &st) == 0) { out.push_back({"sans-serif", p}); break; }
+  }
+  std::unordered_map<std::string, const AppFont*> best;
+  for (const auto& a : appFonts_) {
+    auto& b = best[a.family];
+    auto score = [](const AppFont* f) { return (f->italic ? 1000 : 0) + std::abs(f->weight - 400); };
+    if (!b || score(&a) < score(b)) b = &a;
+  }
+  for (const auto& [family, f] : best) out.push_back({f->familyName, f->path});
+  return out;
 }
 
 // The best of the app's faces for a request, as CSS matches: a PostScript or file name is that

@@ -56,6 +56,9 @@ class FontManager {
   // Returns false when HarfBuzz is unavailable; callers then lay out one glyph per code point.
   // rtl: shape right-to-left (glyphs come back in visual order, clusters descending)
   bool shape(int face, const std::u32string& text, float pixelSize, std::vector<ShapedGlyph>& out, bool rtl = false);
+  // Fonts for SVG text (ThorVG): (family, file), the TV's UI font first (the fallback for unknown
+  // families), then each of the app's families once, by its face nearest regular.
+  std::vector<std::pair<std::string, std::string>> vectorFonts();
 
  private:
   FontManager();
@@ -63,7 +66,7 @@ class FontManager {
   void setSize(FT_Face f, float px);
   std::vector<int> fallbacks();
   // The app's own fonts (<app>/fonts/*.ttf|otf), indexed at start by their names and style.
-  struct AppFont { std::string path, family, postscript, file; int weight; bool italic; }; // names lower case
+  struct AppFont { std::string path, family, postscript, file; int weight; bool italic; std::string familyName; }; // names lower case but familyName
   std::vector<AppFont> appFonts_;
   void indexAppFonts();
   int resolveAppFont(const FontRequest& req);

@@ -1,0 +1,101 @@
+#include "SvgRenderer.h"
+#include "ThorVG.h"
+#include "../text/FontManager.h"
+#include <fstream>
+#include <iterator>
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <vector>
+
+using namespace facebook::react;
+
+namespace rnwebos {
+
+namespace {
+// Largest texture: 1080p (8 MB); bigger views are drawn scaled up.
+constexpr int kMaxPixels = 1920 * 1080;
+}
+
+SvgRenderer::~SvgRenderer() {
+  for (auto& [tag, v] : views_)
+    if (v.out.texture) glDeleteTextures(1, &v.out.texture);
+}
+
+void SvgRenderer::retain(const std::unordered_set<Tag>& mounted) {
+  for (auto it = views_.begin(); it != views_.end();) {
+    if (mounted.count(it->first)) { ++it; continue; }
+    if (it->second.out.texture) glDeleteTextures(1, &it->second.out.texture);
+    it = views_.erase(it);
+  }
+}
+
+const SvgRenderer::Frame* SvgRenderer::frame(Tag tag, const std::string& doc, int width, int height) {
+  if (width <= 0 || height <= 0 || doc.empty()) return nullptr;
+  if (long(width) * height > kMaxPixels) {
+    float k = std::sqrt(float(kMaxPixels) / (float(width) * height));
+    width = std::max(1, int(width * k));
+    height = std::max(1, int(height * k));
+  }
+  View& v = views_[tag];
+  if (v.doc == doc && v.w == width && v.h == height) return v.failed ? nullptr : &v.out;
+  v.doc = doc;
+  v.w = width;
+  v.h = height;
+  v.failed = true;
+  static bool warned = false;
+  std::string error;
+  const ThorVG* tvg = thorvg(appDir_, error);
+  if (!tvg) {
+    if (!warned) std::fprintf(stderr, "[svg] react-native-svg: %s\n", error.c_str());
+    warned = true;
+    return nullptr;
+  }
+  // SVG text's fonts, once: given by family name, kept in memory for ThorVG (not copied)
+  static bool fontsLoaded = false;
+  if (!fontsLoaded) {
+    fontsLoaded = true;
+    static std::vector<std::vector<char>> fontData;
+    for (const auto& [family, path] : FontManager::shared().vectorFonts()) {
+      std::ifstream in(path, std::ios::binary);
+      std::vector<char> data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+      if (data.empty()) continue;
+      fontData.push_back(std::move(data));
+      auto& d = fontData.back();
+      bool ok = tvg->tvg_font_load_data(family.c_str(), d.data(), uint32_t(d.size()), "ttf", false) == TVG_RESULT_SUCCESS;
+      std::printf("[svg] text font '%s': %s%s\n", family.c_str(), path.c_str(), ok ? "" : " (ThorVG can't load it)");
+    }
+  }
+  Tvg_Paint picture = tvg->tvg_picture_new();
+  if (tvg->tvg_picture_load_data(picture, doc.data(), uint32_t(doc.size()), "svg", nullptr, true) != TVG_RESULT_SUCCESS) {
+    std::fprintf(stderr, "[svg] %d: ThorVG can't read this SVG (%zu bytes): %.200s\n", int(tag), doc.size(), doc.c_str());
+    tvg->tvg_paint_unref(picture, true);
+    return nullptr;
+  }
+  tvg->tvg_picture_set_size(picture, float(width), float(height));
+  std::vector<uint32_t> pixels(size_t(width) * height, 0);
+  Tvg_Canvas canvas = tvg->tvg_swcanvas_create(TVG_ENGINE_OPTION_DEFAULT);
+  // ABGR8888 as 32-bit words is R, G, B, A in memory (little endian), premultiplied: GL_RGBA
+  tvg->tvg_swcanvas_set_target(canvas, pixels.data(), uint32_t(width), uint32_t(width), uint32_t(height),
+                               TVG_COLORSPACE_ABGR8888);
+  tvg->tvg_canvas_add(canvas, picture);
+  tvg->tvg_canvas_draw(canvas, true);
+  tvg->tvg_canvas_sync(canvas);
+  tvg->tvg_canvas_destroy(canvas); // and the picture with it
+  if (!v.out.texture) {
+    glGenTextures(1, &v.out.texture);
+    glBindTexture(GL_TEXTURE_2D, v.out.texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  } else {
+    glBindTexture(GL_TEXTURE_2D, v.out.texture);
+  }
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+  v.out.version = ++versions_;
+  v.failed = false;
+  return &v.out;
+}
+
+} // namespace rnwebos

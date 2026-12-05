@@ -5,6 +5,7 @@
 #include "../components/textinput/WebOSTextInput.h"
 #include "../components/video/WebOSVideoSurface.h"
 #include "../components/lottie/LottieAnimationView.h"
+#include "../components/svg/WebOSSvg.h"
 #include "../modules/MediaPlayerModule.h"
 #include "../platform/VideoPlane.h"
 #include "../text/TextLayout.h"
@@ -168,6 +169,7 @@ bool GLMountingManager::drainPending() {
     syncEditors();
     syncVideos();
     syncLotties();
+    syncSvgs();
     syncModals();
     refreshScrollers();
   }
@@ -425,6 +427,7 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
     else if (std::strcmp(sv.componentName, "Image") == 0) paintImage(sv, model, box.radii, opacity, scale);
     else if (std::strcmp(sv.componentName, "WebOSTextInput") == 0) paintTextInput(sv, model, opacity, scale);
     else if (std::strcmp(sv.componentName, "LottieAnimationView") == 0) paintLottie(sv, model, box.radii, opacity, scale);
+    else if (std::strcmp(sv.componentName, "WebOSSvgView") == 0) paintSvg(tree, node, model, box.radii, opacity, scale);
     else if (std::strcmp(sv.componentName, "WebOSVideoSurface") == 0) {
       // the video plane shows through here; keep its window over this view
       painter_.punchHole(model, box.width, box.height, box.radii);
@@ -480,9 +483,11 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
       pushClip(x0, y0, x1 - x0, y1 - y0);
     }
   }
-  for (Tag child : node.children) {
-    if (const HostView* c = tree.find(child)) paint(tree, *c, childModel, opacity, scale);
-  }
+  // an <svg>'s children are its document's elements, drawn with it (paintSvg)
+  if (std::strcmp(sv.componentName, "WebOSSvgView") != 0)
+    for (Tag child : node.children) {
+      if (const HostView* c = tree.find(child)) paint(tree, *c, childModel, opacity, scale);
+    }
   if (clips) popClip();
 }
 
@@ -1467,6 +1472,134 @@ void GLMountingManager::paintLottie(const ShadowView& sv, const Mat4& model, con
   float zoom = std::sqrt(model[0] * model[0] + model[1] * model[1]);
   int pw = int(std::lround(bw * std::max(zoom, 0.01f))), ph = int(std::lround(bh * std::max(zoom, 0.01f)));
   if (const auto* f = lottie_.frame(sv.tag, pw, ph)) {
+    float dest[4] = {0, 0, bw, bh};
+    painter_.drawImage(model, bw, bh, radii, f->texture, dest, opacity, f->version);
+  }
+}
+
+// react-native-svg (compat/react-native-svg.js): the <svg> views mounted, for the renderer to
+// drop the textures of the others
+void GLMountingManager::syncSvgs() {
+  std::unordered_set<Tag> mounted;
+  std::function<void(const ViewTree&, const HostView&)> walk = [&](const ViewTree& tree, const HostView& n) {
+    if (n.view.componentName && std::strcmp(n.view.componentName, "WebOSSvgView") == 0) mounted.insert(n.view.tag);
+    for (Tag c : n.children)
+      if (const HostView* ch = tree.find(c)) walk(tree, *ch);
+  };
+  for (auto& [sid, tree] : trees_)
+    if (const HostView* root = tree->find(tree->rootTag())) walk(*tree, *root);
+  svg_.retain(mounted);
+}
+
+namespace {
+// The elements under an <svg> view, as SVG text: each WebOSSvgNode is <tag attrs>text children</tag>;
+// any other view in between (a component's wrapper) only passes its children through.
+void appendSvgChildren(const ViewTree& tree, const HostView& n, std::string& out) {
+  for (Tag c : n.children) {
+    const HostView* ch = tree.find(c);
+    if (!ch) continue;
+    if (!ch->view.componentName || std::strcmp(ch->view.componentName, "WebOSSvgNode") != 0 || !ch->view.props) {
+      appendSvgChildren(tree, *ch, out);
+      continue;
+    }
+    const auto& p = static_cast<const WebOSSvgNodeProps&>(*ch->view.props);
+    if (p.svgTag.empty()) { // a run of text (in <text>), or a wrapper
+      out += p.svgText;
+      appendSvgChildren(tree, *ch, out);
+      continue;
+    }
+    out += '<';
+    out += p.svgTag;
+    if (!p.svgAttrs.empty()) out += ' ' + p.svgAttrs;
+    out += '>';
+    out += p.svgText;
+    appendSvgChildren(tree, *ch, out);
+    out += "</" + p.svgTag + '>';
+  }
+}
+
+// The value of attribute `name` in an element's start tag, or "" (and whether it was there)
+std::string svgAttr(const std::string& tag, const char* name, bool* found = nullptr) {
+  std::string key = std::string(" ") + name + "=";
+  size_t at = 0;
+  while ((at = tag.find(key, at)) != std::string::npos) {
+    size_t q = at + key.size();
+    if (q < tag.size() && (tag[q] == '"' || tag[q] == '\'')) {
+      size_t e = tag.find(tag[q], q + 1);
+      if (e == std::string::npos) break;
+      if (found) *found = true;
+      return tag.substr(q + 1, e - q - 1);
+    }
+    at = q;
+  }
+  if (found) *found = false;
+  return {};
+}
+
+// A whole document (SvgXml) at the view's size: its root's width/height become the view's, with a
+// viewBox from the old ones when it has none, so preserveAspectRatio fits it as browsers do.
+std::string sizedSvgDocument(const std::string& xml, float w, float h) {
+  size_t start = xml.find("<svg");
+  if (start == std::string::npos) return xml;
+  size_t end = xml.find('>', start);
+  if (end == std::string::npos) return xml;
+  std::string tag = xml.substr(start, end - start);
+  for (char& ch : tag)
+    if (ch == '\n' || ch == '\t' || ch == '\r') ch = ' ';
+  bool hasViewBox = false, hasW = false, hasH = false;
+  svgAttr(tag, "viewBox", &hasViewBox);
+  std::string ow = svgAttr(tag, "width", &hasW), oh = svgAttr(tag, "height", &hasH);
+  // drop width= and height=
+  for (const char* name : {"width", "height"}) {
+    std::string key = std::string(" ") + name + "=";
+    size_t at = tag.find(key);
+    if (at == std::string::npos) continue;
+    size_t q = at + key.size();
+    size_t e = q < tag.size() ? tag.find(tag[q], q + 1) : std::string::npos;
+    if (e != std::string::npos) tag.erase(at, e + 1 - at);
+  }
+  char buf[160];
+  std::snprintf(buf, sizeof buf, " width=\"%g\" height=\"%g\"", double(w), double(h));
+  tag += buf;
+  if (!hasViewBox && hasW && hasH) {
+    float vw = std::strtof(ow.c_str(), nullptr), vh = std::strtof(oh.c_str(), nullptr);
+    if (vw > 0 && vh > 0) {
+      std::snprintf(buf, sizeof buf, " viewBox=\"0 0 %g %g\"", double(vw), double(vh));
+      tag += buf;
+    }
+  }
+  return xml.substr(0, start) + tag + xml.substr(end);
+}
+} // namespace
+
+void GLMountingManager::paintSvg(const ViewTree& tree, const HostView& node, const Mat4& model, const float radii[4],
+                                 float opacity, float scale) {
+  const ShadowView& sv = node.view;
+  const float w = sv.layoutMetrics.frame.size.width, h = sv.layoutMetrics.frame.size.height;
+  if (w <= 0 || h <= 0 || !sv.props) return;
+  const auto& p = static_cast<const WebOSSvgViewProps&>(*sv.props);
+  std::string doc;
+  if (!p.xml.empty()) {
+    doc = sizedSvgDocument(p.xml, w, h);
+  } else {
+    char head[200];
+    std::snprintf(head, sizeof head,
+                  "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"%g\" height=\"%g\"",
+                  double(w), double(h));
+    doc = head;
+    if (p.svgAttrs.find("viewBox=") == std::string::npos) {
+      std::snprintf(head, sizeof head, " viewBox=\"0 0 %g %g\"", double(w), double(h));
+      doc += head;
+    }
+    if (!p.svgAttrs.empty()) doc += ' ' + p.svgAttrs;
+    doc += '>';
+    appendSvgChildren(tree, node, doc);
+    doc += "</svg>";
+  }
+  const float bw = w * scale, bh = h * scale;
+  float zoom = std::sqrt(model[0] * model[0] + model[1] * model[1]);
+  int pw = int(std::lround(bw * std::max(zoom, 0.01f))), ph = int(std::lround(bh * std::max(zoom, 0.01f)));
+  if (const auto* f = svg_.frame(sv.tag, doc, pw, ph)) {
     float dest[4] = {0, 0, bw, bh};
     painter_.drawImage(model, bw, bh, radii, f->texture, dest, opacity, f->version);
   }
