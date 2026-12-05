@@ -22,7 +22,16 @@ struct Wl {
   const wl_interface* seat;
   const wl_interface* surface;
   bool load() {
-    auto sym = [](const char* n) { return dlsym(RTLD_DEFAULT, n); };
+    // LG's SDL may have loaded libwayland-client privately (RTLD_LOCAL): then open it by name,
+    // which gives the same, already loaded copy (and so the same wl_display)
+    void* lib = dlsym(RTLD_DEFAULT, "wl_proxy_marshal_constructor") ? RTLD_DEFAULT
+                                                                     : dlopen("libwayland-client.so.0", RTLD_NOW | RTLD_NOLOAD);
+    if (!lib) lib = RTLD_DEFAULT;
+    auto sym = [lib](const char* n) {
+      void* p = dlsym(lib, n);
+      if (!p) std::printf("[keyboard] libwayland-client has no %s\n", n);
+      return p;
+    };
     create_queue = reinterpret_cast<decltype(create_queue)>(sym("wl_display_create_queue"));
     marshal_constructor = reinterpret_cast<decltype(marshal_constructor)>(sym("wl_proxy_marshal_constructor"));
     marshal = reinterpret_cast<decltype(marshal)>(sym("wl_proxy_marshal"));
@@ -168,7 +177,10 @@ void (*modelListener[32])(void);
 } // namespace
 
 bool TextModel::init(void* display, void* surface) {
-  if (!display || !surface) return false;
+  if (!display || !surface) { // LG's SDL 2.0.0 (webOS 1) gives no window info
+    std::printf("[keyboard] no Wayland display/surface from SDL: SDL's keyboard\n");
+    return false;
+  }
   if (!wl.load()) {
     std::printf("[keyboard] libwayland-client lacks what the text_model client needs: SDL's keyboard\n");
     return false;
