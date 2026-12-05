@@ -35,3 +35,62 @@ test('subtitles', () => {
   const a = S.activeCues(v.cues, 3.4); assert.equal(a.active.length, 1); assert.equal(a.next, 3.5);
   const b = S.activeCues(v.cues, 3.6); assert.equal(b.active.length, 0); assert.equal(b.next, 4);
 });
+
+test('cue placement', () => {
+  const v = S.parseWebVTT('WEBVTT\n\n00:01.000 --> 00:02.000 align:start line:90%\nA\n\n00:01.000 --> 00:02.000\nB\n\n00:01.000 --> 00:02.000 line:0 position:10% size:40% align:left\nC\n\n00:01.000 --> 00:02.000 line:-1\nD\n');
+  assert.deepEqual(v.cues[0].layout, {line: {percent: 90}, position: null, size: 100, align: 'left'});
+  assert.equal(v.cues[1].layout, undefined);            // the default: no layout
+  assert.deepEqual(v.cues[2].layout, {line: {index: 0}, position: 10, size: 40, align: 'left'});
+  assert.equal(v.cues[3].layout, undefined);            // line:-1 is the default bottom line
+  const s = S.parseSRT('1\n00:00:01,000 --> 00:00:02,000\n{\\an8}Top\n\n2\n00:00:03,000 --> 00:00:04,000\n{\\an1}Bottom left\n');
+  assert.deepEqual(s.cues[0].layout, {line: {index: 0}, position: null, size: 100, align: 'center'});
+  assert.equal(s.cues[0].lines[0][0].text, 'Top');
+  assert.deepEqual(s.cues[1].layout, {line: null, position: null, size: 100, align: 'left'});
+  const area = {width: 1000, height: 500};
+  // top line, 40% wide, left edge at 10%
+  assert.deepEqual(S.cueBox(v.cues[2].layout, area, 60, 50), {left: 100, top: 0, width: 400, textAlign: 'left'});
+  // 90% down, kept inside: a 60 px box can't start below 440
+  assert.equal(S.cueBox(v.cues[0].layout, area, 60, 50).top, 440);
+  // centred at position 50%, 2nd line from the bottom
+  assert.deepEqual(S.cueBox({line: {index: -2}, position: 50, size: 20, align: 'center'}, area, 50, 50),
+    {left: 400, top: 400, width: 200, textAlign: 'center'});
+  assert.equal(S.cueBox({line: {middle: true}, position: null, size: 100, align: 'center'}, area, 100, 50).top, 200);
+  // right-aligned at 100%: right edge at the area's
+  assert.equal(S.cueBox({line: null, position: null, size: 30, align: 'right'}, area, 50, 50).left, 700);
+});
+
+test('live HLS subtitles: the playlist is fetched again, new segments follow', async () => {
+  const seg = n => `WEBVTT\n\n00:00:${String(n * 6 + 1).padStart(2, '0')}.000 --> 00:00:${String(n * 6 + 2).padStart(2, '0')}.000\ncue ${n}\n`;
+  const playlist = (first, n, end = false) => `#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:${first}\n` +
+    Array.from({length: n}, (_, i) => `#EXTINF:6.0,\ns${first + i}.vtt\n`).join('') + (end ? '#EXT-X-ENDLIST\n' : '');
+  let pl = playlist(0, 2);
+  const fetched = [];
+  const files = uri => uri.endsWith('.m3u8') ? pl : seg(Number(/s(\d+)\.vtt/.exec(uri)[1]));
+  const timers = [];
+  const flush = () => new Promise(r => setImmediate(r));
+  let cues = [];
+  const loader = S.createCueLoader({uri: 'https://h/live/subs.m3u8', format: 'hls'}, c => { cues = c; }, e => { throw e; }, {
+    fetchText: async uri => { fetched.push(uri.replace('https://h/live/', '')); return files(uri); },
+    setTimeout: (f, ms) => { timers.push({f, ms}); return timers.length; }, clearTimeout: () => {},
+  });
+  await flush(); await flush();
+  assert.equal(timers.length, 1); assert.equal(timers[0].ms, 6000);     // live: again in a target duration
+  assert.deepEqual(cues.map(c => c.lines[0][0].text), ['cue 0', 'cue 1']);
+  pl = playlist(1, 3);                                                   // slid on: s1 s2 s3
+  loader.want(13); timers.shift().f(); await flush(); await flush();
+  assert.deepEqual(cues.map(c => c.start), [1, 7, 13, 19]);              // s2 and s3 (within 60 s ahead)
+  assert.equal(fetched.filter(u => u === 's1.vtt').length, 1);           // not fetched twice
+  pl = playlist(6, 1, true);                                             // skipped s4, s5 (a stall); ended
+  loader.want(37); timers.shift().f(); await flush(); await flush();
+  assert.equal(timers.length, 0);                                        // ended: no more refreshes
+  assert.ok(fetched.includes('s6.vtt'));
+  loader.cancel();
+});
+
+test("the TV's caption style", () => {
+  assert.deepEqual(S.captionStyle({captionStyle: 'auto', captionTextColor: 'red'}), {});
+  assert.deepEqual(S.captionStyle({captionStyle: 'manual', captionSize: 'large', captionTextColor: 'yellow',
+    captionTextOpacity: 'solid', captionBgColor: 'blue', captionBgOpacity: 'translucent'}),
+    {fontScale: 1.3, color: 'rgba(255,255,0,1)', backgroundColor: 'rgba(0,0,255,0.5)'});
+  assert.equal(S.captionStyle({captionStyle: 'manual', captionBgOpacity: 'transparent'}).backgroundColor, 'rgba(0,0,0,0)');
+});

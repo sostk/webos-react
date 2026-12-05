@@ -53,9 +53,9 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
 
 ## Video
 
-- Subtitles: no cue positioning (`line:`, `position:`, `align:`), the TV's caption style
-  settings are not read (only on/off and language), live HLS subtitle playlists are fetched once
-  (a live stream's new segments are missed).
+- Subtitles: caption edges from the TV's caption style (`captionEdgeType`) are not drawn (no text
+  shadows yet), nor its font choice; `vertical:` cues are drawn horizontally; a placed cue's
+  height is estimated from its line count (long lines that wrap may overlap the next cue).
 - No CEA-608/708 captions inside the video stream, and no subtitle tracks muxed into MP4/MKV.
 
 ## Libraries

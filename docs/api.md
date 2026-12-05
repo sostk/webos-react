@@ -54,9 +54,9 @@ ref.current.seek(30);
 | `paused`, `repeat`, `rate`, `volume` (0–1), `muted` | Playback |
 | `resizeMode` | `contain` (default), `cover`, `stretch` |
 | `selectedAudioTrack` | `{type: 'index' \| 'language' \| 'title', value}` (progressive media) |
-| `textTracks` | Sidecar WebVTT or SRT files; an HLS stream's WebVTT renditions are added after them |
+| `textTracks` | Sidecar WebVTT or SRT files; an HLS stream's WebVTT renditions are added after them (a live stream's are refreshed as it grows). WebVTT cue settings (`line`, `position`, `size`, `align`) and SRT `{\anN}` place cues |
 | `selectedTextTrack` | `{type: 'system'}` (default: the TV's caption setting), `'disabled'`, `'index'`, `'language'`, `'title'` |
-| `subtitleStyle` | Font size, colours, position of the subtitles |
+| `subtitleStyle` | Font size, colours, position of the subtitles; over the TV's own caption style (size, text and background colour), when the user set one |
 | `loadTimeout` | ms before `onError` with `'timeout'` (default 30000) |
 | `onLoad`, `onProgress`, `onSeek`, `onEnd`, `onError`, `onBuffer`, `onTextTracks`, `onTextTrackDataChanged` | Events |
 | Ref: `seek(seconds)`, `play()`, `pause()` | |

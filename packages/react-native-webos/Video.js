@@ -14,13 +14,16 @@
 //          onTextTracks={({textTracks}) => ...} onTextTrackDataChanged={({subtitleTracks}) => ...}
 //          subtitleStyle={{fontSize, paddingTop, paddingBottom, paddingLeft, paddingRight, opacity,
 //                          subtitlesFollowVideo, color, backgroundColor}} />
+//   (the TV's own caption style, when the user set one, applies under subtitleStyle)
 //   ref.current.seek(seconds)
 //
 // Subtitles: sidecar WebVTT/SRT files (textTracks), and an HLS stream's WebVTT subtitle renditions
-// (listed after the sidecar tracks). They are drawn by the app as text at the bottom of the
-// picture (the TV's player shows none). selectedTextTrack 'system' (the default) follows the TV's
-// caption setting (Settings > Accessibility > Closed captions) and its caption language.
-// Cue positioning settings (line:, position:) are not applied; <i>, <b>, <u> are.
+// (listed after the sidecar tracks). The TV's player shows none: they are drawn by the app as
+// text, at the bottom of the picture unless a cue is placed elsewhere. selectedTextTrack 'system'
+// (the default) follows the TV's caption setting (Settings > Accessibility > Closed captions) and
+// its caption language.
+// WebVTT cue settings (line, position, size, align) and SRT {\anN} place cues; <i>, <b>, <u> are
+// kept. A live stream's subtitle playlist is fetched again as it grows.
 //
 // onLoad also lists the media's audio tracks: audioTracks [{index, language, title, codec, channels}].
 // selectedAudioTrack switches tracks of progressive media (MP4, ...); not yet of HLS/DASH streams.
@@ -36,7 +39,7 @@ import React, {forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useS
 import {AppState, DeviceEventEmitter, Platform, Text, TurboModuleRegistry, View} from 'react-native';
 import {Luna} from './luna';
 import {activateKeepAwake, deactivateKeepAwake} from './keepAwake';
-import {activeCues, createCueLoader, hlsSubtitleRenditions, subtitleFormat, textTrackIndex} from './Libraries/Components/Video/subtitles';
+import {activeCues, CAPTION_KEYS, captionStyle, createCueLoader, cueBox, hlsSubtitleRenditions, subtitleFormat, textTrackIndex} from './Libraries/Components/Video/subtitles';
 import VideoSurface from './Libraries/Components/Video/WebOSVideoSurfaceNativeComponent.webos.js';
 
 const Media = TurboModuleRegistry.get('WebOSMediaPlayer');
@@ -74,13 +77,15 @@ function transportType(uri) {
 const NO_TRACKS = [];
 let nextVideoId = 0;
 
-// The TV's caption setting, read once: {enabled, language (ISO 639-2, e.g. "eng")}
+// The TV's caption setting, read once: {enabled, language (ISO 639-2, e.g. "eng"), style (its
+// manual caption style as a subtitleStyle, under the app's own)}
 let systemCaptions = null;
 function readSystemCaptions() {
   systemCaptions ??= Luna.call('luna://com.webos.settingsservice/getSystemSettings',
-    {category: 'caption', keys: ['captionEnable', 'digitalPlusCaptionLanguage']})
-    .then(r => ({enabled: r.settings?.captionEnable === 'on', language: r.settings?.digitalPlusCaptionLanguage ?? ''}))
-    .catch(() => ({enabled: false, language: ''})); // older TVs: no such category
+    {category: 'caption', keys: ['captionEnable', 'digitalPlusCaptionLanguage', ...CAPTION_KEYS]})
+    .then(r => ({enabled: r.settings?.captionEnable === 'on', language: r.settings?.digitalPlusCaptionLanguage ?? '',
+      style: captionStyle(r.settings)}))
+    .catch(() => ({enabled: false, language: '', style: {}})); // older TVs: no such category
   return systemCaptions;
 }
 
@@ -94,32 +99,59 @@ function pictureRect(view, source, resizeMode) {
   return {x: (view.width - width) / 2, y: (view.height - height) / 2, width, height};
 }
 
+// Cue text: lines of styled runs
+function CueText({lines, style, fontSize, textAlign = 'center'}) {
+  return (
+    <Text style={{color: style.color ?? '#fff', fontSize, lineHeight: Math.round(fontSize * 1.3), textAlign}}>
+      {lines.map((runs, i) => (
+        <Text key={i}>
+          {i > 0 ? '\n' : ''}
+          {runs.map((r, j) => (
+            <Text key={j} style={{fontStyle: r.italic ? 'italic' : 'normal', fontWeight: r.bold ? 'bold' : 'normal',
+              textDecorationLine: r.underline ? 'underline' : 'none'}}>{r.text}</Text>
+          ))}
+        </Text>
+      ))}
+    </Text>
+  );
+}
+
 function Subtitles({cues, view, picture, style = {}}) {
   if (!cues.length || !view.width) return null;
   const follow = style.subtitlesFollowVideo !== false;
   const area = follow ? picture : {x: 0, y: 0, width: view.width, height: view.height};
-  const fontSize = style.fontSize ?? Math.max(20, Math.round(area.height * 0.05));
-  const lines = cues.flatMap(c => c.lines);
+  const fontSize = style.fontSize ?? Math.max(20, Math.round(area.height * 0.05 * (style.fontScale ?? 1)));
+  const lineHeight = Math.round(fontSize * 1.3);
+  const box = {backgroundColor: style.backgroundColor ?? 'rgba(0,0,0,0.75)', borderRadius: fontSize * 0.15,
+    paddingHorizontal: fontSize * 0.4, paddingVertical: fontSize * 0.1};
+  const bottom = cues.filter(c => !c.layout).flatMap(c => c.lines);
+  // placed cues (WebVTT line/position/size/align, {\anN}): inside the area less its padding
+  const inner = {x: area.x + (style.paddingLeft ?? 0), y: area.y + (style.paddingTop ?? 0)};
+  inner.width = area.width - (style.paddingLeft ?? 0) - (style.paddingRight ?? 0);
+  inner.height = area.height - (style.paddingTop ?? 0) - (style.paddingBottom ?? Math.round(area.height * 0.06));
   return (
-    <View pointerEvents="none" focusable={false} style={{
-      position: 'absolute', left: area.x + (style.paddingLeft ?? 0), width: area.width - (style.paddingLeft ?? 0) - (style.paddingRight ?? 0),
-      bottom: view.height - area.y - area.height + (style.paddingBottom ?? Math.round(area.height * 0.06)),
-      alignItems: 'center', opacity: style.opacity ?? 1,
-    }}>
-      <View style={{backgroundColor: style.backgroundColor ?? 'rgba(0,0,0,0.75)', borderRadius: fontSize * 0.15,
-        paddingHorizontal: fontSize * 0.4, paddingVertical: fontSize * 0.1, marginTop: style.paddingTop ?? 0}}>
-        <Text style={{color: style.color ?? '#fff', fontSize, lineHeight: Math.round(fontSize * 1.3), textAlign: 'center'}}>
-          {lines.map((runs, i) => (
-            <Text key={i}>
-              {i > 0 ? '\n' : ''}
-              {runs.map((r, j) => (
-                <Text key={j} style={{fontStyle: r.italic ? 'italic' : 'normal', fontWeight: r.bold ? 'bold' : 'normal',
-                  textDecorationLine: r.underline ? 'underline' : 'none'}}>{r.text}</Text>
-              ))}
-            </Text>
-          ))}
-        </Text>
-      </View>
+    <View pointerEvents="none" focusable={false} style={{position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, opacity: style.opacity ?? 1}}>
+      {bottom.length > 0 && (
+        <View style={{
+          position: 'absolute', left: area.x + (style.paddingLeft ?? 0), width: area.width - (style.paddingLeft ?? 0) - (style.paddingRight ?? 0),
+          bottom: view.height - area.y - area.height + (style.paddingBottom ?? Math.round(area.height * 0.06)),
+          alignItems: 'center',
+        }}>
+          <View style={[box, {marginTop: style.paddingTop ?? 0}]}>
+            <CueText lines={bottom} style={style} fontSize={fontSize} />
+          </View>
+        </View>
+      )}
+      {cues.filter(c => c.layout).map((c, i) => {
+        const height = c.lines.length * lineHeight + box.paddingVertical * 2;
+        const b = cueBox(c.layout, inner, height, lineHeight);
+        const items = b.textAlign === 'left' ? 'flex-start' : b.textAlign === 'right' ? 'flex-end' : 'center';
+        return (
+          <View key={i} style={{position: 'absolute', left: inner.x + b.left, top: inner.y + b.top, width: b.width, alignItems: items}}>
+            <View style={box}><CueText lines={c.lines} style={style} fontSize={fontSize} textAlign={b.textAlign} /></View>
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -296,8 +328,8 @@ const Video = forwardRef(function Video(props, ref) {
     return () => { cancelled = true; };
   }, [uri]);
   const [system, setSystem] = useState(null);
-  const wantsSystem = (selectedTextTrack?.type ?? 'system') === 'system';
-  useEffect(() => { if (wantsSystem) readSystemCaptions().then(setSystem); }, [wantsSystem]);
+  // (its track choice for selectedTextTrack 'system', its caption style for every track)
+  useEffect(() => { readSystemCaptions().then(setSystem); }, []);
   const sidecarKey = JSON.stringify(textTracks ?? []);
   const tracks = useMemo(() => [
     ...(textTracks ?? []).filter(t => t?.uri).map(t => ({title: t.title ?? '', language: t.language ?? '',
@@ -384,7 +416,7 @@ const Video = forwardRef(function Video(props, ref) {
       onLayout={e => { setView(e.nativeEvent.layout); onLayout?.(e); }}
       onVideoWindow={e => setWindowId(e.nativeEvent.windowId ?? '')}>
       {children}
-      <Subtitles cues={shown} view={view} picture={pictureRect(view, sourceSize, resizeMode)} style={subtitleStyle} />
+      <Subtitles cues={shown} view={view} picture={pictureRect(view, sourceSize, resizeMode)} style={system?.style ? {...system.style, ...subtitleStyle} : subtitleStyle} />
     </VideoSurface>
   );
 });
