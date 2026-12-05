@@ -10,9 +10,29 @@ The three packages are released together, with the same version: `react-native-w
    template's `react-native-webos` range; add the version's section to `CHANGELOG.md`; commit.
 3. `scripts/release.sh` checks it all: versions, a clean tree, the runtimes staged from the
    current build, the tests, the packs (each with its license), and a new app created and
-   packaged from the packs. With `TV=<ip>` it also installs and launches that app on a TV.
-4. `npm login` (an owner of the `react-native-webos` package and the `@react-native-webos` npm
-   organization), then `scripts/release.sh --publish`: publishes template, cli and
-   react-native-webos in that order and tags `v<version>`.
-5. `git push origin main v<version>`, and create a GitHub release from the tag with the
-   changelog's section.
+   packaged from the packs through a local registry. With `TV=<ip>` it also installs and launches
+   that app on a TV.
+4. `scripts/release.sh --tag` runs the same checks, then tags `v<version>` on the pushed `main`
+   and pushes the tag. That starts the **Release** workflow (`.github/workflows/release.yml`):
+   - **build**: downloads webosbrew's toolchain and builds everything from source on GitHub's
+     runner (`scripts/ci-build.sh`: React Native's deps, Hermes, codegen, both runtimes, the
+     native modules, the tests), checks the tag against the packages' version, and packs;
+   - **publish**: publishes template, cli and react-native-webos to npm (with provenance once the
+     repository is public), then creates the GitHub release: the version's `CHANGELOG.md`
+     section as notes, the three packs attached, 0.x versions marked as pre-releases.
+
+   `gh run watch` follows it. Running the workflow by hand (Actions → Release → Run workflow)
+   does the build only, a dry run whose packs are kept as an artifact.
+
+## One-time setup
+
+- **npm token**: on npmjs.com, Access Tokens → Generate New Token → Granular Access Token, with
+  read and write access to the `react-native-webos` package and the `react-native-webos`
+  organization (for the first release, before the package exists: all packages of the account
+  and the organization). Store it as the repository secret `NPM_TOKEN` (Settings → Secrets and
+  variables → Actions).
+- **Approval** (optional): Settings → Environments → `npm` → Required reviewers, so each
+  publish waits for a maintainer's approval in the workflow run.
+
+`scripts/github-release.sh` creates a GitHub release by hand (`--dry-run` shows the notes and
+files); the workflow uses it too.

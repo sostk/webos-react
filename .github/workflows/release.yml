@@ -1,0 +1,112 @@
+# Builds a release from source and publishes it.
+#
+#   push a tag v<version> (scripts/release.sh --tag does, after its checks)
+#     -> build: toolchain, React Native, Hermes, both runtimes, native modules, tests, the 3 packs
+#     -> publish: npm (template, cli, react-native-webos) and the GitHub release with the packs
+#   Actions -> Release -> Run workflow: the build only (a dry run; the packs are kept as an artifact)
+#
+# Needs the repository secret NPM_TOKEN: an npm granular access token with read and write access
+# to react-native-webos and the @react-native-webos organization's packages. The publish job runs
+# in the "npm" environment, where required reviewers can be set to approve each release.
+name: Release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+          cache: npm
+      - name: Host tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build ccache
+      - name: The tag is the packages' version
+        if: github.ref_type == 'tag'
+        run: |
+          V=$(node -p "require('./packages/react-native-webos/package.json').version")
+          [ "v$V" = "$GITHUB_REF_NAME" ] || { echo "::error::tag $GITHUB_REF_NAME, packages $V"; exit 1; }
+      - name: Cache the toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/webos-ndk
+          key: webos-toolchain-2026.08-webos
+      - name: Cache fetched sources
+        uses: actions/cache@v4
+        with:
+          path: third_party/deps/downloads
+          key: deps-${{ hashFiles('scripts/fetch-deps.sh') }}
+      - name: Cache compiler output (ccache)
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-${{ github.run_id }}
+          restore-keys: ccache-
+      - name: Build everything from source
+        env:
+          CCACHE_DIR: /home/runner/.ccache
+          CCACHE_MAXSIZE: 2G
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
+        run: ./scripts/ci-build.sh
+      - name: Pack
+        run: |
+          mkdir -p packs
+          for p in packages/@react-native-webos/template packages/@react-native-webos/cli packages/react-native-webos; do
+            (cd "$p" && npm pack --pack-destination "$GITHUB_WORKSPACE/packs")
+          done
+          ls -la packs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packs
+          path: packs/*.tgz
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    environment: npm
+    permissions:
+      contents: write   # the GitHub release
+      id-token: write   # npm provenance
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v4
+        with:
+          name: packs
+          path: packs
+      - name: Publish to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          # provenance (a signed link from the package to this build) needs a public repository
+          NPM_CONFIG_PROVENANCE: ${{ github.event.repository.private == false }}
+        run: |
+          V=${GITHUB_REF_NAME#v}
+          for name in @react-native-webos/template @react-native-webos/cli react-native-webos; do
+            file=packs/$(echo "$name" | sed 's|^@||; s|/|-|')-$V.tgz
+            if [ "$(npm view "$name@$V" version 2>/dev/null)" = "$V" ]; then
+              echo "$name@$V is on npm already"; continue
+            fi
+            npm publish "$file" --access public
+          done
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKS: packs
+        run: ./scripts/github-release.sh "${GITHUB_REF_NAME#v}"

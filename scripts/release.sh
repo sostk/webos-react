@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Checks a release of the three npm packages, and publishes it with --publish.
+# Checks a release of the three npm packages, and starts it with --tag.
 #
-#   scripts/release.sh             check: versions, staged runtimes, packs, a new app from the packs
-#   scripts/release.sh --publish   the same, then npm publish (template, cli, react-native-webos)
+#   scripts/release.sh         check: versions, staged runtimes, packs, a new app from the packs
+#   scripts/release.sh --tag   the same, then tag v<version> and push the tag: the release workflow
+#                              (.github/workflows/release.yml) builds it from source and publishes it
 #
 # Set TV=<ip> (a rooted TV, as for tv.sh) to also install and launch the new app on it.
 set -euo pipefail
@@ -90,13 +91,16 @@ if [ -n "${TV:-}" ]; then
   echo "drew its first frame"
 fi
 
-if [ "$PUBLISH" != "--publish" ]; then
-  echo; echo "release $V checks passed. Publish with: scripts/release.sh --publish"
+if [ "$PUBLISH" != "--tag" ]; then
+  echo; echo "release $V checks passed. Tag it (the release workflow builds and publishes): scripts/release.sh --tag"
   exit 0
 fi
 
-step "publish $V"
-npm whoami >/dev/null || fail "not logged in to npm: npm login"
-for p in "${PKGS[@]}"; do (cd "$p" && npm publish); done
+step "tag v$V"
+[ "$(git rev-parse --abbrev-ref HEAD)" = main ] || fail "release from main"
+git fetch -q origin main
+[ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || fail "main isn't pushed (or is behind origin): git push origin main first"
 git tag -a "v$V" -m "react-native-webos $V"
-echo; echo "published $V and tagged v$V: git push origin main v$V"
+git push origin "v$V"
+echo; echo "pushed v$V: the release workflow now builds it from source, publishes it to npm and creates"
+echo "the GitHub release: gh run watch \$(gh run list --workflow release.yml -L 1 --json databaseId -q '.[0].databaseId')"
