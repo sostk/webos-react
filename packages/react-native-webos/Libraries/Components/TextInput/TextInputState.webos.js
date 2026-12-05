@@ -28,12 +28,12 @@ function focusTextInput(textField) {
   focusInput(textField);
   Commands.focus(textField);
 }
+// Closes the TV keyboard (ends the edit). The input keeps the D-pad focus, so it stays the focused
+// input until its onBlur (focus moving away): OK can open the keyboard on it again, and
+// Keyboard.dismiss() must then reach it as well.
 function blurTextInput(textField) {
   if (textField == null || typeof textField === 'number') return;
-  if (currentlyFocusedInputRef === textField) {
-    blurInput(textField);
-    Commands.blur(textField);
-  }
+  if (currentlyFocusedInputRef === textField) Commands.blur(textField);
 }
 function registerInput(textField) {
   if (typeof textField !== 'number') inputs.add(textField);
