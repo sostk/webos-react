@@ -2,9 +2,33 @@
   "name": "react-native-webos",
   "version": "0.1.0",
   "description": "React Native for LG webOS TVs: the webos platform (JS variants, Metro support, native runtime)",
+  "keywords": [
+    "react-native",
+    "webos",
+    "lg",
+    "smart-tv",
+    "tv",
+    "react-native-tv",
+    "hermes",
+    "fabric",
+    "native"
+  ],
+  "homepage": "https://github.com/sostk/webos-react#readme",
+  "bugs": {
+    "url": "https://github.com/sostk/webos-react/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sostk/webos-react.git",
+    "directory": "packages/react-native-webos"
+  },
+  "license": "MIT",
+  "author": "the react-native-webos contributors",
+  "engines": {
+    "node": ">=20"
+  },
   "main": "index.js",
   "types": "index.d.ts",
-  "license": "MIT",
   "peerDependencies": {
     "react": "*",
     "react-native": "0.88.x"
@@ -27,9 +51,18 @@
     "Video.js",
     "keepAwake.js",
     "TVFocusGuideView.js",
-    "tvEvents.js"
+    "tvEvents.js",
+    "cli.js",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "dependencies": {
     "@react-native-webos/cli": "0.1.0"
+  },
+  "bin": {
+    "react-native-webos": "cli.js"
+  },
+  "scripts": {
+    "prepack": "cp ../../LICENSE ../../THIRD_PARTY_NOTICES.md ."
   }
 }
