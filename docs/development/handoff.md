@@ -2,7 +2,7 @@
 
 Read this first if you are picking the project up. It covers the goal, the ground rules, where
 things are, how to build and test, what works, what does not, and what to do next. Background and
-design are in [ARCHITECTURE.md](ARCHITECTURE.md). Per-release results are in [MATRIX.md](MATRIX.md).
+design are in [architecture.md](../architecture.md). Per-release results are in [compatibility.md](../compatibility.md).
 
 ## 1. Goal
 
@@ -74,7 +74,7 @@ tools/vtgrab/                         dev tool: grab a frame of the TV's video o
 third_party/                          fetched (gitignored): react-native, hermes, deps, sheenbidi,
                                       tv-native-apis, webos-userland, icu (74.2 headers), mmkv
                                       (Tencent MMKV 2.4.1 core), thorvg (1.1.4); vendored: webos-headers, stb
-docs/                                 ARCHITECTURE.md, MATRIX.md, HANDOFF.md
+docs/                                 user docs; development/ (this file, testing, releasing)
 ```
 
 ## 4. Build
@@ -102,9 +102,9 @@ npx react-native run-webos     # bundle + package + install + launch on .webos-d
 ## 5. Test setup
 
 ### Real TV
-- LG OLED65C1, webOS 6.5.3, rooted, at `192.168.50.33` (`apps/hello/.webos-device`). SSH key
-  `~/.ssh/lg_webos` (`export RNW_SSH_KEY=~/.ssh/lg_webos`). It is often switched off: check with
-  `ssh -o ConnectTimeout=6 -i ~/.ssh/lg_webos root@192.168.50.33 true`.
+- LG OLED65C1, webOS 6.5.3, rooted; its address in `.tv-host` and the apps' `.webos-device`
+  (both gitignored). SSH key `~/.ssh/lg_webos` (`export RNW_SSH_KEY=~/.ssh/lg_webos`). It is
+  often switched off: check with `scripts/tv.sh sh true`.
 - `scripts/tv.sh`: `install IPK`, `launch APPID ['{"params"}']`, `close`, `log rnwebos`,
   `sh 'cmd'`, `shot file [DISPLAY|VIDEO|GRAPHIC]` (the screenshot service has no video plane).
 - Remote keys in dev builds: `echo ok > /tmp/rnwebos-dev/keys` (also `up/down/left/right/back`,
@@ -132,13 +132,12 @@ npx react-native run-webos     # bundle + package + install + launch on .webos-d
   webos23 webos24 webos25 webos26`, plus the older `webos4` (SK8000) and `webos4-5` (OLED C9).
   **For webOS 4/4.5 use `webos4-lk` (W18R) and `webos4-5-um` (UM7500 W19P)**: the maintainer's
   tested boards.
-- Scripts in `~/beanjar-lab/home`:
-  - `rn-matrix.sh IPK APPID VM...` boots, installs, launches and reports. With `VIDEO=1` it also
-    opens the demo player and reports media events. It writes to `~/rnresults/<vm>/`, which is
-    wiped on each run.
-  - `rn-vm-helper.sh` holds the in-VM actions: `ready install launch launchj(PARAMS) launchp(VIDEO_URL) close play report`.
-  - `video-case.sh VM 'PARAMS' [secs]` relaunches with params, opens the player and summarises.
-  - `video-try.sh`, `launch-loop.sh`, `install-loop.sh`, `media-probe.sh`.
+- Test scripts: `scripts/beanjar/matrix.sh` (every test on each VM, two boots) and
+  `scripts/beanjar/only.sh` (one compat check alone); see [testing](testing.md). Older one-off
+  scripts in `~/beanjar-lab/home`: `rn-matrix.sh`, `video-case.sh`, `video-try.sh`,
+  `launch-loop.sh`, `install-loop.sh`, `media-probe.sh`.
+- Beanjar 0.9.0 since 2026-12-05 (`~/beanjar-lab/image/Containerfile`, `run-container.sh`
+  recreates the container; VMs and firmware live outside it and survive).
 - Copy an IPK in with `cp …ipk ~/beanjar-lab/home/x.ipk`, then use `~/x.ipk` inside.
 - Firmware comes from the tv.slada.sk archive (index `processed_fw.json`).
   `~/beanjar-lab/downloads/fetch2.py pick.json` downloads and SHA-checks it.
@@ -154,7 +153,7 @@ npx react-native run-webos     # bundle + package + install + launch on .webos-d
 
 ## 6. Status (all committed on `main`)
 
-Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (details in MATRIX.md).
+Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (details in docs/compatibility.md).
 
 | Area | State |
 |---|---|
@@ -254,11 +253,11 @@ native approach on the TV's Qt5):**
   1 launch in 5) is fixed by our own `text_model` client (§6, TV keyboard).
 - `AccessibilityInfo` and fonts shipped by the app: done (§6). Later: speak the focused view's
   `accessibilityLabel` while Audio Guidance is on (LG's own apps do; RN apps on webOS say nothing).
-- Known limits, gathered for future work: `docs/LIMITS.md`.
+- Known limits, gathered for future work: `docs/limits.md`.
 - Missing features (2026-12-05, in this order): react-native-svg, CSS `filter` (with `blur()`) and
   Android `elevation`, background size/position/repeat, native-stack transitions and headers,
   Reanimated layout animations, display-paced `requestAnimationFrame`, Lottie `colorFilters`
-  (done). Remaining limits: `docs/LIMITS.md`.
+  (done). Remaining limits: `docs/limits.md`.
 - `requestAnimationFrame` (main.cpp, `installAnimationFrames` / `runAnimationFrame`): React
   Native's is `setTimeout(0)`, so a JS animation loop ran every 2-3 ms (~350 a second). Ours is
   installed over it by the host's bindings (after RN's timers): callbacks wait in a JS queue, the

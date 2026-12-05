@@ -2,6 +2,11 @@
   "name": "react-native-webos-monorepo",
   "private": true,
   "description": "React Native for LG webOS: platform packages, native runtime and sample apps",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sostk/webos-react.git"
+  },
   "workspaces": [
     "packages/react-native-webos",
     "packages/@react-native-webos/*",

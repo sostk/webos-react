@@ -1,0 +1,66 @@
+# Testing
+
+## On a TV
+
+`scripts/tv.sh` drives a rooted TV over SSH. Put its address in `.tv-host` at the repo's root (or
+set `TV=`); the key comes from `$TV_KEY` (default `~/.ssh/lg_webos`).
+
+```sh
+scripts/tv.sh install apps/hello/build/webos/org.reactnative.webos.hello_0.1.0_arm.ipk
+scripts/tv.sh launch org.reactnative.webos.hello '{"screen":"input"}'   # with launch parameters
+scripts/tv.sh log org.reactnative.webos.hello                            # /tmp/<appId>.log
+scripts/tv.sh shot screen.png                                            # screenshot (UI + video)
+scripts/tv.sh remote down down ok back                                   # real remote presses
+scripts/tv.sh sh 'cat /proc/meminfo'                                     # any shell command
+```
+
+`tv.sh remote` writes key events into the remote's own input device, so they reach system UI too
+(the on-screen keyboard). Developer builds of the runtime also read named keys from
+`/tmp/rnwebos-dev/keys` (`echo ok > /tmp/rnwebos-dev/keys` on the TV), which reach only the app.
+
+The example apps take launch parameters for their test screens: `apps/hello` has `{"screen":
+"input" | "effects" | ...}`, `apps/compat` `{"screen": "stack" | "layout" | "lottie" | "svg"}` and
+`{"only": "<check name part>"}`.
+
+## The library suite
+
+`apps/compat` runs a check for every supported library when it starts, and logs one line per
+check and a summary:
+
+```
+COMPAT react-native-mmkv PASS get -> v · launch #1 · encrypted 1234 · bytes 1,2,3
+COMPAT SUMMARY 29/30 pass
+```
+
+`react-native-webview` is expected to fail (not supported).
+
+## Every webOS release (Beanjar)
+
+[Beanjar](https://github.com/webosbrew/beanjar) boots real LG firmware in QEMU, from webOS 1 to
+webOS 26. With its VMs set up (see Beanjar's docs; the VM names below are ours), the scripts in
+`scripts/beanjar/` run inside Beanjar's environment:
+
+```sh
+# the three test apps, packaged with the developer runtime
+for a in hello compat showcase; do (cd apps/$a && npx react-native package-webos); done
+mkdir -p ipks && cp apps/{hello,compat,showcase}/build/webos/*.ipk ipks/
+
+scripts/beanjar/matrix.sh ipks webos1 webos5 webos26     # every test on each VM
+scripts/beanjar/only.sh webos2 requestAnimationFrame 3   # one compat check, alone, 3 runs
+```
+
+`matrix.sh` boots each VM twice (Beanjar plays one video per boot): the first boot installs the
+apps and runs the catalogue app (first frame, alive after 45 s) and a video playback; the second
+runs the keyboard check, the compat suite and the showcase app. Each VM's logs and screenshots go
+to `$RESULTS/<vm>/` (default `~/rnall`) and one line per VM to `summary.tsv`:
+
+```
+webos5  install=+++  catalogue=frame=yes,alive  keyboard=panel-up,alive  compat=28/30 FAIL:...  showcase=...  video=events=17,playing=yes,alive
+```
+
+Run one VM at a time, or a few on a machine with plenty of cores and memory: the VMs emulate the
+TV's ARM code, and an overloaded host makes timing checks (`requestAnimationFrame`, gestures,
+navigation) time out. Rerun those with `only.sh` before calling them failures.
+
+Known Beanjar limits (not ours): one video playback per boot; no video decoding on the webOS 4.5
+OLED C9 image; the webOS 4 SK8000 image sometimes misses the app's window on a cold boot.

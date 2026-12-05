@@ -2,7 +2,7 @@
 
 What react-native-webos does not do yet, or does differently from Android/iOS, gathered in one
 place. Each entry says what is missing and, where known, why or how it could be done. Details of
-what *is* done live in `HANDOFF.md` (§6); keep the two in step when a limit is lifted.
+what *is* done live in [the maintainer notes](development/handoff.md) (§6); keep the two in step when a limit is lifted.
 
 ## Runtime and performance
 

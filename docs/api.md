@@ -1,0 +1,131 @@
+# APIs
+
+## React Native on webOS
+
+`Platform.OS` is `'webos'` and `Platform.isTV` is `true`. Files named `*.webos.js` are picked for
+webOS, as `*.android.js` and `*.ios.js` are on phones.
+
+| | Supported |
+|---|---|
+| **Components** | `View`, `Text` (nested spans, `numberOfLines`, bidi text), `Image` (http(s), file, `resizeMode`, rounded), `ScrollView`, `FlatList`, `TextInput` (single and multi-line, caret and selection, the TV keyboard), `Pressable`, `Touchable*`, `Modal`, `ActivityIndicator`, `Switch`, and the components React Native builds from these in JS |
+| **Styles** | Flexbox (Yoga), borders and per-corner radii, opacity, transforms, `overflow`, `boxShadow`, iOS shadow props, Android `elevation`, `filter` (colour functions and `blur()`), `backgroundImage` gradients (linear, radial; `backgroundSize`, `backgroundPosition`, `backgroundRepeat`), `fontFamily` with the TV's and your own fonts |
+| **Animation** | `Animated` (with `useNativeDriver`), `requestAnimationFrame` paced by the display |
+| **APIs** | `fetch`, `XMLHttpRequest`, `WebSocket`, `Alert` (and `Alert.prompt`), `AppState`, `BackHandler`, `Linking` (deep links from launch parameters), `Keyboard`, `AccessibilityInfo`, `Dimensions`/`useWindowDimensions` (1920×1080), `PixelRatio`, `Intl` (on the TV's ICU), `crypto.getRandomValues`, `LogBox` |
+| **Remote** | D-pad focus on every focusable view, `hasTVPreferredFocus`, `nextFocusUp/Down/Left/Right`, `onFocus`/`onBlur`, Magic Remote pointer, click and wheel |
+
+Not available: `WebView` (no browser engine in a native app), and Android- or iOS-only modules
+(`PermissionsAndroid`, `ActionSheetIOS`, …). The [limits](limits.md) list the rest.
+
+## react-native-webos
+
+```js
+import {Video, TVFocusGuideView, useTVEventHandler, Luna} from 'react-native-webos';
+```
+
+Everything below is also typed (`index.d.ts`).
+
+### Video
+
+LG's own media player (NDL), drawn on the TV's video plane under your UI: MP4, MOV and HLS,
+decoded by the TV's hardware. Its props follow
+[react-native-video](https://github.com/TheWidlarzGroup/react-native-video), which is also
+available under its own name (see [libraries](libraries.md)).
+
+```jsx
+const ref = useRef(null);
+<Video
+  ref={ref}
+  source={{uri: 'https://example.com/movie/master.m3u8'}}
+  style={{width: 1920, height: 1080}}
+  resizeMode="contain"
+  textTracks={[{title: 'English', language: 'en', type: 'text/vtt', uri: 'https://example.com/en.vtt'}]}
+  selectedTextTrack={{type: 'system'}}
+  onLoad={({duration, audioTracks}) => {}}
+  onProgress={({currentTime}) => {}}
+  onEnd={() => {}}
+  onError={({error}) => {}}
+/>;
+ref.current.seek(30);
+```
+
+| Prop | |
+|---|---|
+| `source` | `{uri}` |
+| `paused`, `repeat`, `rate`, `volume` (0–1), `muted` | Playback |
+| `resizeMode` | `contain` (default), `cover`, `stretch` |
+| `selectedAudioTrack` | `{type: 'index' \| 'language' \| 'title', value}` (progressive media) |
+| `textTracks` | Sidecar WebVTT or SRT files; an HLS stream's WebVTT renditions are added after them |
+| `selectedTextTrack` | `{type: 'system'}` (default: the TV's caption setting), `'disabled'`, `'index'`, `'language'`, `'title'` |
+| `subtitleStyle` | Font size, colours, position of the subtitles |
+| `loadTimeout` | ms before `onError` with `'timeout'` (default 30000) |
+| `onLoad`, `onProgress`, `onSeek`, `onEnd`, `onError`, `onBuffer`, `onTextTracks`, `onTextTrackDataChanged` | Events |
+| Ref: `seek(seconds)`, `play()`, `pause()` | |
+
+The TV's screensaver is held off while a video plays.
+
+### TVFocusGuideView
+
+[react-native-tvos](https://github.com/react-native-tvos/react-native-tvos)'s focus guide: steers
+the remote's focus into, around and out of a region.
+
+```jsx
+<TVFocusGuideView autoFocus trapFocusLeft destinations={[firstItemRef]}>
+  {/* a row of items */}
+</TVFocusGuideView>
+```
+
+| Prop | |
+|---|---|
+| `destinations` | Where focus goes on entering (refs; the first that can take focus) |
+| `autoFocus` | Entering, focus returns to the child focused last |
+| `trapFocusUp/Down/Left/Right` | Focus can't leave in that direction |
+| `focusable={false}` | Nothing inside can take focus |
+| Ref: `setDestinations(destinations)` | |
+
+### Remote keys
+
+```js
+useTVEventHandler(event => {
+  // event.eventType: 'up' | 'down' | 'left' | 'right' | 'select' | 'play' | 'pause' | 'playPause' |
+  //   'stop' | 'rewind' | 'fastForward' | 'next' | 'previous' | 'red' | 'green' | 'yellow' |
+  //   'blue' | 'channelUp' | 'channelDown' | 'info'
+  // event.eventKeyAction: 0 pressed, 1 released
+});
+```
+
+Also `TVEventHandler.addListener(listener)` and `LegacyTVEventHandler`, with react-native-tvos's
+names. `Keys` has the web key codes (`Keys.BACK`, `Keys.RED`, …). BACK goes to `BackHandler`.
+
+### Luna service bus
+
+webOS's system services. Which services an app may call depends on its `requiredPermissions`.
+
+```js
+const info = await Luna.call('luna://com.webos.service.tv.systemproperty/getSystemInfo', {keys: ['modelName']});
+
+const stop = Luna.subscribe('luna://com.webos.service.connectionmanager/getStatus', {}, status => {});
+stop();
+
+// in a component: the latest reply, re-rendering on each
+const status = useLunaSubscription('luna://com.webos.service.connectionmanager/getStatus');
+```
+
+### App and lifecycle
+
+| | |
+|---|---|
+| `isWebOS`, `webOSVersion` | `true` and e.g. `'6.5.3'` on a TV |
+| `getLaunchParams()` | The parameters the app was launched with |
+| `addRelaunchListener((params) => {})` | The app was launched again while running (deep links; needs `handlesRelaunch` in `appinfo.json`). `Linking` gets the same as `url` events |
+| `launchApp(appId, params?)`, `isAppInstalled(appId)` | Open another app |
+| `addMemoryLevelListener((level, previous) => {})` | The TV's memory level: `normal`, `medium`, `low`, `critical` (`AppState` also sends `memoryWarning`) |
+| `getPreviousCrash()` | The native crash that ended the last run, if any (signal, backtrace, last log lines) |
+| `activateKeepAwake()`, `deactivateKeepAwake()`, `useKeepAwake()` | Hold off the screensaver (expo-keep-awake's API) |
+
+`AppState` is `background` when another app or Home is in front, and `active` again when the user
+returns; the app keeps running in the background.
+
+### Native modules
+
+Apps and libraries can ship native code as TurboModules in shared libraries; see
+[libraries](libraries.md#native-modules).

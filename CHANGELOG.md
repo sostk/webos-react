@@ -1,0 +1,24 @@
+# Changelog
+
+All notable changes to the published packages (`react-native-webos`, `@react-native-webos/cli`,
+`@react-native-webos/template`). The project follows [semantic versioning](https://semver.org);
+before 1.0, a minor version may change APIs.
+
+## 0.1.0
+
+The first public release.
+
+- **Platform**: `webos` for React Native 0.88 (Metro, `Platform.OS`, `*.webos.js`), Hermes V1,
+  Fabric, Yoga and TurboModules running natively on the TV; one runtime binary for webOS 1–26.
+- **Rendering**: views, text (FreeType, HarfBuzz, bidi), images, shadows, `elevation`, gradients,
+  `filter`, partial redraw.
+- **TV**: D-pad focus, Magic Remote, `TVFocusGuideView`, remote key events, `BackHandler`, the
+  TV's on-screen keyboard, `Alert` and `Alert.prompt`, app lifecycle and deep links, screensaver
+  control, memory pressure.
+- **Video**: the TV's media player (HLS, MP4, MOV), subtitles (WebVTT, SRT, HLS renditions), audio
+  tracks.
+- **Libraries**: React Navigation (native-stack, stack, bottom-tabs), Reanimated 4, Gesture
+  Handler, react-native-svg, Lottie, react-native-video, MMKV, FlashList, AsyncStorage, NetInfo,
+  device-info, localize, safe-area-context, linear gradients; third-party native modules (SDK).
+- **CLI**: `init`, `run-webos`, `dev-webos` (Fast Refresh), `log-webos`, `bundle-webos`,
+  `package-webos`, `install-webos`; Developer Mode and rooted TVs.

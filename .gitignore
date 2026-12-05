@@ -6,11 +6,11 @@
 node_modules/
 .tv-host
 build-*.log
-examples/*/build/
-/out/
+apps/*/build/
 /third_party/tv-native-apis/
 /third_party/webos-userland/
 /third_party/sheenbidi/
 /third_party/icu/
 /third_party/mmkv/
 /third_party/thorvg/
+.webos-device
