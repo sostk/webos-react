@@ -15,6 +15,16 @@ precision mediump float;
 uniform vec4 uClip;      // x, y, w, h: framebuffer pixels, top-left origin; w < 0: no rounded clip
 uniform vec4 uClipRadii; // tl, tr, br, bl
 uniform float uFbH;
+// CSS filter (colour functions): out = M * straight colour + B, every draw of the filtered views
+uniform mat4 uFilterM;
+uniform vec4 uFilterB;
+uniform float uFilterOn;
+vec4 filt(vec4 c) {
+  if (uFilterOn < 0.5) return c;
+  vec4 s = vec4(c.a > 0.0 ? c.rgb / c.a : vec3(0.0), c.a);
+  s = clamp(uFilterM * s + uFilterB, 0.0, 1.0);
+  return vec4(s.rgb * s.a, s.a);
+}
 float clipMask() {
   if (uClip.z < 0.0) return 1.0;
   vec2 hs = uClip.zw * 0.5;
@@ -64,7 +74,7 @@ void main() {
   float aIn = clamp(0.5 - dIn, 0.0, 1.0);
   bool hasBorder = (uWidths.x + uWidths.y + uWidths.z + uWidths.w) > 0.0;
   vec4 c = hasBorder ? mix(uBorder, uFill, aIn) : uFill;
-  gl_FragColor = c * (aOut * clipMask());
+  gl_FragColor = filt(c) * (aOut * clipMask());
 })";
 
 static const char* kTextVS = R"(
@@ -85,7 +95,7 @@ precision mediump float;
 varying mediump vec2 vUV;
 varying lowp vec4 vColor;
 uniform sampler2D uAtlas;
-void main() { gl_FragColor = vColor * (texture2D(uAtlas, vUV).a * clipMask()); }
+void main() { gl_FragColor = filt(vColor) * (texture2D(uAtlas, vUV).a * clipMask()); }
 )";
 
 static const char* kImageFS = R"(
@@ -106,7 +116,7 @@ void main() {
   float mask = clamp(0.5 - sdRound(vLocal - hs, hs, uRadii), 0.0, 1.0);
   vec2 t = (vLocal - uDest.xy) / uDest.zw;
   float inside = step(0.0, t.x) * step(0.0, t.y) * step(t.x, 1.0) * step(t.y, 1.0);
-  gl_FragColor = texture2D(uTex, t) * (mask * inside * uOpacity * clipMask());
+  gl_FragColor = filt(texture2D(uTex, t)) * (mask * inside * uOpacity * clipMask());
 })";
 
 // Shadow: the shape's signed distance d, covered by a Gaussian's CDF (the logistic approximation
@@ -134,7 +144,7 @@ void main() {
   float a = cover(uRect, uRadii, uSigma);
   if (uMode > 1.5) a = (1.0 - a) * cover(uBox, uBoxRadii, 0.0);
   else if (uMode > 0.5) a *= 1.0 - cover(uBox, uBoxRadii, 0.0);
-  gl_FragColor = uColor * (a * clipMask());
+  gl_FragColor = filt(uColor) * (a * clipMask());
 })";
 
 // Gradient: t along the line (linear) or the ray (radial), the colour between the stops around it,
@@ -163,7 +173,7 @@ void main() {
     float p0 = uStops[i - 1], p1 = uStops[i];
     if (t >= p0) c = p1 > p0 ? mix(uColors[i - 1], uColors[i], clamp((t - p0) / (p1 - p0), 0.0, 1.0)) : uColors[i];
   }
-  gl_FragColor = c * (mask * uOpacity * clipMask());
+  gl_FragColor = filt(c) * (mask * uOpacity * clipMask());
 })";
 
 static const char* kBlitVS = R"(
@@ -313,7 +323,8 @@ bool GLPainter::init() {
 
 GLPainter::ClipLocations GLPainter::clipLocations(GLuint program) {
   return {glGetUniformLocation(program, "uClip"), glGetUniformLocation(program, "uClipRadii"),
-          glGetUniformLocation(program, "uFbH")};
+          glGetUniformLocation(program, "uFbH"), glGetUniformLocation(program, "uFilterM"),
+          glGetUniformLocation(program, "uFilterB"), glGetUniformLocation(program, "uFilterOn")};
 }
 
 void GLPainter::applyClip(const ClipLocations& l) {
@@ -321,6 +332,24 @@ void GLPainter::applyClip(const ClipLocations& l) {
   glUniform4fv(l.clip, 1, curClip_);
   glUniform4fv(l.radii, 1, curClip_ + 4);
   glUniform1f(l.fbH, float(fbHeight_));
+  if (l.filterOn >= 0) {
+    const float* f = curFilter_;
+    glUniform1f(l.filterOn, f ? 1.0f : 0.0f);
+    if (f) {
+      // rows of 5 (r, g, b, a, constant) -> a column-major mat4 and the constants
+      float m[16];
+      for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 4; ++c) m[c * 4 + r] = f[r * 5 + c];
+      const float b[4] = {f[4], f[9], f[14], f[19]};
+      glUniformMatrix4fv(l.filterM, 1, GL_FALSE, m);
+      glUniform4fv(l.filterB, 1, b);
+    }
+  }
+}
+
+void GLPainter::setColorFilter(const float* m) {
+  filterOn_ = m != nullptr;
+  if (m) std::copy(m, m + 20, filter_);
 }
 
 void GLPainter::setRoundClip(const float rect[4], const float radii[4]) {
@@ -531,6 +560,7 @@ void GLPainter::beginFrame(int w, int h, RGBA clear) {
   clip_[0] = clip_[1] = 0;
   clip_[2] = clip_[3] = -1;
   roundClip_[2] = -1;
+  filterOn_ = false;
 }
 
 void GLPainter::setScissor(int x, int y, int w, int h) {
@@ -553,6 +583,8 @@ bool GLPainter::record(Cmd& c, float x0, float y0, float x1, float y1) {
   int cx0 = 0, cy0 = 0, cx1 = fbWidth_, cy1 = fbHeight_;
   std::copy(clip_, clip_ + 4, c.clip);
   std::copy(roundClip_, roundClip_ + 8, c.roundClip);
+  c.hasFilter = filterOn_;
+  if (filterOn_) std::copy(filter_, filter_ + 20, c.filter);
   if (clip_[2] >= 0) {
     cx0 = std::max(cx0, clip_[0]); cy0 = std::max(cy0, clip_[1]);
     cx1 = std::min(cx1, clip_[0] + clip_[2]); cy1 = std::min(cy1, clip_[1] + clip_[3]);
@@ -569,6 +601,7 @@ bool GLPainter::record(Cmd& c, float x0, float y0, float x1, float y1) {
   h = mixv(h, c.opacity);
   h = mix(h, c.bbox, sizeof c.bbox);
   if (c.roundClip[2] >= 0) h = mix(h, c.roundClip, sizeof c.roundClip);
+  if (c.hasFilter) h = mix(h, c.filter, sizeof c.filter);
   c.hash = mixv(h, c.hash); // the caller's extra content hash (glyphs, image version)
   cmds_.push_back(c);
   return true;
@@ -767,6 +800,7 @@ bool GLPainter::endFrame() {
       if (x0 >= x1 || y0 >= y1) continue;
       glScissorTopLeft(x0, y0, x1 - x0, y1 - y0); // = clip ∩ damage, as bbox is inside the clip
       curClip_ = c.roundClip;
+      curFilter_ = c.hasFilter ? c.filter : nullptr;
       switch (c.kind) {
         case Kind::Box: execBox(c.model, c.box); break;
         case Kind::Hole: execHole(c.model, c.box.width, c.box.height, c.box.radii); break;
@@ -796,6 +830,7 @@ bool GLPainter::endFrame() {
   }
   static const float kNoClip[8] = {0, 0, -1, -1, 0, 0, 0, 0};
   curClip_ = kNoClip;
+  curFilter_ = nullptr;
   if (showDamage_ && !windowPreserved_) { // red outlines (on the window only, so they don't stay)
     proj_ = {2.0f / fbWidth_, 0, 0, 0, 0, -2.0f / fbHeight_, 0, 0, 0, 0, -1.0f / 4096.0f, 0, -1, 1, 0, 1};
     for (const Rect& d : damage) {

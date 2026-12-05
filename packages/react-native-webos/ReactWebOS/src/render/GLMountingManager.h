@@ -218,6 +218,9 @@ class GLMountingManager : public facebook::react::IMountingManager {
   FocusEngine focus_;
   ImageCache images_;
   LottieRenderer lottie_;
+  // CSS filter: the composed colour matrices of the views being painted (innermost last)
+  std::vector<std::array<float, 20>> filterStack_;
+  friend struct FilterScope;
   SvgRenderer svg_;
   DialogOverlay dialog_;
   std::unordered_map<facebook::react::Tag, std::string> imageEventsSent_; // tag -> uri reported

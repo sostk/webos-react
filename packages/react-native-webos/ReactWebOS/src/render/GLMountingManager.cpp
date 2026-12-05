@@ -331,6 +331,7 @@ bool GLMountingManager::render(int fbWidth, int fbHeight, float scale) {
     for (auto it = layouts_.begin(); it != layouts_.end();)
       it = frameNo_ - it->second.usedFrame > 600 ? layouts_.erase(it) : std::next(it);
   // with video on screen the UI layer must be see-through where nothing is drawn
+  filterStack_.clear();
   painter_.beginFrame(fbWidth, fbHeight, videos_.empty() ? RGBA{0, 0, 0, 1} : RGBA{0, 0, 0, 0});
   if (editing_ < 0) panTarget_ = 0; // else paintTextInput sets it for the edited input
   const Mat4 panned = mat4Translate(0, -pan_ * scale);
@@ -356,6 +357,113 @@ bool GLMountingManager::render(int fbWidth, int fbHeight, float scale) {
   return painter_.endFrame();
 }
 
+
+// --- CSS filter's colour functions (the Filter Effects spec's matrices, as browsers use): each a
+// 4x5 matrix on straight colour, rows r, g, b, a of (r, g, b, a, constant). A chain composes into
+// one matrix, and a filtered view's matrix composes with its filtered ancestors', so every draw
+// in the subtree costs one matrix multiply in its shader. blur() needs the subtree drawn offscreen:
+// not done. opacity() is the view's opacity; drop-shadow() is drawn as its box's shadow.
+namespace {
+using CM = std::array<float, 20>;
+CM cmIdentity() { return {1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0}; }
+CM cmRGB(const float m[9], float off = 0) {
+  return {m[0], m[1], m[2], 0, off, m[3], m[4], m[5], 0, off, m[6], m[7], m[8], 0, off, 0, 0, 0, 1, 0};
+}
+// a after b (b applied first)
+CM cmMul(const CM& a, const CM& b) {
+  CM r{};
+  for (int i = 0; i < 4; ++i) {
+    for (int j = 0; j < 5; ++j) {
+      float v = j == 4 ? a[i * 5 + 4] : 0;
+      for (int k = 0; k < 4; ++k) v += a[i * 5 + k] * b[k * 5 + j];
+      r[i * 5 + j] = v;
+    }
+  }
+  return r;
+}
+bool cmOf(const FilterFunction& f, CM& out) {
+  if (!std::holds_alternative<Float>(f.parameters)) return false;
+  float a = float(std::get<Float>(f.parameters));
+  switch (f.type) {
+    case FilterType::Brightness: { float m[9] = {a, 0, 0, 0, a, 0, 0, 0, a}; out = cmRGB(m); return true; }
+    case FilterType::Contrast: { float m[9] = {a, 0, 0, 0, a, 0, 0, 0, a}; out = cmRGB(m, 0.5f - 0.5f * a); return true; }
+    case FilterType::Invert: {
+      a = std::clamp(a, 0.0f, 1.0f);
+      float d = 1 - 2 * a, m[9] = {d, 0, 0, 0, d, 0, 0, 0, d};
+      out = cmRGB(m, a);
+      return true;
+    }
+    case FilterType::Grayscale: {
+      float s = 1 - std::clamp(a, 0.0f, 1.0f);
+      float m[9] = {0.2126f + 0.7874f * s, 0.7152f - 0.7152f * s, 0.0722f - 0.0722f * s,
+                    0.2126f - 0.2126f * s, 0.7152f + 0.2848f * s, 0.0722f - 0.0722f * s,
+                    0.2126f - 0.2126f * s, 0.7152f - 0.7152f * s, 0.0722f + 0.9278f * s};
+      out = cmRGB(m);
+      return true;
+    }
+    case FilterType::Sepia: {
+      float s = 1 - std::clamp(a, 0.0f, 1.0f);
+      float m[9] = {0.393f + 0.607f * s, 0.769f - 0.769f * s, 0.189f - 0.189f * s,
+                    0.349f - 0.349f * s, 0.686f + 0.314f * s, 0.168f - 0.168f * s,
+                    0.272f - 0.272f * s, 0.534f - 0.534f * s, 0.131f + 0.869f * s};
+      out = cmRGB(m);
+      return true;
+    }
+    case FilterType::Saturate: {
+      float s = std::max(a, 0.0f);
+      float m[9] = {0.213f + 0.787f * s, 0.715f - 0.715f * s, 0.072f - 0.072f * s,
+                    0.213f - 0.213f * s, 0.715f + 0.285f * s, 0.072f - 0.072f * s,
+                    0.213f - 0.213f * s, 0.715f - 0.715f * s, 0.072f + 0.928f * s};
+      out = cmRGB(m);
+      return true;
+    }
+    case FilterType::HueRotate: {
+      float r = a * float(M_PI) / 180, c = std::cos(r), s = std::sin(r);
+      float m[9] = {0.213f + c * 0.787f - s * 0.213f, 0.715f - c * 0.715f - s * 0.715f, 0.072f - c * 0.072f + s * 0.928f,
+                    0.213f - c * 0.213f + s * 0.143f, 0.715f + c * 0.285f + s * 0.140f, 0.072f - c * 0.072f - s * 0.283f,
+                    0.213f - c * 0.213f - s * 0.787f, 0.715f - c * 0.715f + s * 0.715f, 0.072f + c * 0.928f + s * 0.072f};
+      out = cmRGB(m);
+      return true;
+    }
+    default: return false;
+  }
+}
+} // namespace
+
+// Pushes a view's colour filter (composed with the enclosing ones) for its box and subtree.
+struct FilterScope {
+  GLMountingManager* gl;
+  bool pushed = false;
+  ~FilterScope() {
+    if (!pushed) return;
+    gl->filterStack_.pop_back();
+    gl->painter_.setColorFilter(gl->filterStack_.empty() ? nullptr : gl->filterStack_.back().data());
+  }
+  void push(const std::vector<FilterFunction>& filters, float& opacity) {
+    CM m = cmIdentity();
+    bool any = false;
+    for (const auto& f : filters) {
+      if (f.type == FilterType::Opacity && std::holds_alternative<Float>(f.parameters)) {
+        opacity *= std::clamp(float(std::get<Float>(f.parameters)), 0.0f, 1.0f);
+        continue;
+      }
+      if (f.type == FilterType::Blur) {
+        static bool warned = false;
+        if (!warned) std::fprintf(stderr, "[paint] filter: blur() is not drawn on webOS yet\n");
+        warned = true;
+        continue;
+      }
+      CM one;
+      if (cmOf(f, one)) { m = cmMul(one, m); any = true; }
+    }
+    if (!any) return;
+    if (!gl->filterStack_.empty()) m = cmMul(gl->filterStack_.back(), m);
+    gl->filterStack_.push_back(m);
+    gl->painter_.setColorFilter(gl->filterStack_.back().data());
+    pushed = true;
+  }
+};
+
 void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const Mat4& parent,
                               float opacity, float scale) {
   const auto& sv = node.view;
@@ -368,11 +476,13 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
 
   bool clips = false;
   float clipRadii[4]{}, clipBorders[4]{}; // for a rounded clip of the children
+  FilterScope filterScope{this};
   if (sv.props) {
     const auto& props = static_cast<const ViewProps&>(*sv.props);
     const DirectProps* dp = nullptr;
     if (auto it = direct_.find(sv.tag); it != direct_.end()) dp = &it->second;
     opacity *= (dp && dp->opacity) ? *dp->opacity : props.opacity;
+    if (!props.filter.empty()) filterScope.push(props.filter, opacity);
     if (opacity <= 0.001f) return;
     const Transform& transform = (dp && dp->transform) ? *dp->transform : props.transform;
     if (transform != Transform::Identity()) {
@@ -612,6 +722,21 @@ void GLMountingManager::paintBox(const ViewProps& props, const Mat4& model, cons
     s.opacity = box.opacity;
     painter_.drawShadow(model, s);
   };
+  // filter: drop-shadow() of a view with a background or border: its box's shadow
+  if (box.fill.a > 0 || hasBorder)
+    for (const auto& f : props.filter)
+      if (f.type == FilterType::DropShadow && std::holds_alternative<DropShadowParams>(f.parameters)) {
+        const auto& d = std::get<DropShadowParams>(f.parameters);
+        ShadowStyle s;
+        s.mode = ShadowStyle::Plain;
+        s.rect[0] = d.offsetX * scale; s.rect[1] = d.offsetY * scale; s.rect[2] = w; s.rect[3] = h;
+        std::copy(box.radii, box.radii + 4, s.radii);
+        s.box[2] = w; s.box[3] = h;
+        s.color = d.color ? toRGBA(d.color) : RGBA{0, 0, 0, 1};
+        s.sigma = d.standardDeviation * scale;
+        s.opacity = box.opacity;
+        painter_.drawShadow(model, s);
+      }
   // outer shadows: the first listed on top
   for (auto it = props.boxShadow.rbegin(); it != props.boxShadow.rend(); ++it)
     if (!it->inset)

@@ -74,6 +74,9 @@ class GLPainter {
   // Rounded clip for what is drawn next (framebuffer pixels: x, y, w, h; radii tl, tr, br, bl),
   // on top of the scissor; null or w < 0: none.
   void setRoundClip(const float rect[4], const float radii[4]);
+  // CSS filter's colour functions for what is drawn next: a 4x5 matrix, rows r, g, b, a of
+  // (r, g, b, a, constant) on straight colour; null: none.
+  void setColorFilter(const float* m20);
 
   // Text: glyphs are rasterised on demand into an alpha atlas; drawGlyphs batches one paragraph.
   struct GlyphQuad { int face; uint32_t glyph; float pixelSize; float x, y; RGBA color; }; // x = pen, y = baseline (px)
@@ -103,6 +106,8 @@ class GLPainter {
     uint32_t glyphs = 0;   // Glyphs: index into glyphPool_; Shadow, Gradient: into shadows_, gradients_
     int clip[4]{0, 0, -1, -1}; // scissor when drawn (x, y, w, h; top-left origin), w < 0: none
     float roundClip[8]{0, 0, -1, -1, 0, 0, 0, 0}; // rounded clip: rect, radii (w < 0: none)
+    bool hasFilter = false;
+    float filter[20]{};    // colour filter when drawn (setColorFilter)
     int bbox[4]{};         // x0, y0, x1, y1: pixels it may touch (inside clip and framebuffer)
     uint64_t hash = 0;
   };
@@ -130,7 +135,10 @@ class GLPainter {
   int clip_[4]{0, 0, -1, -1};
   float roundClip_[8]{0, 0, -1, -1, 0, 0, 0, 0};
   const float* curClip_ = roundClip_; // the drawn command's, while endFrame draws
-  struct ClipLocations { GLint clip{-1}, radii{-1}, fbH{-1}; };
+  bool filterOn_ = false;
+  float filter_[20]{};
+  const float* curFilter_ = nullptr;  // the drawn command's filter, while endFrame draws
+  struct ClipLocations { GLint clip{-1}, radii{-1}, fbH{-1}, filterM{-1}, filterB{-1}, filterOn{-1}; };
   static ClipLocations clipLocations(GLuint program);
   void applyClip(const ClipLocations& l);
   ClipLocations boxClip_, textClip_, imageClip_, shadowClip_, gradientClip_;

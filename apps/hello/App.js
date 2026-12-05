@@ -352,6 +352,59 @@ function useLaunchCheck(appId) {
   }, [appId]);
 }
 
+// {"screen":"effects"}: CSS filter on views, text and images (nested: composed), drop-shadow, and
+// Android elevation drawn as shadows
+function EffectsScreen() {
+  const img = {uri: 'https://picsum.photos/seed/rnwebos-fx/320/200'};
+  const label = {color: '#cdd6e0', fontSize: 22, marginTop: 8};
+  const tile = (name, filter) => (
+    <View key={name} style={{alignItems: 'center'}}>
+      <View style={{filter, alignItems: 'center'}}>
+        <Image source={img} style={{width: 240, height: 150, borderRadius: 10}} />
+        <View style={{flexDirection: 'row', marginTop: 8, gap: 6}}>
+          {['#ff6a3d', '#4fc3f7', '#9ccc65', '#ffca28'].map(c => <View key={c} style={{width: 54, height: 24, backgroundColor: c, borderRadius: 4}} />)}
+        </View>
+        <Text style={{color: '#ff6a3d', fontSize: 24, fontWeight: 'bold'}}>Orange text</Text>
+      </View>
+      <Text style={label}>{name}</Text>
+    </View>
+  );
+  return (
+    <View style={{flex: 1, backgroundColor: '#0b1016', padding: 48}}>
+      <View style={{flexDirection: 'row', flexWrap: 'wrap', gap: 28}}>
+        {tile('none', undefined)}
+        {tile('grayscale(1)', 'grayscale(1)')}
+        {tile('sepia(1)', 'sepia(1)')}
+        {tile('hue-rotate(120deg)', 'hue-rotate(120deg)')}
+        {tile('invert(1)', 'invert(1)')}
+        {tile('brightness(1.6)', 'brightness(1.6)')}
+        {tile('contrast(0.4)', 'contrast(0.4)')}
+        {tile('saturate(3) + opacity(.6)', 'saturate(3) opacity(0.6)')}
+        {tile('array: grayscale + brightness', [{grayscale: 1}, {brightness: 0.6}])}
+        <View style={{alignItems: 'center'}}>
+          <View style={{filter: 'invert(1)'}}><View style={{filter: 'hue-rotate(180deg)'}}>
+            <Image source={img} style={{width: 240, height: 150, borderRadius: 10}} />
+          </View></View>
+          <Text style={label}>nested: invert + hue-rotate(180deg)</Text>
+        </View>
+      </View>
+      <View style={{flexDirection: 'row', gap: 56, marginTop: 40, alignItems: 'center', backgroundColor: '#cfd8e3', padding: 40, borderRadius: 16}}>
+        {[2, 6, 12, 24].map(e => (
+          <View key={e} style={{width: 200, height: 110, backgroundColor: '#fff', borderRadius: 12, elevation: e, alignItems: 'center', justifyContent: 'center'}}>
+            <Text style={{fontSize: 26, color: '#123'}}>elevation {e}</Text>
+          </View>
+        ))}
+        <View style={{width: 200, height: 110, backgroundColor: '#e8eef5', borderRadius: 12, elevation: 12, shadowColor: '#ff6a3d', alignItems: 'center', justifyContent: 'center'}}>
+          <Text style={{fontSize: 22, color: '#123'}}>12, shadowColor</Text>
+        </View>
+        <View style={{width: 200, height: 110, backgroundColor: '#4fc3f7', borderRadius: 12, filter: 'drop-shadow(8px 8px 6px #ff6a3d)', alignItems: 'center', justifyContent: 'center'}}>
+          <Text style={{fontSize: 22, color: '#123'}}>drop-shadow</Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
 // {"screen":"fonts"}: fonts the app ships (assets/fonts via react-native.config.js): DejaVu Serif
 // Regular and Bold, asked for by family + weight/style, PostScript name and file name
 function FontsScreen() {
@@ -425,6 +478,7 @@ export default function App({launchParams = {}}) {
   if (launchParams.screen === 'bidi') return <BidiScreen />;
   if (launchParams.screen === 'focus') return <FocusScreen />;
   if (launchParams.screen === 'fonts') return <FontsScreen />;
+  if (launchParams.screen === 'effects') return <EffectsScreen />;
   if (launchParams.screen === 'input') return <InputScreen prompt={launchParams.prompt} noFocus={!!launchParams.noFocus} dismissAfter={launchParams.dismissAfter} />;
   if (launchParams.screen === 'components') return <ComponentsScreen openModal={!!launchParams.modal} />;
   const videoUri = launchParams.video || DEFAULT_VIDEO; // launch with {"video": URL} to try another file
