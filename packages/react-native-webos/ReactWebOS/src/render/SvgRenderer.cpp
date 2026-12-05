@@ -18,19 +18,57 @@ constexpr int kMaxPixels = 1920 * 1080;
 }
 
 SvgRenderer::~SvgRenderer() {
-  for (auto& [tag, v] : views_)
+  for (auto& [tag, v] : views_) {
     if (v.out.texture) glDeleteTextures(1, &v.out.texture);
+    release(v);
+  }
+}
+
+// Frees the kept canvas (and its picture) and the shapes found in it.
+void SvgRenderer::release(View& v) {
+  if (v.canvas) {
+    std::string error;
+    if (const ThorVG* tvg = thorvg(appDir_, error)) tvg->tvg_canvas_destroy(static_cast<Tvg_Canvas>(v.canvas));
+    v.canvas = nullptr;
+  }
+  v.pixels = {};
+  v.paints.clear();
+  if (!v.shapes.empty()) shapesChanged_ = true;
+  v.shapes.clear();
 }
 
 void SvgRenderer::retain(const std::unordered_set<Tag>& mounted) {
   for (auto it = views_.begin(); it != views_.end();) {
     if (mounted.count(it->first)) { ++it; continue; }
     if (it->second.out.texture) glDeleteTextures(1, &it->second.out.texture);
+    release(it->second);
     it = views_.erase(it);
   }
 }
 
-const SvgRenderer::Frame* SvgRenderer::frame(Tag tag, const std::string& doc, int width, int height) {
+std::optional<Rect> SvgRenderer::bounds(Tag svgView, Tag element) const {
+  auto v = views_.find(svgView);
+  if (v == views_.end()) return std::nullopt;
+  auto s = v->second.shapes.find(element);
+  if (s == v->second.shapes.end()) return std::nullopt;
+  return s->second;
+}
+
+bool SvgRenderer::hit(Tag svgView, Tag element, float fx, float fy) const {
+  auto v = views_.find(svgView);
+  if (v == views_.end()) return false;
+  auto p = v->second.paints.find(element);
+  if (p == v->second.paints.end()) return false;
+  std::string error;
+  const ThorVG* tvg = thorvg(appDir_, error);
+  if (!tvg || !tvg->tvg_paint_intersects) return true; // its bounds, then
+  // a few pixels around the point: thin strokes are hard to point at exactly
+  const int r = 3;
+  return tvg->tvg_paint_intersects(static_cast<Tvg_Paint>(p->second), int(fx * v->second.w) - r, int(fy * v->second.h) - r, 2 * r + 1, 2 * r + 1);
+}
+
+const SvgRenderer::Frame* SvgRenderer::frame(Tag tag, const std::string& doc, int width, int height,
+                                             const std::vector<Tag>& pressable) {
   if (width <= 0 || height <= 0 || doc.empty()) return nullptr;
   if (long(width) * height > kMaxPixels) {
     float k = std::sqrt(float(kMaxPixels) / (float(width) * height));
@@ -43,6 +81,7 @@ const SvgRenderer::Frame* SvgRenderer::frame(Tag tag, const std::string& doc, in
   v.w = width;
   v.h = height;
   v.failed = true;
+  release(v);
   static bool warned = false;
   std::string error;
   const ThorVG* tvg = thorvg(appDir_, error);
@@ -81,7 +120,23 @@ const SvgRenderer::Frame* SvgRenderer::frame(Tag tag, const std::string& doc, in
   tvg->tvg_canvas_add(canvas, picture);
   tvg->tvg_canvas_draw(canvas, true);
   tvg->tvg_canvas_sync(canvas);
-  tvg->tvg_canvas_destroy(canvas); // and the picture with it
+  // pressable elements: their bounds now, their shapes on demand (the canvas is kept for that)
+  if (!pressable.empty() && tvg->tvg_picture_get_paint && tvg->tvg_accessor_generate_id && tvg->tvg_paint_get_aabb) {
+    for (Tag e : pressable) {
+      std::string id = "rnw" + std::to_string(e);
+      Tvg_Paint paint = tvg->tvg_picture_get_paint(picture, tvg->tvg_accessor_generate_id(id.c_str()));
+      float x, y, w, h;
+      if (!paint || tvg->tvg_paint_get_aabb(paint, &x, &y, &w, &h) != TVG_RESULT_SUCCESS || w <= 0 || h <= 0) continue;
+      v.paints[e] = paint;
+      v.shapes[e] = Rect{{x / width, y / height}, {w / width, h / height}};
+    }
+  }
+  if (!v.paints.empty()) {
+    v.canvas = canvas;
+    shapesChanged_ = true;
+  } else {
+    tvg->tvg_canvas_destroy(canvas); // and the picture with it
+  }
   if (!v.out.texture) {
     glGenTextures(1, &v.out.texture);
     glBindTexture(GL_TEXTURE_2D, v.out.texture);
@@ -93,6 +148,7 @@ const SvgRenderer::Frame* SvgRenderer::frame(Tag tag, const std::string& doc, in
     glBindTexture(GL_TEXTURE_2D, v.out.texture);
   }
   glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+  if (v.canvas) v.pixels = std::move(pixels); // the kept canvas's target
   v.out.version = ++versions_;
   v.failed = false;
   return &v.out;

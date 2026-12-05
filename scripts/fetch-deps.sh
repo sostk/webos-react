@@ -70,6 +70,12 @@ if [ ! -f "$TP/thorvg/.done" ] || [ "$(cat "$TP/thorvg/.done")" != "$THORVG" ]; 
   tar -xzf "$DL/thorvg.tgz" -C "$TP/thorvg" --strip-components=1 "thorvg-$THORVG/src" "thorvg-$THORVG/inc" "thorvg-$THORVG/LICENSE"
   echo "$THORVG" > "$TP/thorvg/.done"
 fi
+# Our changes to ThorVG: patches/thorvg/*.patch
+for p in "$ROOT"/patches/thorvg/*.patch; do
+  [ -e "$p" ] || continue
+  if patch -d "$TP/thorvg" -p1 -R --dry-run -s -f < "$p" >/dev/null 2>&1; then continue; fi   # already applied
+  patch -d "$TP/thorvg" -p1 -s < "$p" && echo "applied $(basename "$p")"
+done
 
 # ICU headers: common/unicode and i18n/unicode -> third_party/icu/include/unicode
 if [ ! -f "$TP/icu/.done" ]; then

@@ -1,0 +1,94 @@
+# ThorVG 1.1.4: text-anchor (middle, end) applies to a whole text chunk, not to each tspan run
+# (react-native-svg: <Text textAnchor="middle">on <TSpan>webOS</TSpan></Text> no longer overlaps).
+
+--- a/src/modules/svg/tvgSvgBuilder.cpp	2026-12-05 20:43:48.271248724 +1100
++++ b/src/modules/svg/tvgSvgBuilder.cpp	2026-12-05 20:43:48.272341453 +1100
+@@ -1161,7 +1161,30 @@
+     return false;
+ }
+ 
+-static void _buildTspanScene(SvgParserContext& ctx, const SvgNode* node, Scene* scene, const Box& vBox, const string& svgPath, int depth, Point& textPos)
++// A text chunk (SVG 1.1 10.7.3): the runs from an absolutely positioned one to the next, anchored
++// (text-anchor) as one line. The runs are laid out start-aligned; when the chunk ends they move
++// back by anchor x its width.
++struct SvgTextChunk
++{
++    float anchor = 0.0f;
++    float startX = 0.0f;
++    Array<Text*> runs;
++};
++
++static void _endTextChunk(SvgTextChunk& chunk, const Point& textPos)
++{
++    if (chunk.anchor != 0.0f && !chunk.runs.empty()) {
++        auto shift = -chunk.anchor * (textPos.x - chunk.startX);
++        for (auto t = chunk.runs.begin(); t < chunk.runs.end(); ++t) {
++            auto m = (*t)->transform();
++            m.e13 += shift;
++            (*t)->transform(m);
++        }
++    }
++    chunk.runs.clear();
++}
++
++static void _buildTspanScene(SvgParserContext& ctx, const SvgNode* node, Scene* scene, const Box& vBox, const string& svgPath, int depth, Point& textPos, SvgTextChunk& chunk)
+ {
+     if (depth > 2192) {
+         TVGERR("SVG", "Infinite recursive call - stopped after %d calls! Svg file may be incorrectly formatted.", depth);
+@@ -1181,14 +1204,20 @@
+             }
+             if (xmlSpace == SvgXmlSpace::None) xmlSpace = SvgXmlSpace::Default;
+ 
++            if (textNode.x != FLT_MAX) { // a new chunk, anchored by its first run
++                _endTextChunk(chunk, textPos);
++                chunk.anchor = child->style->textAnchor;
++                chunk.startX = textNode.x + textNode.dx;
++            }
+             if (textNode.x == FLT_MAX) textNode.x = textPos.x;
+             if (textNode.y == FLT_MAX) textNode.y = textPos.y;
+ 
+             auto text = _buildText(&textNode, xmlSpace, nullptr, _effectiveBaseline(child->style));
+             if (text) {
+-                text->align(child->style->textAnchor, 0.0f);
++                text->align(0.0f, 0.0f);
+                 auto spacingScale = _applySpacing(text, child->style->letterSpacing, child->style->wordSpacing);
+-                _updatePos(text, textNode, child->style->textAnchor, spacingScale, textPos);
++                _updatePos(text, textNode, 0.0f, spacingScale, textPos);
++                chunk.runs.push(text);
+                 _applyTextFill(child->style, text, textNode, vBox, ctx.parser->global);
+                 auto paint = _applyFilter(ctx, text, child, vBox, svgPath);
+                 paint = _applyComposition(ctx, paint, child, vBox, svgPath);
+@@ -1196,7 +1225,7 @@
+                 scene->add(paint);
+             }
+         }
+-        _buildTspanScene(ctx, child, scene, vBox, svgPath, depth + 1, textPos);
++        _buildTspanScene(ctx, child, scene, vBox, svgPath, depth + 1, textPos, chunk);
+     }
+ }
+ 
+@@ -1225,16 +1254,21 @@
+     if (node->transform) scene->transform(*node->transform);
+ 
+     Point textPos = {textNode->x, textNode->y};
++    SvgTextChunk chunk;
++    chunk.anchor = node->style->textAnchor;
++    chunk.startX = textNode->x + textNode->dx;
+ 
+     if (auto text = _buildText(textNode, xmlSpace, nullptr, _effectiveBaseline(node->style))) {
+-        text->align(node->style->textAnchor, 0.0f);
++        text->align(0.0f, 0.0f);
+         auto spacingScale = _applySpacing(text, node->style->letterSpacing, node->style->wordSpacing);
+-        _updatePos(text, *textNode, node->style->textAnchor, spacingScale, textPos);
++        _updatePos(text, *textNode, 0.0f, spacingScale, textPos);
+         _applyTextFill(node->style, text, *textNode, vBox, ctx.parser->global);
+         scene->add(text);
++        chunk.runs.push(text);
+     }
+ 
+-    _buildTspanScene(ctx, node, scene, vBox, svgPath, 0, textPos);
++    _buildTspanScene(ctx, node, scene, vBox, svgPath, 0, textPos, chunk);
++    _endTextChunk(chunk, textPos);
+ 
+     auto p = _applyFilter(ctx, scene, node, vBox, svgPath);
+     p = _applyComposition(ctx, p, node, vBox, svgPath);

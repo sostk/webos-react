@@ -8,11 +8,11 @@
 //
 // Supported: Svg, G, Path, Rect, Circle, Ellipse, Line, Polyline, Polygon, Text, TSpan, Defs, Use,
 // Symbol, LinearGradient, RadialGradient, Stop, ClipPath, Mask, Pattern, Marker, and SvgXml /
-// SvgUri / SvgCss / SvgCssUri (whole documents, CSS <style> included). Not drawn: Image (no
-// remote/asset images in ThorVG's SVG), TextPath, ForeignObject, filter primitives (accepted, so
+// SvgUri / SvgCss / SvgCssUri (whole documents, CSS <style> included), Image (http(s), bundled, data:; PNG and
+// JPEG). Not drawn: TextPath, ForeignObject, filter primitives (accepted, so
 // apps using them still render the rest).
 import React, {Component, forwardRef, useEffect, useState} from 'react';
-import {Image as RNImage, StyleSheet, processColor} from 'react-native';
+import {Image as RNImage, Pressable, StyleSheet, processColor} from 'react-native';
 import {SvgView, SvgNode} from '../Libraries/Components/Svg/WebOSSvgNativeComponent.webos.js';
 
 // --- props -> SVG attribute text
@@ -41,6 +41,7 @@ const SKIP = new Set([
   'testID', 'nativeID', 'collapsable', 'focusable', 'title', 'responsible', 'disabled', 'delayPressIn',
   'delayPressOut', 'delayLongPress', 'hitSlop', 'onLayout', 'onPress', 'onPressIn', 'onPressOut',
   'onLongPress', 'width', 'height', 'xml', 'uri', 'override', 'onError', 'onLoad', 'fallback',
+  'hasTVPreferredFocus', 'unstable_pressDelay',
 ]);
 
 function color(v) {
@@ -129,8 +130,26 @@ function attrsOf(props, {group = false, keep = []} = {}) {
 
 const NODE_STYLE = {position: 'absolute', width: 0, height: 0};
 
+// onPress and the rest: the element inside a Pressable, which the runtime makes a group of the
+// drawing (<g id="rnw<tag>">). Its drawn bounds are its place for the D-pad, and the Magic
+// Remote's pointer presses it when it is over the element's shape (fill or stroke).
+const PRESS_PROPS = ['onPress', 'onPressIn', 'onPressOut', 'onLongPress'];
+function withPress(props, node) {
+  if (!PRESS_PROPS.some(k => typeof props[k] === 'function')) return node;
+  const {onPress, onPressIn, onPressOut, onLongPress, delayLongPress, delayPressIn, delayPressOut, disabled,
+    onFocus, onBlur, hasTVPreferredFocus, accessibilityLabel, testID} = props;
+  return (
+    <Pressable style={NODE_STYLE} collapsable={false} focusable={disabled !== true} disabled={disabled}
+      onPress={onPress} onPressIn={onPressIn} onPressOut={onPressOut} onLongPress={onLongPress}
+      delayLongPress={delayLongPress} unstable_pressDelay={delayPressIn} onFocus={onFocus} onBlur={onBlur}
+      hasTVPreferredFocus={hasTVPreferredFocus} accessibilityLabel={accessibilityLabel} testID={testID}>
+      {node}
+    </Pressable>
+  );
+}
+
 function element(tag, opts = {}) {
-  const C = forwardRef((props, ref) => (
+  const C = forwardRef((props, ref) => withPress(props,
     <SvgNode ref={ref} style={NODE_STYLE} collapsable={false} pointerEvents="none" svgTag={tag}
       svgAttrs={attrsOf(opts.defaults ? {...opts.defaults, ...props} : props, opts)}>
       {props.children}
@@ -179,7 +198,7 @@ function textElement(tag) {
       typeof c === 'string' || typeof c === 'number'
         ? <SvgNode key={`t${i}`} style={NODE_STYLE} collapsable={false} svgTag="" svgText={escapeText(c)} />
         : c);
-    return (
+    return withPress(props,
       <SvgNode ref={ref} style={NODE_STYLE} collapsable={false} pointerEvents="none" svgTag={tag}
         svgAttrs={(tag === 'text' ? 'xml:space="preserve" ' : '') + attrsOf(props)}>
         {kids}
@@ -196,12 +215,60 @@ let warned = {};
 const once = (what, msg) => { if (!warned[what]) { warned[what] = true; console.warn(`react-native-svg on webOS: ${msg}`); } };
 export const TextPath = props => { once('textPath', 'TextPath is not drawn'); return null; };
 export const ForeignObject = props => { once('foreignObject', 'ForeignObject is not drawn'); return null; };
+// Image: data: URIs and files (a bundled require('./x.png') is file:// in a release build) go to
+// ThorVG as they are; http(s) images are downloaded here and given to it as data: URIs (PNG, JPEG).
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+function base64(bytes) {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const n = (bytes[i] << 16) | ((bytes[i + 1] ?? 0) << 8) | (bytes[i + 2] ?? 0);
+    out += B64[(n >> 18) & 63] + B64[(n >> 12) & 63] + (i + 1 < bytes.length ? B64[(n >> 6) & 63] : '=') + (i + 2 < bytes.length ? B64[n & 63] : '=');
+  }
+  return out;
+}
+const imageData = new Map(); // uri -> data: URI, or the promise of one (the last 32 kept)
+function remoteImage(uri) {
+  if (imageData.has(uri)) return imageData.get(uri);
+  const p = new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('GET', uri);
+    xhr.responseType = 'arraybuffer';
+    xhr.onload = () => {
+      const bytes = new Uint8Array(xhr.response || []);
+      if (xhr.status >= 400 || bytes.length < 4) return reject(new Error(`Image ${uri}: status ${xhr.status}`));
+      const type = bytes[0] === 0x89 && bytes[1] === 0x50 ? 'png' : bytes[0] === 0xff && bytes[1] === 0xd8 ? 'jpeg' : null;
+      if (!type) return reject(new Error(`Image ${uri}: only PNG and JPEG are drawn in an SVG`));
+      const data = `data:image/${type};base64,${base64(bytes)}`;
+      imageData.set(uri, data);
+      if (imageData.size > 32) imageData.delete(imageData.keys().next().value);
+      resolve(data);
+    };
+    xhr.onerror = () => reject(new Error(`Image ${uri}: network error`));
+    xhr.send();
+  });
+  p.catch(() => imageData.delete(uri));
+  imageData.set(uri, p);
+  return p;
+}
 export const Image = props => {
-  // only data: URIs, which ThorVG decodes itself (PNG/JPEG)
   const href = props.href ?? props.xlinkHref;
   const uri = typeof href === 'string' ? href : RNImage.resolveAssetSource(href)?.uri;
-  if (!uri?.startsWith('data:')) { once('image', 'Image draws data: URIs only'); return null; }
-  return <SvgNode style={NODE_STYLE} collapsable={false} svgTag="image" svgAttrs={attrsOf({...props, href: uri}, {keep: ['width', 'height']})} />;
+  const remote = /^https?:/i.test(uri ?? '');
+  const cached = remote ? imageData.get(uri) : uri;
+  const [data, setData] = useState(typeof cached === 'string' ? cached : null);
+  useEffect(() => {
+    if (!remote) return setData(uri ?? null);
+    let live = true;
+    Promise.resolve(remoteImage(uri)).then(d => live && setData(d), e => {
+      if (!live) return;
+      setData(null);
+      props.onError ? props.onError({nativeEvent: {error: e.message}}) : console.warn(e.message);
+    });
+    return () => { live = false; };
+  }, [uri]);
+  useEffect(() => { if (data && props.onLoad) props.onLoad(); }, [data]);
+  if (!data) return null;
+  return withPress(props, <SvgNode style={NODE_STYLE} collapsable={false} svgTag="image" svgAttrs={attrsOf({...props, href: data}, {keep: ['width', 'height']})} />);
 };
 
 export class Shape extends Component {}

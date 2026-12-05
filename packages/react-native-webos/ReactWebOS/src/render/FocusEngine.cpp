@@ -29,9 +29,22 @@ void FocusEngine::collect(const ViewTree& tree, const HostView& node, Point orig
     const auto& p = static_cast<const ViewProps&>(*sv.props);
     if (p.opacity <= 0) return;
     if (p.tvFocusGuide && p.tvFocusDisabled) return; // focusable={false}: nothing inside takes focus
-    if ((p.focusable || p.hasTVPreferredFocus) && sv.eventEmitter)
-      candidates_.push_back({sv, {o, sv.layoutMetrics.frame.size}, p.hasTVPreferredFocus, walk.scrollers, modal,
-                             walk.ancestors, walk.guides});
+    if ((p.focusable || p.hasTVPreferredFocus) && sv.eventEmitter) {
+      Rect frame{o, sv.layoutMetrics.frame.size};
+      bool take = true;
+      if (walk.svg >= 0) { // an element of an <svg>: where it is drawn (none until it is)
+        auto b = svgBounds_ ? svgBounds_(walk.svg, sv.tag) : std::nullopt;
+        take = b.has_value();
+        if (take) {
+          const Rect& f = walk.svgFrame;
+          frame = {{f.origin.x + b->origin.x * f.size.width, f.origin.y + b->origin.y * f.size.height},
+                   {b->size.width * f.size.width, b->size.height * f.size.height}};
+        }
+      }
+      if (take)
+        candidates_.push_back({sv, frame, p.hasTVPreferredFocus, walk.scrollers, modal, walk.ancestors, walk.guides,
+                               walk.svg, walk.svgFrame});
+    }
     if (p.tvFocusGuide) {
       isGuide = true;
       guides_.push_back({sv.tag, {o, sv.layoutMetrics.frame.size}, p.tvFocusDestinations, p.tvAutoFocus,
@@ -48,8 +61,16 @@ void FocusEngine::collect(const ViewTree& tree, const HostView& node, Point orig
     childOrigin.y -= it->second.y;
   }
   walk.ancestors.push_back(sv.tag);
+  const Tag outerSvg = walk.svg;
+  const Rect outerSvgFrame = walk.svgFrame;
+  if (sv.componentName && std::strcmp(sv.componentName, "WebOSSvgView") == 0) {
+    walk.svg = sv.tag;
+    walk.svgFrame = {o, sv.layoutMetrics.frame.size};
+  }
   for (Tag c : node.children)
     if (const HostView* ch = tree.find(c)) collect(tree, *ch, childOrigin, walk, offsets, modal);
+  walk.svg = outerSvg;
+  walk.svgFrame = outerSvgFrame;
   walk.ancestors.pop_back();
   if (isScroller) walk.scrollers.pop_back();
   if (isGuide) walk.guides.pop_back();
@@ -301,6 +322,10 @@ bool FocusEngine::focusAt(Point p) {
       const Rect& v = s.viewport;
       inside = inside && p.x >= v.origin.x && p.y >= v.origin.y && p.x < v.origin.x + v.size.width && p.y < v.origin.y + v.size.height;
     }
+    // an <svg> element: on its shape, not only its bounds
+    if (inside && c.svg >= 0 && svgHit_ && c.svgFrame.size.width > 0 && c.svgFrame.size.height > 0)
+      inside = svgHit_(c.svg, c.view.tag, (p.x - c.svgFrame.origin.x) / c.svgFrame.size.width,
+                       (p.y - c.svgFrame.origin.y) / c.svgFrame.size.height);
     if (inside && (!hit || r.size.width * r.size.height <= hit->frame.size.width * hit->frame.size.height)) hit = &c;
   }
   if (!hit) return false;

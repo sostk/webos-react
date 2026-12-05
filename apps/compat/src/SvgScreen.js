@@ -3,7 +3,7 @@ import React, {useEffect, useState} from 'react';
 import {Text as RNText, View} from 'react-native';
 import Svg, {
   Circle, ClipPath, Defs, Ellipse, G, Line, LinearGradient, Mask, Path, Pattern, Polygon, Polyline,
-  RadialGradient, Rect, Stop, Symbol, Text, TSpan, Use, SvgXml,
+  RadialGradient, Rect, Stop, Symbol, Text, TSpan, Use, SvgXml, Image,
 } from 'react-native-svg';
 
 const XML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -18,7 +18,25 @@ function Spinner() {
   return <G rotation={a} origin="50, 50"><Path d="M50 15 A35 35 0 0 1 85 50" stroke="#4fc3f7" strokeWidth={8} fill="none" strokeLinecap="round" /></G>;
 }
 
+// onPress / onFocus on elements: the D-pad reaches them, the pointer presses their shape
+// (logged as 'svg focus <name>' / 'svg press <name>')
+function PressTile() {
+  const [focused, setFocused] = useState(null);
+  const [count, setCount] = useState({circle: 0, rect: 0});
+  const props = name => ({
+    onPress: () => { console.log('svg press', name); setCount(c => ({...c, [name]: c[name] + 1})); },
+    onFocus: () => { console.log('svg focus', name); setFocused(name); },
+    onBlur: () => setFocused(f => (f === name ? null : f)),
+  });
+  return <>
+    <Circle cx="30" cy="50" r="20" fill={focused === 'circle' ? '#ffffff' : '#ff6a3d'} {...props('circle')} />
+    <Rect x="60" y="35" width="30" height="30" rx="4" fill={focused === 'rect' ? '#ffffff' : '#4fc3f7'} {...props('rect')} />
+    <Text x="50" y="92" fontSize="12" fill="#cdd6e0" textAnchor="middle">{`${count.circle} · ${count.rect}`}</Text>
+  </>;
+}
+
 const tiles = [
+  ['press + focus', <PressTile />],
   ['shapes', <>
     <Rect x="5" y="5" width="40" height="40" rx="8" fill="#335" stroke="#8af" strokeWidth={3} />
     <Circle cx="75" cy="25" r="20" fill="#ff6a3d" />
@@ -65,6 +83,18 @@ const tiles = [
     <Text x="50" y="40" fontSize="22" fill="white" textAnchor="middle" fontWeight="bold">SVG</Text>
     <Text x="14" y="75" fontSize="14" fill="#9ccc65">on <TSpan fill="#ff6a3d">webOS</TSpan></Text>
   </>],
+  ['bold', <>
+    <Text x="50" y="40" fontSize="20" fill="white" textAnchor="middle">Regular</Text>
+    <Text x="50" y="75" fontSize="20" fill="white" textAnchor="middle" fontWeight="bold">Bold</Text>
+  </>],
+  ['anchor + tspan', <>
+    <Line x1="50" y1="0" x2="50" y2="100" stroke="#456" />
+    <Text x="50" y="30" fontSize="13" fill="white" textAnchor="start">on <TSpan fill="#ff6a3d">webOS</TSpan></Text>
+    <Text x="50" y="58" fontSize="13" fill="white" textAnchor="middle">on <TSpan fill="#ff6a3d">webOS</TSpan></Text>
+    <Text x="50" y="86" fontSize="13" fill="white" textAnchor="end">on <TSpan fill="#ff6a3d">webOS</TSpan></Text>
+  </>],
+  ['image (https)', <Image x="10" y="10" width="80" height="80" href={{uri: 'https://picsum.photos/id/237/160/160.jpg'}}
+    onLoad={() => console.log('svg image loaded')} onError={e => console.log('svg image error', e.nativeEvent.error)} />],
   ['currentColor', <G color="#ff6a3d"><Circle cx="50" cy="50" r="35" fill="none" stroke="currentColor" strokeWidth={10} /></G>],
   ['app component, animated', <><Circle cx="50" cy="50" r="35" stroke="#234" strokeWidth={8} fill="none" /><Spinner /></>],
 ];

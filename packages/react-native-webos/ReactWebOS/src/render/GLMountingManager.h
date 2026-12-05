@@ -38,6 +38,10 @@ class GLMountingManager : public facebook::react::IMountingManager {
     focus_.setRevealHandler([this](const std::vector<ScrollAncestor>& chain, facebook::react::Rect item) {
       revealInScrollers(chain, item);
     });
+    focus_.setSvgShapes([this](facebook::react::Tag svg, facebook::react::Tag e) { return svg_.bounds(svg, e); },
+                        [this](facebook::react::Tag svg, facebook::react::Tag e, float fx, float fy) {
+                          return svg_.hit(svg, e, fx, fy);
+                        });
   }
 
   // IMountingManager (any thread)
@@ -225,6 +229,7 @@ class GLMountingManager : public facebook::react::IMountingManager {
   std::vector<std::array<float, 20>> filterStack_;
   friend struct FilterScope;
   SvgRenderer svg_;
+  bool svgShapesChanged_ = false;
   DialogOverlay dialog_;
   std::unordered_map<facebook::react::Tag, std::string> imageEventsSent_; // tag -> uri reported
   // Reanimated's exiting animations (compat/react-native-reanimated.js): a view marked with the

@@ -37,11 +37,12 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
 
 ## react-native-svg
 
-- `Image` draws `data:` URIs only.
+- `Image` draws PNG and JPEG (not SVG, GIF or WebP images).
 - `TextPath` and `ForeignObject` are not drawn; filters are accepted and not drawn.
-- No text weight (ThorVG has none: bold draws regular).
-- `textAnchor` middle/end with `TSpan` runs overlaps (ThorVG anchors each run separately).
-- No touch events on elements.
+- Bold text is the regular face drawn with an outline (ThorVG has no font weights); other weights
+  draw regular.
+- Elements take presses (`onPress`, `onPressIn/Out`, `onLongPress`) and the D-pad's focus, but no
+  touch or pointer-move events (`onResponderMove`, gestures).
 
 ## Lottie
 

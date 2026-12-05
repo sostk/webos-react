@@ -19,6 +19,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <memory>
+#include <optional>
 
 namespace rnwebos {
 
@@ -34,6 +35,10 @@ struct ScrollAncestor {
 using ScrollOffsets = std::unordered_map<facebook::react::Tag, facebook::react::Point>;
 // Asked to bring `item` (absolute rect) into view inside each ancestor, innermost first.
 using RevealRequest = std::function<void(const std::vector<ScrollAncestor>&, facebook::react::Rect item)>;
+// A pressable element in an <svg> (react-native-svg onPress): its bounds as fractions of the
+// <svg> view (nullopt: not drawn), and whether a point (fractions) is on its shape.
+using SvgBounds = std::function<std::optional<facebook::react::Rect>(facebook::react::Tag svg, facebook::react::Tag element)>;
+using SvgHit = std::function<bool(facebook::react::Tag svg, facebook::react::Tag element, float fx, float fy)>;
 
 class FocusEngine {
  public:
@@ -41,6 +46,7 @@ class FocusEngine {
   void update(const std::map<facebook::react::SurfaceId, std::unique_ptr<ViewTree>>& trees,
               const ScrollOffsets& offsets);
   void setRevealHandler(RevealRequest r) { reveal_ = std::move(r); }
+  void setSvgShapes(SvgBounds bounds, SvgHit hit) { svgBounds_ = std::move(bounds); svgHit_ = std::move(hit); }
   bool move(FocusDirection dir);
   bool activate(); // OK / Enter
   // Magic Remote: focus the innermost focusable under an absolute point (points). Returns true if one was hit.
@@ -57,6 +63,8 @@ class FocusEngine {
     int modal; // the <Modal> it is in (numbered in tree order, 0: none)
     std::vector<facebook::react::Tag> ancestors; // root first
     std::vector<int> guides;                     // indices into guides_, outermost first
+    facebook::react::Tag svg = -1;               // an element in this <svg> view
+    facebook::react::Rect svgFrame;              // that view (absolute, points)
   };
   struct Guide {
     facebook::react::Tag tag;
@@ -72,6 +80,8 @@ class FocusEngine {
     std::vector<ScrollAncestor> scrollers;
     std::vector<facebook::react::Tag> ancestors;
     std::vector<int> guides;
+    facebook::react::Tag svg = -1; // the <svg> view the walk is in
+    facebook::react::Rect svgFrame;
   };
   void collect(const ViewTree& tree, const HostView& node, facebook::react::Point origin, Walk& walk,
                const ScrollOffsets& offsets, int modal);
@@ -94,6 +104,8 @@ class FocusEngine {
   bool inModal_ = false;
   facebook::react::Tag focusBeforeModal_{-1}; // given back when the modal closes
   RevealRequest reveal_;
+  SvgBounds svgBounds_;
+  SvgHit svgHit_;
 };
 
 } // namespace rnwebos

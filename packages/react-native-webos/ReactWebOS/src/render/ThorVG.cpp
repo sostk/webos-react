@@ -39,6 +39,12 @@ const ThorVG* thorvg(const std::string& appDir, std::string& error) {
       TVG_LOAD(tvg_paint_unref)
       TVG_LOAD(tvg_font_load_data)
 #undef TVG_LOAD
+#define TVG_OPTIONAL(name) api.name = reinterpret_cast<decltype(api.name)>(dlsym(h, #name));
+      TVG_OPTIONAL(tvg_accessor_generate_id)
+      TVG_OPTIONAL(tvg_picture_get_paint)
+      TVG_OPTIONAL(tvg_paint_get_aabb)
+      TVG_OPTIONAL(tvg_paint_intersects)
+#undef TVG_OPTIONAL
       // two rendering threads besides the UI thread: TVs have 2-4 cores, the JS thread needs one
       if (!ok || api.tvg_engine_init(2) != TVG_RESULT_SUCCESS) why = "libthorvg.so is not the version this runtime needs";
       else state = Loaded;

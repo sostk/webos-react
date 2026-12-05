@@ -299,7 +299,8 @@ bool GLMountingManager::drainPending() {
   bool imagesChanged = images_.uploadReady() || dialogOpened;
   images_.trim(imageBudget()); // texture budget: TVs have 1-3 GB shared with the GPU
   if ((imagesChanged || commandsChanged) && batch.empty()) return true;
-  if (!batch.empty()) focus_.update(trees_, targetOffsets());
+  // pressable SVG elements' shapes are known once drawn: focus takes them then
+  if (!batch.empty() || std::exchange(svgShapesChanged_, false)) focus_.update(trees_, targetOffsets());
   return !batch.empty();
 }
 
@@ -1790,19 +1791,27 @@ void GLMountingManager::syncSvgs() {
 
 namespace {
 // The elements under an <svg> view, as SVG text: each WebOSSvgNode is <tag attrs>text children</tag>;
-// any other view in between (a component's wrapper) only passes its children through.
-void appendSvgChildren(const ViewTree& tree, const HostView& n, std::string& out) {
+// any other view in between (a component's wrapper) only passes its children through, but a
+// focusable one (react-native-svg's onPress: a Pressable around the element) groups them in
+// <g id="rnw<tag>">, so its shape can be found in the drawing (`pressable` gets its tag).
+void appendSvgChildren(const ViewTree& tree, const HostView& n, std::string& out, std::vector<Tag>& pressable) {
   for (Tag c : n.children) {
     const HostView* ch = tree.find(c);
     if (!ch) continue;
     if (!ch->view.componentName || std::strcmp(ch->view.componentName, "WebOSSvgNode") != 0 || !ch->view.props) {
-      appendSvgChildren(tree, *ch, out);
+      const bool press = ch->view.props && static_cast<const ViewProps&>(*ch->view.props).focusable;
+      if (press) {
+        out += "<g id=\"rnw" + std::to_string(ch->view.tag) + "\">";
+        pressable.push_back(ch->view.tag);
+      }
+      appendSvgChildren(tree, *ch, out, pressable);
+      if (press) out += "</g>";
       continue;
     }
     const auto& p = static_cast<const WebOSSvgNodeProps&>(*ch->view.props);
     if (p.svgTag.empty()) { // a run of text (in <text>), or a wrapper
       out += p.svgText;
-      appendSvgChildren(tree, *ch, out);
+      appendSvgChildren(tree, *ch, out, pressable);
       continue;
     }
     out += '<';
@@ -1810,7 +1819,7 @@ void appendSvgChildren(const ViewTree& tree, const HostView& n, std::string& out
     if (!p.svgAttrs.empty()) out += ' ' + p.svgAttrs;
     out += '>';
     out += p.svgText;
-    appendSvgChildren(tree, *ch, out);
+    appendSvgChildren(tree, *ch, out, pressable);
     out += "</" + p.svgTag + '>';
   }
 }
@@ -1876,6 +1885,7 @@ void GLMountingManager::paintSvg(const ViewTree& tree, const HostView& node, con
   if (w <= 0 || h <= 0 || !sv.props) return;
   const auto& p = static_cast<const WebOSSvgViewProps&>(*sv.props);
   std::string doc;
+  std::vector<Tag> pressable;
   if (!p.xml.empty()) {
     doc = sizedSvgDocument(p.xml, w, h);
   } else {
@@ -1890,13 +1900,15 @@ void GLMountingManager::paintSvg(const ViewTree& tree, const HostView& node, con
     }
     if (!p.svgAttrs.empty()) doc += ' ' + p.svgAttrs;
     doc += '>';
-    appendSvgChildren(tree, node, doc);
+    appendSvgChildren(tree, node, doc, pressable);
     doc += "</svg>";
   }
   const float bw = w * scale, bh = h * scale;
   float zoom = std::sqrt(model[0] * model[0] + model[1] * model[1]);
   int pw = int(std::lround(bw * std::max(zoom, 0.01f))), ph = int(std::lround(bh * std::max(zoom, 0.01f)));
-  if (const auto* f = svg_.frame(sv.tag, doc, pw, ph)) {
+  const auto* f = svg_.frame(sv.tag, doc, pw, ph, pressable);
+  if (svg_.takeShapesChanged()) svgShapesChanged_ = true; // focus looks again (drainPending)
+  if (f) {
     float dest[4] = {0, 0, bw, bh};
     painter_.drawImage(model, bw, bh, radii, f->texture, dest, opacity, f->version);
   }

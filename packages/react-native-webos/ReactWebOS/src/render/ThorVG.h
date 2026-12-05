@@ -29,6 +29,11 @@ struct ThorVG {
   TVG_FN(tvg_paint_translate)
   TVG_FN(tvg_paint_unref)
   TVG_FN(tvg_font_load_data)
+  // SVG elements' shapes (presses): optional, null in an older libthorvg.so
+  TVG_FN(tvg_accessor_generate_id)
+  TVG_FN(tvg_picture_get_paint)
+  TVG_FN(tvg_paint_get_aabb)
+  TVG_FN(tvg_paint_intersects)
 #undef TVG_FN
 };
 
