@@ -1,0 +1,23 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  js:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - name: Package manifests
+        run: |
+          for p in packages/react-native-webos packages/@react-native-webos/cli packages/@react-native-webos/template; do
+            (cd "$p" && npm pack --dry-run --json > /dev/null)
+          done
+      - name: Shell scripts parse
+        run: for f in scripts/*.sh scripts/beanjar/*.sh; do bash -n "$f"; done

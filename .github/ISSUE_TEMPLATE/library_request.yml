@@ -1,0 +1,18 @@
+name: Library support
+description: Ask for a community library with native code to work on webOS
+labels: [library]
+body:
+  - type: input
+    id: library
+    attributes:
+      label: Library
+      placeholder: react-native-something@1.2
+    validations:
+      required: true
+  - type: textarea
+    id: use
+    attributes:
+      label: What you use it for
+      description: The parts of its API your app needs.
+    validations:
+      required: true

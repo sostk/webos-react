@@ -1,0 +1,43 @@
+name: Bug report
+description: Something doesn't work on a TV
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: tv
+    attributes:
+      label: TV
+      description: Model and webOS version (Settings → Support → TV Information), or the Beanjar VM.
+      placeholder: OLED65C1, webOS 6.5.3
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: react-native-webos 0.1.0, react-native 0.88.1
+    validations:
+      required: true
+  - type: dropdown
+    id: access
+    attributes:
+      label: How the app is installed
+      options: [Developer Mode, Rooted TV, Store / other]
+  - type: textarea
+    id: repro
+    attributes:
+      label: Code to reproduce
+      description: The smallest component or app that shows it.
+      render: jsx
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Output of `npx react-native log-webos` around the problem.
+      render: text

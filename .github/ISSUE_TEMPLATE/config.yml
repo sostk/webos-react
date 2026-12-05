@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Known limits
+    url: https://github.com/sostk/webos-react/blob/main/docs/limits.md
+    about: Check whether it's a known limit first.
