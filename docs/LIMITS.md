@@ -1,0 +1,75 @@
+# Known limits (future work)
+
+What react-native-webos does not do yet, or does differently from Android/iOS, gathered in one
+place. Each entry says what is missing and, where known, why or how it could be done. Details of
+what *is* done live in `HANDOFF.md` (§6); keep the two in step when a limit is lifted.
+
+## Runtime and performance
+
+- **JS animation frames are not paced to the display.** `requestAnimationFrame` callbacks run
+  every 2-3 ms instead of once a display frame (timers fire at once), so JS-driven animation
+  (the Reanimated compat, JS-driver `Animated`) does several times the work it needs. Fix: fire
+  frame callbacks from the UI loop's frame.
+- **Reanimated has no worklet runtime** (decided 2026-12-04): its API runs on the JS thread. A
+  busy JS thread stalls its animations.
+
+## Reanimated layout animations
+
+- Size changes (`width`/`height` in a preset or transition) scale the view's content instead of
+  laying it out again.
+- `layout` transitions start on `onLayout`: the view shows at its new place for one frame first.
+- Origins are given in page coordinates (Android gives them relative to the parent): presets
+  that mix origins with window sizes may differ slightly.
+- An exiting view is kept as a static copy of its last frame: only its opacity, transform and
+  background colour animate; it takes no focus or touches. A Lottie, SVG or video inside it is
+  not drawn while it leaves.
+- Shared element transitions (`sharedTransitionTag`) are accepted and not played.
+
+## Painter
+
+- `drop-shadow()` in `filter` is the shadow of the view's box (background or border), not of
+  text or image alpha.
+- Several `blur()`s in one filter chain are combined into one blur.
+- The shadow and gradient shaders are skipped if they fail to link (Mali-4xx untested).
+
+## native-stack header
+
+- A centred title (`headerTitleAlign: 'center'`) is react-navigation's own `HeaderTitle`, at
+  its 18 px default unless `headerTitleStyle` sets a size: small on a TV.
+- Typing into the header search bar is untested (it opens the TV keyboard; see the keyboard
+  crash below). `toggleCancelButton` does nothing (there is no cancel button).
+
+## react-native-svg
+
+- `Image` draws `data:` URIs only.
+- `TextPath` and `ForeignObject` are not drawn; filters are accepted and not drawn.
+- No text weight (ThorVG has none: bold draws regular).
+- `textAnchor` middle/end with `TSpan` runs overlaps (ThorVG anchors each run separately).
+- No touch events on elements.
+
+## Lottie
+
+- `colorFilters` (next on the list), text filters, expressions (ThorVG's JerryScript left out),
+  image assets in a folder (`imageAssetsFolder`).
+
+## Video
+
+- Subtitles: no cue positioning (`line:`, `position:`, `align:`), the TV's caption style
+  settings are not read (only on/off and language), live HLS subtitle playlists are fetched once
+  (a live stream's new segments are missed).
+- No CEA-608/708 captions inside the video stream, and no subtitle tracks muxed into MP4/MKV.
+
+## Libraries
+
+- react-native-webview: no embeddable browser engine in a native webOS app (the one failing
+  compat check, 28/29).
+- Nitro views are not supported (they need Fabric's C++); Nitro modules are.
+
+## Parked (by decision, to come back to)
+
+- The 1-hour showcase memory soak.
+- The firmware symbol check.
+- The TV keyboard SIGSEGV.
+- Audio Guidance: speaking the focused view's `accessibilityLabel` (LG's own apps do).
+- Not yet checked: whether the TV keyboard panel's own ◁ ▷ buttons reach the app as key codes
+  37/39.
