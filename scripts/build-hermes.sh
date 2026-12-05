@@ -19,4 +19,5 @@ cmake -S "$H" -B "$ROOT/build/hermes-webos" "${COMMON[@]}" -DCMAKE_BUILD_TYPE=$T
   -DIMPORT_HOST_COMPILERS="$ROOT/build/hermes-host/ImportHostCompilers.cmake" \
   -DHERMESVM_HEAP_HV_MODE=HEAP_HV_PREFER32 -DHERMES_ENABLE_TOOLS=ON \
   -DHERMES_IS_MOBILE_BUILD=ON -DHERMESVM_ALLOW_JIT=0 -DLIBREADLINE_FOUND=OFF -DLIBTINFO_FOUND=OFF >/dev/null
-cmake --build "$ROOT/build/hermes-webos" --target hermesvm hermes -- -k 0
+# (only the VM: the hermes CLI tool would need ICU linked in, which the TV reaches through the bridge)
+cmake --build "$ROOT/build/hermes-webos" --target hermesvm
