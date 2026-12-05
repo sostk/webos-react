@@ -57,6 +57,8 @@ const COMPAT_FILES = [
   [/[\\/]react-native-screens[\\/](?:src|lib[\\/][^\\/]+)[\\/]fabric[\\/]ScreenStackHeaderSubviewNativeComponent\.[jt]sx?$/, 'react-native-screens/ScreenStackHeaderSubviewNativeComponent.js'],
   [/[\\/]react-native-screens[\\/](?:src|lib[\\/][^\\/]+)[\\/]fabric[\\/]Screen(?:Navigation)?ContainerNativeComponent\.[jt]sx?$/, 'react-native-screens/ScreenContainerNativeComponent.js'],
   [/[\\/]react-native-screens[\\/](?:src|lib[\\/][^\\/]+)[\\/]core\.[jt]sx?$/, 'react-native-screens/core.js'],
+  [/[\\/]react-native-screens[\\/](?:src|lib[\\/][^\\/]+)[\\/]utils\.[jt]sx?$/, 'react-native-screens/utils.js'],
+  [/[\\/]react-native-screens[\\/](?:src|lib[\\/][^\\/]+)[\\/]fabric[\\/]SearchBarNativeComponent\.[jt]sx?$/, 'react-native-screens/SearchBarNativeComponent.js'],
 ];
 
 const isVariant = file => file.endsWith('.webos.js') && MIRRORED.some(d => file.startsWith(d));

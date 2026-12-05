@@ -17,11 +17,12 @@ function Button({label, onPress, preferred}) {
   );
 }
 
-function Page({navigation, route, color, next}) {
+function Page({navigation, route, color, next, extra}) {
   console.log(`STACK show ${route.name}`);
   return (
     <View style={{flex: 1, backgroundColor: color, padding: 48}}>
       <Text style={{color: 'white', fontSize: 40, marginBottom: 32}}>{route.name}: content starts here</Text>
+      {extra != null && <Text style={{color: '#ffca28', fontSize: 32, marginBottom: 24}}>{extra}</Text>}
       <View style={{flexDirection: 'row'}}>
         {next && <Button label={`Open ${next}`} preferred onPress={() => navigation.navigate(next)} />}
         {navigation.canGoBack() && <Button label="Back" onPress={() => navigation.goBack()} />}
@@ -34,8 +35,19 @@ export default function StackScreen() {
   return (
     <NavigationContainer theme={DarkTheme}>
       <Stack.Navigator>
-        <Stack.Screen name="Home" options={{title: 'Native stack', headerRight: () => <Text style={{color: '#4fc3f7', fontSize: 26}}>right view</Text>}}>
-          {p => <Page {...p} color="#0b1016" next="Styled" />}
+        <Stack.Screen name="Home" options={{title: 'Native stack, with a title long enough that it has to be cut short before the view on the right of the header bar, which it would otherwise run into and cover', headerRight: () => <Text style={{color: '#4fc3f7', fontSize: 26}}>right view</Text>}}>
+          {p => <Page {...p} color="#0b1016" next="Centred" />}
+        </Stack.Screen>
+        <Stack.Screen name="Centred" options={{headerTitleAlign: 'center', headerTitleStyle: {fontSize: 34}, title: 'A centred title that is also far too long to fit between the views on either side of it, however wide the TV screen happens to be',
+          headerLeft: () => <Text style={{color: '#9ccc65', fontSize: 26}}>a wide left view here</Text>,
+          headerRight: () => <Text style={{color: '#4fc3f7', fontSize: 26}}>right</Text>}}>
+          {p => <Page {...p} color="#101820" next="Search" />}
+        </Stack.Screen>
+        <Stack.Screen name="Search" options={({navigation}) => ({title: 'Search',
+          headerBackIcon: {type: 'image', source: {uri: 'https://picsum.photos/seed/rnwebos-back/48/48'}},
+          headerSearchBarOptions: {placeholder: 'Search movies', onChangeText: e => navigation.setParams({q: e.nativeEvent.text}),
+            onSearchButtonPress: e => console.log(`STACK search submit ${e.nativeEvent.text}`)}})}>
+          {p => <Page {...p} color="#0b1016" next="Styled" extra={`query: ${p.route.params?.q ?? ''}`} />}
         </Stack.Screen>
         <Stack.Screen name="Styled" options={{animation: 'fade', headerStyle: {backgroundColor: '#7c3aed'}, headerTintColor: '#fff', headerTitleStyle: {fontSize: 40, fontWeight: 'bold'}}}>
           {p => <Page {...p} color="#141a24" next="Transparent" />}

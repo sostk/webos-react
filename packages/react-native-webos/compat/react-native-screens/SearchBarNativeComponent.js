@@ -1,0 +1,49 @@
+// react-native-screens' native search bar (headerSearchBarOptions) for webOS: a text field in the
+// header, reached with the remote (it takes focus like any TextInput; OK opens the TV keyboard).
+// Sends the native one's events: onChangeText, onSearchFocus/Blur, onOpen/onClose (with focus),
+// onSearchButtonPress (the keyboard's submit), onCancelButtonPress (cancelSearch); and takes its
+// commands: focus, blur, clearText, setText, cancelSearch. Swapped in by react-native-webos/metro.
+import React, {forwardRef, useImperativeHandle, useRef, useState} from 'react';
+import {StyleSheet, TextInput} from 'react-native';
+
+const SearchBar = forwardRef(function SearchBar(props, ref) {
+  const {placeholder, textColor, hintTextColor, barTintColor, tintColor, autoCapitalize, inputType, autoFocus,
+    onChangeText, onSearchFocus, onSearchBlur, onSearchButtonPress, onCancelButtonPress, onOpen, onClose, style} = props;
+  const input = useRef(null);
+  const [text, setText] = useState('');
+  const event = t => ({nativeEvent: {text: t}});
+  const change = t => { setText(t); onChangeText?.(event(t)); };
+  useImperativeHandle(ref, () => ({
+    focus: () => input.current?.focus(),
+    blur: () => input.current?.blur(),
+    clearText: () => change(''),
+    setText: t => change(String(t ?? '')),
+    toggleCancelButton: () => {},
+    cancelSearch: () => { change(''); input.current?.blur(); onCancelButtonPress?.(event('')); },
+  }));
+  return (
+    <TextInput ref={input} value={text} onChangeText={change} placeholder={placeholder ?? 'Search'}
+      placeholderTextColor={hintTextColor ?? '#8a94a3'} autoFocus={autoFocus}
+      autoCapitalize={autoCapitalize === 'systemDefault' ? undefined : autoCapitalize}
+      keyboardType={inputType === 'number' ? 'numeric' : inputType === 'email' ? 'email-address' : inputType === 'phone' ? 'phone-pad' : 'default'}
+      returnKeyType="search"
+      onFocus={() => { onSearchFocus?.(event(text)); onOpen?.(event(text)); }}
+      onBlur={() => { onSearchBlur?.(event(text)); onClose?.(event(text)); }}
+      onSubmitEditing={() => onSearchButtonPress?.(event(text))}
+      style={[styles.field, barTintColor && {backgroundColor: barTintColor}, {color: textColor ?? tintColor ?? '#e8eef5'}, style]} />
+  );
+});
+
+const call = name => (instance, ...args) => instance?.[name]?.(...args);
+// (exported by another name first: React Native's codegen Babel plugin reserves `export const Commands`)
+const SearchBarCommands = {
+  blur: call('blur'), focus: call('focus'), clearText: call('clearText'), setText: call('setText'),
+  toggleCancelButton: call('toggleCancelButton'), cancelSearch: call('cancelSearch'),
+};
+
+const styles = StyleSheet.create({
+  field: {width: 480, height: 56, borderRadius: 28, paddingHorizontal: 24, fontSize: 26, backgroundColor: 'rgba(127,127,127,0.25)'},
+});
+
+export {SearchBarCommands as Commands};
+export default SearchBar;
