@@ -52,6 +52,7 @@ has "react-native-webos-$V.tgz" THIRD_PARTY_NOTICES.md || fail "no THIRD_PARTY_N
 step "a new app from the packs (through a local registry, as from npm)"
 # Verdaccio on 127.0.0.1 holds the packs and proxies everything else to npm; nothing is published.
 REG=http://127.0.0.1:4873
+curl -s "$REG/-/ping" >/dev/null && fail "something already listens on 127.0.0.1:4873 (an old registry?)"
 mkdir -p "$OUT/registry"
 cat > "$OUT/registry/config.yaml" <<YAML
 storage: $OUT/registry/storage
@@ -65,12 +66,12 @@ listen: 127.0.0.1:4873
 max_body_size: 100mb
 log: {type: stdout, format: pretty, level: error}
 YAML
-npx --yes verdaccio@6 --config "$OUT/registry/config.yaml" >"$OUT/registry/log" 2>&1 &
+setsid npx --yes verdaccio@6 --config "$OUT/registry/config.yaml" >"$OUT/registry/log" 2>&1 &
 REG_PID=$!
-trap 'kill $REG_PID 2>/dev/null' EXIT
+trap 'kill -- -$REG_PID 2>/dev/null' EXIT   # its whole process group
 until curl -s "$REG/-/ping" >/dev/null; do sleep 1; done
-TOKEN=$(curl -s -X PUT -H 'content-type: application/json' -d '{"name":"release-check","password":"release-check"}' \
-  "$REG/-/user/org.couchdb.user:release-check" | node -pe 'JSON.parse(require("fs").readFileSync(0)).token')
+TOKEN=$(curl -s -X PUT -H 'content-type: application/json' -d "{\"name\":\"check$$\",\"password\":\"check-$$-$RANDOM\"}" \
+  "$REG/-/user/org.couchdb.user:check$$" | node -pe 'JSON.parse(require("fs").readFileSync(0)).token')
 printf 'registry=%s/\n//127.0.0.1:4873/:_authToken=%s\n' "$REG" "$TOKEN" > "$OUT/registry/npmrc"
 for t in react-native-webos-template react-native-webos-cli react-native-webos; do
   npm publish --userconfig "$OUT/registry/npmrc" "$OUT/$t-$V.tgz" >/dev/null
