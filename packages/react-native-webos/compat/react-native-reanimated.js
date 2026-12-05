@@ -9,11 +9,16 @@
 // useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useScrollOffset,
 // useFrameCallback, withTiming, withSpring, withDecay, withDelay, withSequence, withRepeat,
 // withClamp, cancelAnimation, defineAnimation, interpolate, interpolateColor, Easing, measure,
-// scrollTo, setNativeProps, runOnJS/runOnUI. Layout animations (entering, exiting, layout) are
-// accepted and not animated: the views appear, move and go at once.
+// scrollTo, setNativeProps, runOnJS/runOnUI.
+// Layout animations: entering, exiting and layout (transitions) with Reanimated's own builders
+// (FadeIn, SlideOutLeft, Keyframe, LinearTransition...: its lib/module files, their animation
+// imports swapped for this file's by react-native-webos/metro), played as below (see
+// "Layout animations"). Not: shared element transitions.
 'use strict';
 import React, {forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {
+  Dimensions,
+  StyleSheet,
   Easing as RNEasing,
   FlatList as RNFlatList,
   Image as RNImage,
@@ -190,6 +195,10 @@ function colorChannels(c) {
 const rgba = ([r, g, b, a]) => `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${Math.round(a * 1000) / 1000})`;
 
 // interpolates between from and to (numbers or colours) by p (0..1, may overshoot for springs)
+function unitOf(v) {
+  const m = typeof v === 'string' && /^\s*(-?[\d.]+(?:e-?\d+)?)\s*(deg|rad|%|px)\s*$/.exec(v);
+  return m ? {n: parseFloat(m[1]), unit: m[2]} : null;
+}
 function lerper(from, to) {
   if (typeof to === 'number') {
     const a = typeof from === 'number' ? from : to;
@@ -197,6 +206,13 @@ function lerper(from, to) {
   }
   const ca = colorChannels(from), cb = colorChannels(to);
   if (ca && cb) return p => rgba(ca.map((x, i) => x + (cb[i] - x) * p).map((x, i) => (i < 3 ? Math.max(0, Math.min(255, x)) : Math.max(0, Math.min(1, x)))));
+  // numbers with a unit ('90deg', '1.5rad', '50%'): in the unit of `to` (deg and rad convert)
+  const ua = unitOf(from), ub = unitOf(to);
+  if (ua && ub) {
+    const a = ua.unit === ub.unit ? ua.n : ua.unit === 'deg' && ub.unit === 'rad' ? ua.n * Math.PI / 180
+      : ua.unit === 'rad' && ub.unit === 'deg' ? ua.n * 180 / Math.PI : null;
+    if (a != null) return p => `${a + (ub.n - a) * p}${ub.unit}`;
+  }
   return p => (p >= 1 ? to : from);
 }
 
@@ -696,6 +712,7 @@ export function createAnimatedComponent(Component, options) {
   const AnimatedComponent = forwardRef((props, outerRef) => {
     const host = useRef(null);
     const [view] = useState(() => ({
+      host,
       styles: [],      // AnimatedValues in this render's style, in order
       animatedProps: null,
       inline: null,    // a mapper for shared values inline in the style
@@ -708,7 +725,7 @@ export function createAnimatedComponent(Component, options) {
       apply() {
         const node = host.current;
         if (!node?.setNativeProps) return;
-        const style = Object.assign({}, ...view.styles.map(v => v.current()));
+        const style = Object.assign({}, ...view.styles.map(v => v.current()), ...activeMotions(view).map(m => m.current()));
         if (Object.keys(style).length) node.setNativeProps({style});
         if (view.animatedProps) node.setNativeProps(view.animatedProps.current());
       },
@@ -716,6 +733,11 @@ export function createAnimatedComponent(Component, options) {
 
     const rest = {...props};
     for (const p of LAYOUT_PROPS) delete rest[p];
+    view.props = props;
+    // a view that leaves with an animation keeps its children with it: React Native flattens a
+    // view that only paints into its parent (its children then siblings), and the runtime keeps
+    // what the removed view holds
+    if (props.exiting) rest.collapsable = false;
     const animatedProps = rest.animatedProps;
     delete rest.animatedProps;
 
@@ -735,6 +757,19 @@ export function createAnimatedComponent(Component, options) {
       return s;
     };
     if ('style' in rest) rest.style = resolve(rest.style);
+    // layout animations: an entering one from the first render (its initial values, the view not
+    // laid out yet: estimated), a transition while one plays; above the style
+    if (props.entering && !view.mounted && !view.entering) view.entering = makeMotion(props.entering, 'entering', view);
+    view.baseStyle = rest.style;
+    const motions = activeMotions(view);
+    if (motions.length) rest.style = [rest.style, ...motions.map(m => m.current())];
+    if (props.layout) { // transitions: from where it was to where it is laid out now
+      const own = rest.onLayout;
+      rest.onLayout = e => {
+        layoutChanged(view, host.current);
+        own?.(e);
+      };
+    }
     if (inlineParts.length) {
       const inlineValues = new AnimatedValues();
       if (!view.inline) view.inline = new Mapper(() => {}, () => {});
@@ -777,6 +812,29 @@ export function createAnimatedComponent(Component, options) {
       if (all.some(v => v.version !== rendered.get(v))) view.markDirty();
       return () => all.forEach(v => v.views.delete(view));
     });
+    // layout animations: entering starts once the view is laid out; exiting is played on the view
+    // the runtime keeps on screen after React removes it (marked here, while `exiting` is set)
+    useLayoutEffect(() => {
+      view.mounted = true;
+      const m = view.entering;
+      if (m && !m.started) {
+        const f = measureNode(host.current);
+        if (f) m.begin(f, null);
+        else m.stop();
+      }
+      if (props.layout) view.frame = measureNode(host.current);
+    }, []);
+    const exiting = !!props.exiting;
+    useLayoutEffect(() => {
+      if (exiting) command(nodeOf(host.current), 'rnwExiting', [true]);
+      else if (view.markedExiting) command(nodeOf(host.current), 'rnwExiting', [false]);
+      view.markedExiting = exiting;
+    }, [exiting]);
+    useLayoutEffect(() => () => {
+      view.entering?.stop();
+      view.layout?.stop();
+      if (view.markedExiting && view.props.exiting) playExiting(view.props.exiting, host.current);
+    }, []);
     useEffect(() => () => {
       view.inline?.stop();
       dirtyViews.delete(view);
@@ -916,64 +974,254 @@ export function stopMapper(id) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Layout animations: accepted (builders chain as in reanimated) and not played
+// Layout animations
+//
+// Reanimated's builders (FadeIn.duration(500), new Keyframe({...}), LinearTransition, or a custom
+// function of the values) give initialValues and animations of style props, transform and the
+// view's frame (originX/Y, globalOriginX/Y, width, height). They play on an AnimatedValues; the
+// frame values become a translate and scale of the view where it is laid out (its content is
+// scaled, where Android's would lay out again). entering: from the first render (estimated
+// before layout, then measured), then the view's style again. exiting: the runtime keeps the
+// removed view on screen as a ghost (GLMountingManager), animated by rnwGhost commands of its
+// opacity, transform and backgroundColor. layout: when onLayout reports a new frame (it shows
+// there for a frame first).
 
+const ZERO_FRAME = {x: 0, y: 0, width: 0, height: 0, pageX: 0, pageY: 0};
+
+function builderOf(config) {
+  if (!config) return null;
+  if (typeof config.build === 'function') {
+    try {
+      return config.build();
+    } catch (e) {
+      console.warn(`react-native-reanimated on webOS: layout animation: ${e?.message ?? e}`);
+      return null;
+    }
+  }
+  return typeof config === 'function' ? config : null;
+}
+
+function layoutValues(kind, f, prev) {
+  const {width: windowWidth, height: windowHeight} = Dimensions.get('window');
+  const v = {windowWidth, windowHeight};
+  const put = (p, g) => {
+    v[`${p}OriginX`] = g.x;
+    v[`${p}OriginY`] = g.y;
+    v[`${p}Width`] = g.width;
+    v[`${p}Height`] = g.height;
+    v[`${p}GlobalOriginX`] = g.pageX;
+    v[`${p}GlobalOriginY`] = g.pageY;
+    v[`${p}BorderRadius`] = 0;
+  };
+  if (kind === 'exiting') put('current', f);
+  else put('target', f);
+  if (kind === 'layout') put('current', prev ?? f);
+  return v;
+}
+
+// animated values -> style of a view laid out at frame f
+function motionStyle(raw, f) {
+  const out = {};
+  let ox, oy, w, h;
+  for (const [k, v] of Object.entries(raw)) {
+    if (k === 'originX') ox = v;
+    else if (k === 'originY') oy = v;
+    else if (k === 'globalOriginX') ox = ox ?? v - f.pageX + f.x;
+    else if (k === 'globalOriginY') oy = oy ?? v - f.pageY + f.y;
+    else if (k === 'width') w = v;
+    else if (k === 'height') h = v;
+    else if (k !== 'transform') out[k] = v;
+  }
+  const t = [];
+  if (ox != null || oy != null || w != null || h != null) {
+    const W = w ?? f.width, H = h ?? f.height;
+    t.push({translateX: (ox ?? f.x) + W / 2 - (f.x + f.width / 2)}, {translateY: (oy ?? f.y) + H / 2 - (f.y + f.height / 2)});
+    if (f.width > 0 && w != null) t.push({scaleX: W / f.width});
+    if (f.height > 0 && h != null) t.push({scaleY: H / f.height});
+  }
+  if (Array.isArray(raw.transform)) t.push(...raw.transform);
+  if (t.length || 'transform' in raw) out.transform = t;
+  return out;
+}
+
+class Motion {
+  constructor(fn, kind, owner) {
+    this.fn = fn;
+    this.kind = kind;
+    this.values = new AnimatedValues();
+    if (owner) this.values.views.add(owner);
+    this.frame = ZERO_FRAME;
+    this.started = false;
+    this.done = false;
+    this.onDone = null;
+    this.watch = () => {
+      for (const k of this.values.keyed.values()) if (runners.has(k.sv)) return;
+      this.finish(true);
+    };
+  }
+  spec(frame, prev) {
+    try {
+      return this.fn(layoutValues(this.kind, frame, prev)) ?? {};
+    } catch (e) {
+      console.warn(`react-native-reanimated on webOS: layout animation: ${e?.message ?? e}`);
+      return {};
+    }
+  }
+  // initial values only (before layout)
+  prepare(frame) {
+    const spec = this.spec(frame, null);
+    this.values.update(spec.initialValues ?? {}, true);
+  }
+  begin(frame, prev) {
+    const spec = this.spec(frame, prev);
+    this.frame = frame;
+    this.callback = spec.callback;
+    const initial = spec.initialValues ?? {};
+    this.values.update(initial, true);
+    this.values.update({...initial, ...(spec.animations ?? {})});
+    this.started = true;
+    frameCallbacks.add(this.watch);
+    requestFrame();
+  }
+  current() {
+    return motionStyle(this.values.current(), this.frame);
+  }
+  finish(finished) {
+    if (this.done) return;
+    this.done = true;
+    frameCallbacks.delete(this.watch);
+    if (!finished) this.values.keyed.forEach(k => cancelAnimation(k.sv));
+    this.onDone?.(finished);
+    if (this.started) this.callback?.(finished);
+  }
+  stop() {
+    this.finish(false);
+  }
+}
+
+const activeMotions = view => [view.entering, view.layout].filter(m => m && !m.done);
+
+// the shadow node of a host component's public instance (React Native's getNodeFromPublicInstance)
+function nodeOf(instance) {
+  const i = instance?.getNativeScrollRef?.() ?? instance;
+  const handle = i?.__internalInstanceHandle ?? i?._internalInstanceHandle;
+  return handle?.stateNode?.node ?? null;
+}
+function command(node, name, args = []) {
+  if (node) global.nativeFabricUIManager?.dispatchCommand(node, name, args);
+}
+// where the view is laid out, its transform left out (measure() includes it: a view measured
+// mid-animation would report where the animation shows it). Page coordinates: origins too.
+function measureNode(instance) {
+  const r = global.nativeFabricUIManager?.getBoundingClientRect?.(nodeOf(instance), false);
+  if (Array.isArray(r)) return {x: r[0], y: r[1], width: r[2], height: r[3], pageX: r[0], pageY: r[1]};
+  let f = null;
+  instance?.measure?.((x, y, width, height, pageX, pageY) => {
+    f = {x: pageX, y: pageY, width, height, pageX, pageY};
+  });
+  return f;
+}
+
+// an entering motion from the first render: at its initial values, estimated before layout
+function makeMotion(config, kind, view) {
+  const fn = builderOf(config);
+  if (!fn) return null;
+  const m = new Motion(fn, kind, view);
+  m.prepare(ZERO_FRAME);
+  m.onDone = () => restoreStyle(view, m);
+  return m;
+}
+
+// after an entering or layout motion: its props back to the view's style
+const STYLE_DEFAULTS = {opacity: 1, transform: []};
+function restoreStyle(view, m) {
+  const node = view.host?.current;
+  if (!node?.setNativeProps) return;
+  const base = StyleSheet.flatten(view.baseStyle) ?? {};
+  const reset = {};
+  for (const k of Object.keys(m.current())) reset[k] = base[k] ?? STYLE_DEFAULTS[k] ?? null;
+  node.setNativeProps({style: reset});
+  view.markDirty(); // other animated styles over it again
+}
+
+function layoutChanged(view, instance) {
+  const f = measureNode(instance);
+  const prev = view.frame;
+  view.frame = f;
+  if (!f || !prev || !view.props.layout) return;
+  if (f.x === prev.x && f.y === prev.y && f.width === prev.width && f.height === prev.height) return;
+  // from where it shows now (a transition under way included)
+  const from = view.layout && !view.layout.done ? shownFrame(view.layout, prev) : prev;
+  view.layout?.stop();
+  const fn = builderOf(view.props.layout);
+  if (!fn) return;
+  const m = new Motion(fn, 'layout', view);
+  m.onDone = () => restoreStyle(view, m);
+  view.layout = m;
+  m.begin(f, from);
+  view.markDirty();
+}
+function shownFrame(m, f) {
+  const r = m.values.current();
+  return {...f, x: r.originX ?? f.x, y: r.originY ?? f.y, width: r.width ?? f.width, height: r.height ?? f.height};
+}
+
+// exiting: the removed view's ghost, animated by commands (the node outlives the view)
+function playExiting(config, instance) {
+  const node = nodeOf(instance);
+  if (!node) return;
+  const f = measureNode(instance);
+  const fn = builderOf(config);
+  if (!fn || !f) {
+    command(node, 'rnwGhostDone');
+    return;
+  }
+  const m = new Motion(fn, 'exiting', null);
+  const ghost = {
+    markDirty() {
+      dirtyViews.add(ghost);
+      requestFrame();
+    },
+    apply() {
+      const st = m.current();
+      const props = {};
+      if (st.opacity != null) props.opacity = st.opacity;
+      if (st.transform) props.transform = st.transform;
+      if (st.backgroundColor != null) props.backgroundColor = processColor(st.backgroundColor);
+      command(node, 'rnwGhost', [props]);
+    },
+  };
+  m.values.views.add(ghost);
+  m.onDone = () => {
+    ghost.apply();
+    command(node, 'rnwGhostDone');
+  };
+  m.begin(f, null);
+  ghost.apply();
+}
+
+export {BaseAnimationBuilder, ComplexAnimationBuilder, Keyframe} from 'react-native-reanimated/lib/module/layoutReanimation/animationBuilder/index.js';
+export * from 'react-native-reanimated/lib/module/layoutReanimation/defaultAnimations/index.js';
+export * from 'react-native-reanimated/lib/module/layoutReanimation/defaultTransitions/index.js';
+
+// shared element transitions: accepted (builders chain) and not played
 function layoutAnimation(name) {
   const target = function () {};
   const proxy = new Proxy(target, {
     get(t, prop) {
       if (prop === 'name' || prop === 'displayName') return name;
-      if (prop === '__rnwLayoutAnimation') return true;
       if (prop === 'build') return () => () => ({initialValues: {}, animations: {}});
       if (prop === 'getDuration') return () => 0;
       if (prop === 'createInstance') return () => proxy;
       if (typeof prop === 'symbol' || prop === 'then' || prop === 'prototype') return t[prop];
-      return () => proxy; // duration(), delay(), springify(), withCallback()...
+      return () => proxy;
     },
     construct: () => proxy,
     apply: () => proxy,
   });
   return proxy;
 }
-const LAYOUT_NAMES = [
-  'BaseAnimationBuilder', 'ComplexAnimationBuilder', 'Layout', 'LinearTransition', 'FadingTransition',
-  'SequencedTransition', 'JumpingTransition', 'CurvedTransition', 'EntryExitTransition', 'SharedTransition',
-  'FadeIn', 'FadeInDown', 'FadeInLeft', 'FadeInRight', 'FadeInUp', 'FadeOut', 'FadeOutDown', 'FadeOutLeft', 'FadeOutRight', 'FadeOutUp',
-  'BounceIn', 'BounceInDown', 'BounceInLeft', 'BounceInRight', 'BounceInUp', 'BounceOut', 'BounceOutDown', 'BounceOutLeft', 'BounceOutRight', 'BounceOutUp',
-  'FlipInEasyX', 'FlipInEasyY', 'FlipInXDown', 'FlipInXUp', 'FlipInYLeft', 'FlipInYRight', 'FlipOutEasyX', 'FlipOutEasyY', 'FlipOutXDown', 'FlipOutXUp', 'FlipOutYLeft', 'FlipOutYRight',
-  'LightSpeedInLeft', 'LightSpeedInRight', 'LightSpeedOutLeft', 'LightSpeedOutRight', 'PinwheelIn', 'PinwheelOut',
-  'RollInLeft', 'RollInRight', 'RollOutLeft', 'RollOutRight',
-  'RotateInDownLeft', 'RotateInDownRight', 'RotateInUpLeft', 'RotateInUpRight', 'RotateOutDownLeft', 'RotateOutDownRight', 'RotateOutUpLeft', 'RotateOutUpRight',
-  'SlideInDown', 'SlideInLeft', 'SlideInRight', 'SlideInUp', 'SlideOutDown', 'SlideOutLeft', 'SlideOutRight', 'SlideOutUp',
-  'StretchInX', 'StretchInY', 'StretchOutX', 'StretchOutY',
-  'ZoomIn', 'ZoomInDown', 'ZoomInEasyDown', 'ZoomInEasyUp', 'ZoomInLeft', 'ZoomInRight', 'ZoomInRotate', 'ZoomInUp',
-  'ZoomOut', 'ZoomOutDown', 'ZoomOutEasyDown', 'ZoomOutEasyUp', 'ZoomOutLeft', 'ZoomOutRight', 'ZoomOutRotate', 'ZoomOutUp',
-];
-const layout = Object.fromEntries(LAYOUT_NAMES.map(n => [n, layoutAnimation(n)]));
-export const {
-  BaseAnimationBuilder, ComplexAnimationBuilder, Layout, LinearTransition, FadingTransition, SequencedTransition,
-  JumpingTransition, CurvedTransition, EntryExitTransition, SharedTransition,
-  FadeIn, FadeInDown, FadeInLeft, FadeInRight, FadeInUp, FadeOut, FadeOutDown, FadeOutLeft, FadeOutRight, FadeOutUp,
-  BounceIn, BounceInDown, BounceInLeft, BounceInRight, BounceInUp, BounceOut, BounceOutDown, BounceOutLeft, BounceOutRight, BounceOutUp,
-  FlipInEasyX, FlipInEasyY, FlipInXDown, FlipInXUp, FlipInYLeft, FlipInYRight, FlipOutEasyX, FlipOutEasyY, FlipOutXDown, FlipOutXUp, FlipOutYLeft, FlipOutYRight,
-  LightSpeedInLeft, LightSpeedInRight, LightSpeedOutLeft, LightSpeedOutRight, PinwheelIn, PinwheelOut,
-  RollInLeft, RollInRight, RollOutLeft, RollOutRight,
-  RotateInDownLeft, RotateInDownRight, RotateInUpLeft, RotateInUpRight, RotateOutDownLeft, RotateOutDownRight, RotateOutUpLeft, RotateOutUpRight,
-  SlideInDown, SlideInLeft, SlideInRight, SlideInUp, SlideOutDown, SlideOutLeft, SlideOutRight, SlideOutUp,
-  StretchInX, StretchInY, StretchOutX, StretchOutY,
-  ZoomIn, ZoomInDown, ZoomInEasyDown, ZoomInEasyUp, ZoomInLeft, ZoomInRight, ZoomInRotate, ZoomInUp,
-  ZoomOut, ZoomOutDown, ZoomOutEasyDown, ZoomOutEasyUp, ZoomOutLeft, ZoomOutRight, ZoomOutRotate, ZoomOutUp,
-} = layout;
-export class Keyframe {
-  constructor(definitions) {
-    this.definitions = definitions;
-  }
-  duration() { return this; }
-  delay() { return this; }
-  reduceMotion() { return this; }
-  withCallback() { return this; }
-  build() { return () => ({initialValues: {}, animations: {}}); }
-}
+export const SharedTransition = layoutAnimation('SharedTransition');
 
 export const LayoutAnimationConfig = ({children}) => children ?? null;
 export const SharedTransitionBoundary = ({children}) => children ?? null;

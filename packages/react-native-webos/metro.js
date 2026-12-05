@@ -59,6 +59,12 @@ const COMPAT_FILES = [
   [/[\\/]react-native-screens[\\/](?:src|lib[\\/][^\\/]+)[\\/]core\.[jt]sx?$/, 'react-native-screens/core.js'],
   [/[\\/]react-native-screens[\\/](?:src|lib[\\/][^\\/]+)[\\/]utils\.[jt]sx?$/, 'react-native-screens/utils.js'],
   [/[\\/]react-native-screens[\\/](?:src|lib[\\/][^\\/]+)[\\/]fabric[\\/]SearchBarNativeComponent\.[jt]sx?$/, 'react-native-screens/SearchBarNativeComponent.js'],
+  // the layout animation builders (compat/react-native-reanimated.js imports them) on the compat
+  [/[\\/]react-native-reanimated[\\/]lib[\\/]module[\\/]animation[\\/]index\.js$/, 'react-native-reanimated/animation.js'],
+  [/[\\/]react-native-reanimated[\\/]lib[\\/]module[\\/]animation[\\/]util(?:\.native)?\.js$/, 'react-native-reanimated/util.js'],
+  [/[\\/]react-native-reanimated[\\/]lib[\\/]module[\\/]commonTypes\.js$/, 'react-native-reanimated/commonTypes.js'],
+  [/[\\/]react-native-reanimated[\\/]lib[\\/]module[\\/]Easing\.js$/, 'react-native-reanimated/Easing.js'],
+  [/[\\/]react-native-reanimated[\\/]lib[\\/]module[\\/]common[\\/]index\.js$/, 'react-native-reanimated/common.js'],
 ];
 
 const isVariant = file => file.endsWith('.webos.js') && MIRRORED.some(d => file.startsWith(d));

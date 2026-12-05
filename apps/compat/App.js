@@ -5,6 +5,7 @@ import {ScrollView, StyleSheet, Text, View} from 'react-native';
 import {JS_CHECKS as ALL_JS, RENDER_CHECKS as ALL_RENDER} from './src/checks';
 import SvgScreen from './src/SvgScreen';
 import StackScreen from './src/StackScreen';
+import LayoutScreen from './src/LayoutScreen';
 
 class Boundary extends React.Component {
   state = {error: null};
@@ -22,6 +23,7 @@ function short(e) {
 export default function App({launchParams}) {
   if (launchParams?.screen === 'svg') return <SvgScreen />;
   if (launchParams?.screen === 'stack') return <StackScreen />;
+  if (launchParams?.screen === 'layout') return <LayoutScreen />;
   const only = typeof launchParams?.only === 'string' ? launchParams.only : '';
   const JS_CHECKS = ALL_JS.filter(c => c.name.includes(only));
   const RENDER_CHECKS = ALL_RENDER.filter(c => c.name.includes(only));

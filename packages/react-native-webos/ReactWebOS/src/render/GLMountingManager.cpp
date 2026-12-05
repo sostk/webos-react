@@ -136,6 +136,61 @@ ComponentRegistryFactory GLMountingManager::getComponentRegistryFactory() {
 
 bool GLMountingManager::initGL() { return painter_.init(); }
 
+// Before a transaction is applied: each view it removes for good (not moved) whose subtree holds
+// a view marked for an exiting animation becomes a ghost (the outermost removed one only).
+void GLMountingManager::captureGhosts(SurfaceId surface, const ViewTree& tree, const ShadowViewMutationList& mutations) {
+  std::unordered_set<Tag> removed, inserted;
+  for (const auto& m : mutations) {
+    if (m.type == ShadowViewMutation::Remove) removed.insert(m.oldChildShadowView.tag);
+    else if (m.type == ShadowViewMutation::Insert) inserted.insert(m.newChildShadowView.tag);
+  }
+  for (const auto& m : mutations) {
+    if (m.type != ShadowViewMutation::Remove) continue;
+    const Tag tag = m.oldChildShadowView.tag;
+    if (inserted.count(tag)) continue;
+    bool inner = false; // under another view this removes: that one is the ghost
+    for (const HostView* h = tree.find(tag); h && h->parent >= 0; h = tree.find(h->parent))
+      if (removed.count(h->parent) && !inserted.count(h->parent)) { inner = true; break; }
+    if (inner) continue;
+    std::unordered_set<Tag> waiting;
+    std::vector<Tag> stack{tag};
+    while (!stack.empty()) {
+      Tag t = stack.back();
+      stack.pop_back();
+      if (exiting_.count(t)) waiting.insert(t);
+      if (const HostView* h = tree.find(t)) stack.insert(stack.end(), h->children.begin(), h->children.end());
+    }
+    if (waiting.empty()) continue;
+    size_t index = 0;
+    if (const HostView* p = tree.find(m.parentTag)) {
+      auto it = std::find(p->children.begin(), p->children.end(), tag);
+      index = size_t(it - p->children.begin());
+    }
+    for (Tag t : waiting) exiting_.erase(t);
+    ghosts_.push_back({tree.copySubtree(tag), surface, tag, m.parentTag, index, std::move(waiting), lastTick_ + 5});
+  }
+}
+
+void GLMountingManager::dropGhost(size_t i) {
+  {
+    std::lock_guard lock(directMutex_);
+    for (const auto& [t, hv] : ghosts_[i].tree->views()) directRaw_.erase(t);
+  }
+  for (const auto& [t, hv] : ghosts_[i].tree->views()) {
+    direct_.erase(t);
+    layouts_.erase(t);
+    imageEventsSent_.erase(t);
+  }
+  ghosts_.erase(ghosts_.begin() + long(i));
+}
+
+void GLMountingManager::paintGhosts(Tag parent, size_t index, bool andAfter, const Mat4& model, float opacity, float scale) {
+  for (const auto& g : ghosts_) {
+    if (g.parent != parent || (andAfter ? g.index < index : g.index != index)) continue;
+    if (const HostView* root = g.tree->find(g.root)) paint(*g.tree, *root, model, opacity, scale);
+  }
+}
+
 bool GLMountingManager::drainPending() {
   std::vector<Pending> batch;
   std::vector<Command> commands;
@@ -147,7 +202,10 @@ bool GLMountingManager::drainPending() {
   for (auto& p : batch) {
     auto& tree = trees_[p.surfaceId];
     if (!tree) tree = std::make_unique<ViewTree>(p.surfaceId); // root view tag == surface id
+    if (!exiting_.empty()) captureGhosts(p.surfaceId, *tree, p.mutations);
     tree->apply(p.mutations);
+    for (size_t i = ghosts_.size(); i-- > 0;) // a ghost goes with its parent
+      if (ghosts_[i].surface == p.surfaceId && !tree->find(ghosts_[i].parent)) dropGhost(i);
     // a deleted view's per-tag state goes with it (a FlatList deletes and creates views all the
     // time: kept, these maps grew for the app's life, and the direct props are parsed every frame)
     std::vector<Tag> deleted;
@@ -159,6 +217,7 @@ bool GLMountingManager::drainPending() {
         for (Tag t : deleted) directRaw_.erase(t);
       }
       for (Tag t : deleted) {
+        exiting_.erase(t);
         direct_.erase(t);
         imageEventsSent_.erase(t);
         layouts_.erase(t);
@@ -176,6 +235,23 @@ bool GLMountingManager::drainPending() {
   }
   bool commandsChanged = !commands.empty();
   for (auto& c : commands) {
+    if (c.name == "rnwExiting") { // [marked]
+      if (c.args.isArray() && c.args.size() && c.args[0].isBool() && !c.args[0].asBool()) exiting_.erase(c.tag);
+      else exiting_.insert(c.tag);
+      continue;
+    }
+    if (c.name == "rnwGhost") { // [props]: opacity, transform, backgroundColor of a view in a ghost
+      if (c.args.isArray() && c.args.size() && c.args[0].isObject()) synchronouslyUpdateViewOnUIThread(c.tag, c.args[0]);
+      for (auto& g : ghosts_)
+        if (g.tree->find(c.tag)) g.deadline = lastTick_ + 5;
+      continue;
+    }
+    if (c.name == "rnwGhostDone") {
+      for (size_t i = ghosts_.size(); i-- > 0;)
+        if (ghosts_[i].waiting.erase(c.tag) && ghosts_[i].waiting.empty()) dropGhost(i);
+      exiting_.erase(c.tag);
+      continue;
+    }
     if (auto ed = editors_.find(c.tag); ed != editors_.end()) {
       if (c.name == "focus") beginEditing(c.tag);
       else if (c.name == "blur") { if (editing_ == c.tag) endEditing(false); }
@@ -608,10 +684,16 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
     }
   }
   // an <svg>'s children are its document's elements, drawn with it (paintSvg)
-  if (std::strcmp(sv.componentName, "WebOSSvgView") != 0)
+  if (std::strcmp(sv.componentName, "WebOSSvgView") != 0) {
+    const bool ghosts = !ghosts_.empty();
+    size_t i = 0;
     for (Tag child : node.children) {
+      if (ghosts) paintGhosts(sv.tag, i, false, childModel, opacity, scale);
       if (const HostView* c = tree.find(child)) paint(tree, *c, childModel, opacity, scale);
+      ++i;
     }
+    if (ghosts) paintGhosts(sv.tag, i, true, childModel, opacity, scale);
+  }
   if (clips) popClip();
 }
 
@@ -1009,6 +1091,12 @@ bool GLMountingManager::tick(double now) {
   double dt = lastTick_ > 0 ? std::min(0.1, now - lastTick_) : 1.0 / 60;
   lastTick_ = now;
   bool moving = false;
+  for (size_t i = ghosts_.size(); i-- > 0;)
+    if (now > ghosts_[i].deadline) {
+      std::fprintf(stderr, "[ghost] %d: no exiting animation frames from JS, dropped\n", ghosts_[i].root);
+      dropGhost(i);
+      moving = true;
+    }
   if (editorDirty_) { editorDirty_ = false; moving = true; }
   if (lottie_.tick(now)) moving = true; // a playing animation's next frame
   for (auto& [tag, v] : videos_) { // delayed re-placements of video windows (no repaint needed)

@@ -18,6 +18,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <unordered_set>
 #include <react/renderer/graphics/Transform.h>
 #include <react/renderer/graphics/Color.h>
 #include <unordered_map>
@@ -226,6 +227,24 @@ class GLMountingManager : public facebook::react::IMountingManager {
   SvgRenderer svg_;
   DialogOverlay dialog_;
   std::unordered_map<facebook::react::Tag, std::string> imageEventsSent_; // tag -> uri reported
+  // Reanimated's exiting animations (compat/react-native-reanimated.js): a view marked with the
+  // rnwExiting command stays on screen when React removes it, as a ghost: its subtree as last
+  // mounted, painted at its old place among its parent's children, animated by direct props
+  // (rnwGhost commands) until JS sends rnwGhostDone for each marked view in it (or goes quiet).
+  struct Ghost {
+    std::unique_ptr<ViewTree> tree;
+    facebook::react::SurfaceId surface;
+    facebook::react::Tag root, parent;
+    size_t index;
+    std::unordered_set<facebook::react::Tag> waiting; // marked views still animating
+    double deadline;                                   // dropped if JS sends nothing until then
+  };
+  std::unordered_set<facebook::react::Tag> exiting_;
+  std::vector<Ghost> ghosts_;
+  void captureGhosts(facebook::react::SurfaceId surface, const ViewTree& tree,
+                     const facebook::react::ShadowViewMutationList& mutations);
+  void dropGhost(size_t i);
+  void paintGhosts(facebook::react::Tag parent, size_t index, bool andAfter, const Mat4& model, float opacity, float scale);
 };
 
 } // namespace rnwebos

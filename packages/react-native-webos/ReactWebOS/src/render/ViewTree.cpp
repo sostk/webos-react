@@ -46,6 +46,20 @@ void ViewTree::apply(const ShadowViewMutationList& mutations) {
   }
 }
 
+std::unique_ptr<ViewTree> ViewTree::copySubtree(Tag tag) const {
+  auto copy = std::make_unique<ViewTree>(tag);
+  std::vector<Tag> stack{tag};
+  while (!stack.empty()) {
+    Tag t = stack.back();
+    stack.pop_back();
+    auto it = views_.find(t);
+    if (it == views_.end()) continue;
+    copy->views_[t] = it->second;
+    for (Tag c : it->second.children) stack.push_back(c);
+  }
+  return copy;
+}
+
 const HostView* ViewTree::find(Tag tag) const {
   auto it = views_.find(tag);
   return it == views_.end() ? nullptr : &it->second;
