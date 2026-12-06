@@ -77,6 +77,17 @@ for p in "$ROOT"/patches/thorvg/*.patch; do
   patch -d "$TP/thorvg" -p1 -s < "$p" && echo "applied $(basename "$p")"
 done
 
+# SQLite (public domain): the amalgamation, built into expo-sqlite's webOS native module
+# (packages/react-native-webos/modules/expo-sqlite); the version expo-sqlite 58 bundles. The TVs'
+# own libsqlite3 is too old (3.7 on webOS 1-3, 3.23 on webOS 6) and has no sessions or serialize.
+SQLITE=3530300 SQLITE_YEAR=2026
+get "https://www.sqlite.org/$SQLITE_YEAR/sqlite-amalgamation-$SQLITE.zip" sqlite.zip
+if [ ! -f "$TP/sqlite/.done" ] || [ "$(cat "$TP/sqlite/.done")" != "$SQLITE" ]; then
+  rm -rf "$TP/sqlite"; mkdir -p "$TP/sqlite"
+  unzip -q -j -o "$DL/sqlite.zip" "sqlite-amalgamation-$SQLITE/sqlite3.c" "sqlite-amalgamation-$SQLITE/sqlite3.h" -d "$TP/sqlite"
+  echo "$SQLITE" > "$TP/sqlite/.done"
+fi
+
 # ICU headers: common/unicode and i18n/unicode -> third_party/icu/include/unicode
 if [ ! -f "$TP/icu/.done" ]; then
   rm -rf "$TP/icu"; mkdir -p "$TP/icu/include/unicode"; T=$(mktemp -d)

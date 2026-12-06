@@ -61,3 +61,17 @@ target_link_options(thorvg PRIVATE -static-libstdc++ -static-libgcc -Wl,-z,defs 
   "-Wl,--version-script=${CMAKE_CURRENT_LIST_DIR}/thorvg/thorvg.map")
 # libgcc's getauxval (NEON detection) uses dlsym and comes last on the line: keep libdl
 target_link_libraries(thorvg PRIVATE pthread m "-Wl,--no-as-needed" dl "-Wl,--as-needed")
+
+# --- expo-sqlite: libExpoSQLite.so, the TurboModule WebOSSQLite (expo-sqlite/ExpoSQLiteWebOS.cpp)
+# with SQLite (public domain, third_party/sqlite) built in, with expo-sqlite's own SQLite options.
+# The TVs' libsqlite3 is not used: it is too old (3.7 to 3.23) and has no sessions or serialize.
+# SQLite's symbols stay inside the module (the SDK's version script), apart from any other copy.
+set(SQLITE "${RNW_REPO}/third_party/sqlite")
+rnwebos_native_module(ExpoSQLite "${SQLITE}/sqlite3.c" "${CMAKE_CURRENT_LIST_DIR}/expo-sqlite/ExpoSQLiteWebOS.cpp")
+target_include_directories(ExpoSQLite PRIVATE "${SQLITE}")
+target_compile_definitions(ExpoSQLite PRIVATE
+  SQLITE_ENABLE_BYTECODE_VTAB=1 SQLITE_TEMP_STORE=2 SQLITE_ENABLE_SESSION=1 SQLITE_ENABLE_PREUPDATE_HOOK=1
+  SQLITE_ENABLE_MATH_FUNCTIONS=1 SQLITE_ENABLE_API_ARMOR=1 SQLITE_ENABLE_FTS4=1
+  SQLITE_ENABLE_FTS3_PARENTHESIS=1 SQLITE_ENABLE_FTS5=1 SQLITE_DQS=0 HAVE_USLEEP=1 SQLITE_THREADSAFE=1)
+set_source_files_properties("${SQLITE}/sqlite3.c" PROPERTIES COMPILE_OPTIONS "-w" COMPILE_DEFINITIONS _GNU_SOURCE)
+target_link_libraries(ExpoSQLite PRIVATE dl m)

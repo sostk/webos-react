@@ -35,6 +35,7 @@ The C++ standard library (libstdc++, GCC Runtime Library Exception) is linked st
 | `react-native-nitro-modules` | [Nitro Modules](https://github.com/mrousavy/nitro) core (0.37.2) | MIT |
 | `react-native-mmkv` | [react-native-mmkv](https://github.com/mrousavy/react-native-mmkv) (4.3.2) + [MMKV](https://github.com/Tencent/MMKV) core (2.4.1) | MIT; MMKV BSD-3-Clause |
 | `lottie-react-native`, `react-native-svg` | [ThorVG](https://github.com/thorvg/thorvg) (1.1.4) | MIT |
+| `expo-sqlite` | [SQLite](https://sqlite.org) (3.53.3) | Public domain |
 
 ## Used from the TV at run time (not redistributed)
 

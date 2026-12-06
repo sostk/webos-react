@@ -13,4 +13,5 @@ apps/*/build/
 /third_party/icu/
 /third_party/mmkv/
 /third_party/thorvg/
+/third_party/sqlite/
 .webos-device
