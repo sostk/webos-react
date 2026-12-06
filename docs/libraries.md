@@ -52,6 +52,7 @@ asks for, and each package's own JS runs unchanged. Tested on webOS 1, 3 and 6 b
 | expo-application | 58 | From `appinfo.json` |
 | expo-keep-awake | 58 | Holds off the screensaver (see [`useKeepAwake`](api.md)) |
 | expo-image | 58 | `contentFit`, placeholders, `prefetch`; no blurhash or animated images |
+| expo-video | 58 | `useVideoPlayer`, `createVideoPlayer`, `VideoView` on the TV's media player (as [`Video`](api.md#video): needs `"transparent": true` in `appinfo.json`): play, pause, seek, loop, volume, mute, rate, `contentFit`, subtitle and audio tracks, the player's events. `nativeControls` (the default) is the remote's media keys; no on-screen controls, fullscreen or picture in picture. The media loads once a `VideoView` shows the player, and only its first `VideoView` shows it |
 | expo-blur | 58 | A tinted veil (no live blur of what's behind) |
 | expo-linear-gradient | 58 | |
 | expo-router | 58 | Tested with the default template (file-based routes, `NativeTabs`). `NativeTabs` is a TV tab bar: a row of tabs at the top that the D-pad moves along, OK selects |
@@ -62,7 +63,8 @@ asks for, and each package's own JS runs unchanged. Tested on webOS 1, 3 and 6 b
 | expo-status-bar, expo-haptics, expo-screen-orientation | 58 | Accepted and do nothing (a TV has no status bar, no vibration, is always landscape) |
 
 Other Expo packages with native code fail with Expo's usual error that their native module is
-missing, as in an app built without them.
+missing, as in an app built without them. expo-av (last released for SDK 54) is not supported: use
+expo-video.
 
 ## Pure JS, tested
 

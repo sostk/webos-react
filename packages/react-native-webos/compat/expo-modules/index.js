@@ -2,6 +2,7 @@
 // requireNativeModule() for. Each is made on first use. A name not here is missing, as it would
 // be in an app built without that package: Expo's JS reports it.
 import ExponentFileSystem from './ExponentFileSystem';
+import ExpoVideo from './ExpoVideo';
 import FileSystem from './FileSystem';
 import * as M from './modules';
 
@@ -21,6 +22,7 @@ const MODULES = {
   ExpoSplashScreen: M.ExpoSplashScreen,
   FileSystem,
   ExponentFileSystem,
+  ExpoVideo,
 };
 
 export function installModules(expo) {

@@ -14,5 +14,6 @@
   "requiredPermissions": [
     "media.play",
     "database.operation"
-  ]
+  ],
+  "transparent": true
 }

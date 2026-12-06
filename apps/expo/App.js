@@ -20,6 +20,7 @@ import * as ScreenOrientation from 'expo-screen-orientation';
 import * as SplashScreen from 'expo-splash-screen';
 import {StatusBar} from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
+import {useVideoPlayer, VideoView} from 'expo-video';
 import * as WebBrowser from 'expo-web-browser';
 import React, {useEffect, useState} from 'react';
 import {ScrollView, StyleSheet, Text, View} from 'react-native';
@@ -123,14 +124,52 @@ const CHECKS = [
     await SplashScreen.hideAsync();
     return null;
   }],
+  ['video', async () => {
+    const player = videoPlayer;
+    const when = (event, test = () => true, ms = 30000) => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { sub.remove(); reject(new Error(`no ${event} in ${ms / 1000} s (status ${player.status})`)); }, ms);
+      const sub = player.addListener(event, payload => {
+        if (!test(payload)) return;
+        clearTimeout(timer);
+        sub.remove();
+        resolve(payload);
+      });
+    });
+    const loaded = player.status === 'readyToPlay' ? {duration: player.duration} : await when('sourceLoad');
+    if (!(loaded.duration > 40)) return `duration ${loaded.duration}`;
+    const ticks = [];
+    const sub = player.addListener('timeUpdate', e => ticks.push(e.currentTime));
+    player.timeUpdateEventInterval = 0.5;
+    const started = when('playingChange', e => e.isPlaying);
+    player.play();
+    await started;
+    await new Promise(r => setTimeout(r, 3000));
+    if (!(player.currentTime > 1)) return `currentTime ${player.currentTime} after 3 s`;
+    const before = player.currentTime;
+    player.seekBy(20);
+    await new Promise(r => setTimeout(r, 3000));
+    const after = player.currentTime;
+    const stopped = when('playingChange', e => !e.isPlaying);
+    player.pause();
+    await stopped;
+    player.timeUpdateEventInterval = 0;
+    sub.remove();
+    if (!(after > before + 15)) return `seekBy(20): ${before.toFixed(1)} -> ${after.toFixed(1)}`;
+    if (ticks.length < 4) return `${ticks.length} timeUpdate events`;
+    return eq(player.playing, false) ?? eq(player.status, 'readyToPlay');
+  }],
   ['screen-orientation', async () => {
     await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE);
     return eq(await ScreenOrientation.getOrientationAsync(), ScreenOrientation.Orientation.LANDSCAPE_LEFT);
   }],
 ];
 
+const VIDEO = 'https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4';
+let videoPlayer = null; // the 'video' check's, made by useVideoPlayer below
+
 export default function App() {
   const [results, setResults] = useState({});
+  videoPlayer = useVideoPlayer(VIDEO, player => { player.muted = true; });
   useEffect(() => {
     let pass = 0;
     (async () => {
@@ -166,6 +205,7 @@ export default function App() {
             <Image source={require('./assets/icon.png')} style={StyleSheet.absoluteFill} contentFit="cover" />
             <BlurView intensity={60} tint="dark" style={styles.blur}><Text style={styles.blurText}>BlurView</Text></BlurView>
           </View>
+          <VideoView player={videoPlayer} style={styles.video} contentFit="cover" />
         </View>
       </View>
       <ScrollView style={styles.list}>
@@ -189,6 +229,7 @@ const styles = StyleSheet.create({
   picture: {width: 160, height: 160},
   blurBox: {width: 260, height: 160, borderRadius: 16, overflow: 'hidden'},
   blur: {flex: 1, alignItems: 'center', justifyContent: 'center'},
+  video: {width: 284, height: 160, borderRadius: 16},
   blurText: {fontSize: 28, color: '#fff', fontWeight: '600'},
   list: {flex: 1, marginLeft: 40},
   row: {fontSize: 24, color: '#94a3b8', marginBottom: 10},

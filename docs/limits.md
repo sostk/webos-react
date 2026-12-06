@@ -82,7 +82,9 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
 - Expo: only the packages listed in [libraries](libraries.md#expo) have a webOS side (there is no
   general Expo module system); `expo/fetch` and Expo's dev tools (Expo Go, the dev client,
   `expo start`) are not available. In expo-file-system, downloads and uploads hold the whole
-  body in memory (no streaming or progress until done).
+  body in memory (no streaming or progress until done). expo-video plays only in a `VideoView`
+(no audio-only playback; a player shown by several views plays in the first), without thumbnails,
+caching, on-screen controls, fullscreen or picture in picture; expo-audio is not there yet.
 
 ## Parked (by decision, to come back to)
 

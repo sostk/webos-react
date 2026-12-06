@@ -78,6 +78,7 @@ const COMPAT_FILES = [
   [/[\\/]expo[\\/]build[\\/]utils[\\/]getBundleUrl(?:\.native)?\.js$/, 'expo-modules/getBundleUrl.js'],
   // expo-router's NativeTabs: a TV tab bar
   [/[\\/]expo-router[\\/]build[\\/]native-tabs[\\/]NativeTabsView(?:\.native)?\.js$/, 'expo-router/NativeTabsView.js'],
+  [/[\\/]expo-video[\\/]build[\\/]VideoView(?:\.native)?\.js$/, 'expo-video/VideoView.js'],
 ];
 
 // Files a library has only for iOS and Android (no plain or .native one): an import of one, by
