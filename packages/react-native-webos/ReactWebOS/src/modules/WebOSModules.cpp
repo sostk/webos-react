@@ -1,3 +1,5 @@
+#include <map>
+#include <dlfcn.h>
 #include "../platform/CrashReport.h"
 #include "WebOSModules.h"
 #include "../text/FontManager.h"
@@ -158,6 +160,40 @@ WebOSAppModule::WebOSAppModule(std::shared_ptr<react::CallInvoker> jsInvoker, st
     }
     if (got < length) throw jsi::JSError(rt, "fillRandom: /dev/urandom failed");
     return jsi::Value::undefined();
+  }};
+  // digest(algorithm, input, offset, length, output) -> digest length: a hash by the TV's OpenSSL
+  // libcrypto (its curl's). algorithm: 'MD4', 'MD5', 'SHA-1', 'SHA-256', 'SHA-384', 'SHA-512';
+  // output: an ArrayBuffer of at least 64 bytes. Throws if libcrypto or the algorithm is missing.
+  methodMap_["digest"] = MethodMetadata{5, [](jsi::Runtime& rt, TurboModule&, const jsi::Value* args, size_t n) -> jsi::Value {
+    if (n < 5 || !args[0].isString() || !args[1].isObject() || !args[1].getObject(rt).isArrayBuffer(rt) ||
+        !args[4].isObject() || !args[4].getObject(rt).isArrayBuffer(rt))
+      throw jsi::JSError(rt, "digest(algorithm, input, offset, length, output)");
+    using MdFn = const void* (*)();
+    using DigestFn = int (*)(const void*, size_t, unsigned char*, unsigned int*, const void*, void*);
+    struct Crypto { void* h = nullptr; DigestFn digest = nullptr; };
+    static const Crypto crypto = [] {
+      Crypto c;
+      for (const char* name : {"libcrypto.so.3", "libcrypto.so.1.1", "libcrypto.so.1.0.2", "libcrypto.so.1.0.0",
+                               "libcrypto.so.10", "libcrypto.so"})
+        if ((c.h = dlopen(name, RTLD_NOW | RTLD_LOCAL))) break;
+      if (c.h) c.digest = reinterpret_cast<DigestFn>(dlsym(c.h, "EVP_Digest"));
+      return c;
+    }();
+    if (!crypto.digest) throw jsi::JSError(rt, "digest: the TV's libcrypto is not available");
+    std::string algorithm = args[0].getString(rt).utf8(rt);
+    static const std::map<std::string, const char*> kMd = {{"MD4", "EVP_md4"}, {"MD5", "EVP_md5"},
+        {"SHA-1", "EVP_sha1"}, {"SHA-256", "EVP_sha256"}, {"SHA-384", "EVP_sha384"}, {"SHA-512", "EVP_sha512"}};
+    auto it = kMd.find(algorithm);
+    MdFn md = it == kMd.end() ? nullptr : reinterpret_cast<MdFn>(dlsym(crypto.h, it->second));
+    if (!md || !md()) throw jsi::JSError(rt, "digest: " + algorithm + " is not available");
+    auto input = args[1].getObject(rt).getArrayBuffer(rt);
+    auto output = args[4].getObject(rt).getArrayBuffer(rt);
+    size_t offset = size_t(args[2].asNumber()), length = size_t(args[3].asNumber());
+    if (offset + length > input.size(rt) || output.size(rt) < 64) throw jsi::JSError(rt, "digest: out of range");
+    unsigned int size = 0;
+    if (!crypto.digest(input.data(rt) + offset, length, output.data(rt), &size, md(), nullptr))
+      throw jsi::JSError(rt, "digest: " + algorithm + " failed");
+    return jsi::Value(int(size));
   }};
   // registerFont(family, pathOrBytes): a font the app loads at run time (expo-font). A path (relative
   // to the app's directory, or file://) is used where it is; bytes (an ArrayBuffer: a font fetched
