@@ -72,13 +72,23 @@ function createProject(options = {}) {
     return bin;
   }
 
+  // index.js, else the file package.json's "main" names (Expo apps: index.ts)
+  function entryFile() {
+    if (fs.existsSync(path.join(root, 'index.js'))) return 'index.js';
+    try {
+      const main = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).main;
+      if (main && fs.existsSync(path.join(root, main))) return main;
+    } catch {}
+    return 'index.js';
+  }
+
   function bundle() {
     const dev = !options.release;
     fs.mkdirSync(out, {recursive: true});
     const js = path.join(out, 'index.bundle.js');
     const rn = packageDir(root, 'react-native');
     if (!rn) die('react-native is not installed in this app');
-    sh(process.execPath, [path.join(rn, 'cli.js'), 'bundle', '--platform', 'webos', '--entry-file', options.entry ?? 'index.js',
+    sh(process.execPath, [path.join(rn, 'cli.js'), 'bundle', '--platform', 'webos', '--entry-file', options.entry ?? entryFile(),
       '--bundle-output', js, '--assets-dest', out, '--dev', String(dev), '--minify', String(!dev)], {cwd: root});
     sh(hermesc(), ['-emit-binary', '-O', '-w', '-out', path.join(out, 'index.hbc'), js]);
     console.log(`bundled -> ${path.relative(root, path.join(out, 'index.hbc'))}`);
@@ -101,9 +111,29 @@ function createProject(options = {}) {
     fs.chmodSync(main, 0o755);
     copyNativeModules(stage, fs.existsSync(strip) ? strip : null);
     copyFonts(stage);
+    writeExpoConfig(stage);
     const ipk = writeIpk(stage, out);
     console.log(`packaged -> ${path.relative(root, ipk)}`);
     return ipk;
+  }
+
+  // An Expo app's config (app.json "expo", or app.config.js/ts through Expo's CLI) as app.config:
+  // expo-constants' Constants.expoConfig (as Expo's native build embeds it).
+  function writeExpoConfig(stage) {
+    if (!packageDir(root, 'expo-constants')) return;
+    let config = null;
+    if (['app.config.js', 'app.config.ts', 'app.config.mjs', 'app.config.cjs'].some(f => fs.existsSync(path.join(root, f)))) {
+      const expo = packageDir(root, 'expo');
+      if (!expo) die('app.config.js needs the expo package to read it');
+      const r = require('child_process').spawnSync(process.execPath, [path.join(expo, 'bin', 'cli'), 'config', '--json', '--type', 'public'],
+        {cwd: root, encoding: 'utf8'});
+      if (r.status !== 0) die(`expo config failed:\n${r.stderr}`);
+      config = JSON.parse(r.stdout);
+    } else if (fs.existsSync(path.join(root, 'app.json'))) {
+      const app = JSON.parse(fs.readFileSync(path.join(root, 'app.json'), 'utf8'));
+      config = app.expo ?? app;
+    }
+    if (config) fs.writeFileSync(path.join(stage, 'app.config'), JSON.stringify(config));
   }
 
   // Fonts: webos/fonts/ (copied with webos/), and the .ttf/.otf files in React Native's usual

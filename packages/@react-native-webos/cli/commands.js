@@ -29,9 +29,9 @@ function command(name, description, action, options = []) {
 
 module.exports = [
   command('run-webos', 'Bundle, package, install and launch the app on a webOS TV', p => p.run(),
-    [...deviceOptions, releaseOption, {name: '--entry <file>', description: 'JS entry file (default index.js)'}]),
+    [...deviceOptions, releaseOption, {name: '--entry <file>', description: 'JS entry file (default index.js, else package.json main)'}]),
   command('bundle-webos', 'Bundle the JS for webOS (Hermes bytecode + assets) into build/webos', p => p.bundle(),
-    [releaseOption, {name: '--entry <file>', description: 'JS entry file (default index.js)'}]),
+    [releaseOption, {name: '--entry <file>', description: 'JS entry file (default index.js, else package.json main)'}]),
   command('package-webos', 'Bundle the JS, then write build/webos/<id>_<version>_arm.ipk', p => { p.bundle(); return p.packageApp(); }, [releaseOption]),
   command('install-webos', 'Install the packaged app on the TV', p => p.install(), deviceOptions),
   command('dev-webos', 'Launch the app with its JS served by Metro on this PC (Fast Refresh)', p => p.dev(),
