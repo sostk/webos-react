@@ -73,6 +73,8 @@ function cueFromBlock(block) {
 //         last line), {middle: true} (centred), or null (the bottom)
 //   position: 0-100 (where the box's anchor is, across), or null (from align)
 //   size: 0-100 (the box's width), align: 'left' | 'center' | 'right' (text, and the anchor)
+//   vertical: 'rl' | 'lr' (WebVTT vertical:): the lines are columns, from the right or the left;
+//     then line is across (from that side), and position, size and align are down
 export function cueLayout(settings, text = '') {
   const out = {line: null, position: null, size: 100, align: 'center'};
   let set = false;
@@ -93,10 +95,11 @@ export function cueLayout(settings, text = '') {
     } else if (key === 'position' && pct) out.position = clamp(parseFloat(pct[1]), 0, 100);
     else if (key === 'size' && pct) out.size = clamp(parseFloat(pct[1]), 0, 100);
     else if (key === 'align') out.align = {start: 'left', left: 'left', end: 'right', right: 'right'}[value] ?? 'center';
+    else if (key === 'vertical' && (value === 'rl' || value === 'lr')) out.vertical = value;
     else continue;
     set = true;
   }
-  const isDefault = out.line === null && out.position === null && out.size === 100 && out.align === 'center';
+  const isDefault = out.line === null && out.position === null && out.size === 100 && out.align === 'center' && !out.vertical;
   return set && !isDefault ? out : null;
 }
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -115,6 +118,30 @@ export function cueBox(layout, area, height, lineHeight) {
   else if (line.percent != null) top = (area.height * line.percent) / 100;
   else top = line.index >= 0 ? line.index * lineHeight : area.height + (line.index + 1) * lineHeight - height;
   return {left, top: clamp(top, 0, Math.max(0, area.height - height)), width, textAlign: layout.align};
+}
+
+// A vertical cue's box ({left, top, height, align}): width is its columns' (estimated), column one
+// column's. Columns start from the right (rl) or left (lr) edge, or at line (a percentage: the
+// box's near edge; an index: that many columns in); down: size, position and align as across.
+export function verticalCueBox(layout, area, width, column) {
+  const height = (area.height * layout.size) / 100;
+  const anchor = layout.position ?? (layout.align === 'left' ? 0 : layout.align === 'right' ? 100 : 50);
+  const top = (area.height * anchor) / 100 - (layout.align === 'left' ? 0 : layout.align === 'right' ? height : height / 2);
+  const rl = layout.vertical === 'rl';
+  const {line} = layout;
+  let near; // distance of the box's near edge from its side
+  if (!line || line.middle) near = line?.middle ? (area.width - width) / 2 : 0;
+  else if (line.percent != null) near = (area.width * line.percent) / 100;
+  else near = line.index >= 0 ? line.index * column : area.width + (line.index + 1) * column - width;
+  near = clamp(near, 0, Math.max(0, area.width - width));
+  return {left: rl ? area.width - near - width : near, top: clamp(top, 0, Math.max(0, area.height - height)), height,
+    align: layout.align};
+}
+
+// A cue's lines (lists of styled runs) as vertical columns: each a list of one-character lines,
+// so the characters stand upright one under another (CJK's way; Latin letters stack the same).
+export function verticalColumns(lines) {
+  return lines.map(runs => runs.flatMap(r => Array.from(r.text).map(ch => [{...r, text: ch}])));
 }
 
 // WebVTT. Also returns its X-TIMESTAMP-MAP (HLS segments), if any: {mpegts, local}.

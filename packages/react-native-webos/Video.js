@@ -40,7 +40,7 @@ import React, {forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useS
 import {AppState, DeviceEventEmitter, Platform, Text, TurboModuleRegistry, View} from 'react-native';
 import {Luna} from './luna';
 import {activateKeepAwake, deactivateKeepAwake} from './keepAwake';
-import {activeCues, CAPTION_KEYS, captionEdge, captionStyle, createCueLoader, cueBox, hlsSubtitleRenditions, subtitleFormat, textTrackIndex} from './Libraries/Components/Video/subtitles';
+import {activeCues, CAPTION_KEYS, captionEdge, captionStyle, createCueLoader, cueBox, hlsSubtitleRenditions, subtitleFormat, textTrackIndex, verticalColumns, verticalCueBox} from './Libraries/Components/Video/subtitles';
 import VideoSurface from './Libraries/Components/Video/WebOSVideoSurfaceNativeComponent.webos.js';
 
 const Media = TurboModuleRegistry.get('WebOSMediaPlayer');
@@ -103,9 +103,9 @@ function pictureRect(view, source, resizeMode) {
 // Cue text: lines of styled runs, with the caption style's edge (captionEdge) or the app's text
 // shadow. Copies of the text sit under it in the same box (so they wrap the same way): the
 // outline's, offset, and one per text shadow after the first (a text has one).
-function CueText({lines, style, fontSize, textAlign = 'center'}) {
+function CueText({lines, style, fontSize, textAlign = 'center', lineHeight = Math.round(fontSize * 1.3)}) {
   const color = style.color ?? '#fff';
-  const text = {color, fontSize, lineHeight: Math.round(fontSize * 1.3), textAlign, fontFamily: style.fontFamily};
+  const text = {color, fontSize, lineHeight, textAlign, fontFamily: style.fontFamily};
   const content = lines.map((runs, i) => (
     <Text key={i}>
       {i > 0 ? '\n' : ''}
@@ -162,7 +162,27 @@ function Subtitles({cues, view, picture, style = {}}) {
           </View>
         </View>
       )}
-      {cues.filter(c => c.layout).map((c, i) => {
+      {cues.filter(c => c.layout?.vertical).map((c, i) => {
+        // vertical cues: columns of upright characters, from the right (rl) or the left (lr)
+        const columns = verticalColumns(c.lines);
+        const step = Math.round(fontSize * 1.15), column = Math.round(fontSize * 1.4);
+        const width = columns.length * column + box.paddingVertical * 2;
+        const b = verticalCueBox(c.layout, inner, width, column);
+        const justify = b.align === 'left' ? 'flex-start' : b.align === 'right' ? 'flex-end' : 'center';
+        return (
+          <View key={`v${i}`} style={{position: 'absolute', left: inner.x + b.left, top: inner.y + b.top, height: b.height, justifyContent: justify}}>
+            <View style={[box, {flexDirection: c.layout.vertical === 'rl' ? 'row-reverse' : 'row', alignItems: 'flex-start',
+              paddingHorizontal: box.paddingVertical, paddingVertical: fontSize * 0.3}]}>
+              {columns.map((col, j) => (
+                <View key={j} style={{width: column, alignItems: 'center'}}>
+                  <CueText lines={col} style={style} fontSize={fontSize} lineHeight={step} />
+                </View>
+              ))}
+            </View>
+          </View>
+        );
+      })}
+      {cues.filter(c => c.layout && !c.layout.vertical).map((c, i) => {
         const height = c.lines.length * lineHeight + box.paddingVertical * 2;
         const b = cueBox(c.layout, inner, height, lineHeight);
         const items = b.textAlign === 'left' ? 'flex-start' : b.textAlign === 'right' ? 'flex-end' : 'center';

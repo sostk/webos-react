@@ -58,7 +58,8 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
 
 ## Video
 
-- Subtitles: `vertical:` cues are drawn horizontally; a placed cue's
+- Subtitles: `vertical:` cues stand their characters upright (CJK's way; Latin is not turned
+  sideways), without ruby; a placed cue's
   height is estimated from its line count (long lines that wrap may overlap the next cue).
 - No CEA-608/708 captions inside the video stream, and no subtitle tracks muxed into MP4/MKV.
 

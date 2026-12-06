@@ -114,3 +114,20 @@ test('caption edges', () => {
   const depressed = S.captionEdge({type: 'depressed', color: black}, 50).shadows;
   assert.deepEqual(depressed.map(s => [s.dx, s.color]), [[-2, black], [2, 'rgba(255,255,255,1)']]);
 });
+
+test('vertical cues', () => {
+  const area = {width: 1000, height: 500};
+  const rl = S.cueLayout('vertical:rl');
+  assert.equal(rl.vertical, 'rl');
+  // the right edge, centred down the full height
+  assert.deepEqual(S.verticalCueBox(rl, area, 100, 50), {left: 900, top: 0, height: 500, align: 'center'});
+  // lr, one column in, the top half from the top
+  assert.deepEqual(S.verticalCueBox(S.cueLayout('vertical:lr line:1 size:50% align:start'), area, 100, 50),
+    {left: 50, top: 0, height: 250, align: 'left'});
+  // rl at 10% from the right, ending at 80% down
+  assert.deepEqual(S.verticalCueBox(S.cueLayout('vertical:rl line:10% position:80% size:40% align:end'), area, 100, 50),
+    {left: 800, top: 200, height: 200, align: 'right'});
+  assert.equal(S.cueLayout('vertical:sideways'), null);
+  const cols = S.verticalColumns([[{text: '字幕', bold: true}], [{text: 'ab'}]]);
+  assert.deepEqual(cols, [[[{text: '字', bold: true}], [{text: '幕', bold: true}]], [[{text: 'a'}], [{text: 'b'}]]]);
+});
