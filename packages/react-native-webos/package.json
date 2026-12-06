@@ -37,6 +37,7 @@
     "index.js",
     "index.d.ts",
     "metro.js",
+    "metro-babel-transformer.js",
     "compat",
     "react-native.config.js",
     "Libraries",
