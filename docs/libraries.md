@@ -9,7 +9,7 @@ suite in [`apps/compat`](../apps/compat) ([results](compatibility.md)).
 
 | Library | Tested version | Notes |
 |---|---|---|
-| [React Navigation](https://reactnavigation.org): native-stack, stack, bottom-tabs | 7 | react-native-screens 4 runs on webOS: native-stack headers (titles, back button, search bar), BACK pops screens, focus returns to where it was |
+| [React Navigation](https://reactnavigation.org): native-stack, stack, bottom-tabs | 7 | react-native-screens 4 runs on webOS: native-stack headers (titles, back button, search bar with a Cancel button), BACK pops screens, focus returns to where it was |
 | [react-native-screens](https://github.com/software-mansion/react-native-screens) | 4.30 | |
 | [react-native-reanimated](https://docs.swmansion.com/react-native-reanimated/) + react-native-worklets | 4.8 | Runs on the JS thread (no separate worklet runtime): shared values, `useAnimatedStyle`, `withTiming`/`withSpring`/`withDecay`/`withSequence`/…, entering/exiting/layout animations |
 | [react-native-gesture-handler](https://docs.swmansion.com/react-native-gesture-handler/) | 3.5 | Tap and LongPress (OK on the remote, Magic Remote clicks); pan-style gestures never activate on a TV |

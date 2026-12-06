@@ -38,7 +38,7 @@ export default function StackScreen() {
         <Stack.Screen name="Home" options={{title: 'Native stack, with a title long enough that it has to be cut short before the view on the right of the header bar, which it would otherwise run into and cover', headerRight: () => <Text style={{color: '#4fc3f7', fontSize: 26}}>right view</Text>}}>
           {p => <Page {...p} color="#0b1016" next="Centred" />}
         </Stack.Screen>
-        <Stack.Screen name="Centred" options={{headerTitleAlign: 'center', headerTitleStyle: {fontSize: 34}, title: 'A centred title that is also far too long to fit between the views on either side of it, however wide the TV screen happens to be',
+        <Stack.Screen name="Centred" options={{headerTitleAlign: 'center', title: 'A centred title that is also far too long to fit between the views on either side of it, however wide the TV screen happens to be',
           headerLeft: () => <Text style={{color: '#9ccc65', fontSize: 26}}>a wide left view here</Text>,
           headerRight: () => <Text style={{color: '#4fc3f7', fontSize: 26}}>right</Text>}}>
           {p => <Page {...p} color="#101820" next="Search" />}

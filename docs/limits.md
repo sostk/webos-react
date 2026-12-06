@@ -31,12 +31,6 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
   between its `blur()`s and `drop-shadow()`s.
 - The shadow and gradient shaders are skipped if they fail to link (Mali-4xx untested).
 
-## native-stack header
-
-- A centred title (`headerTitleAlign: 'center'`) is react-navigation's own `HeaderTitle`, at
-  its 18 px default unless `headerTitleStyle` sets a size: small on a TV.
-- `toggleCancelButton` does nothing on the header search bar (there is no cancel button).
-
 ## react-native-svg
 
 - `Image` draws PNG and JPEG (not SVG, GIF or WebP images).
