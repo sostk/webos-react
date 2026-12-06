@@ -49,6 +49,15 @@ class FocusEngine {
   void setSvgShapes(SvgBounds bounds, SvgHit hit) { svgBounds_ = std::move(bounds); svgHit_ = std::move(hit); }
   bool move(FocusDirection dir);
   bool activate(); // OK / Enter
+  // react-native-tvos's press events: its Pressability takes a TV press from 'pressIn' (OK
+  // down) and 'pressOut' (OK up; onPress, or onLongPress if held), and ignores the click.
+  // Stock React Native registers neither, and they go nowhere there.
+  void pressIn();
+  void pressOut();
+  void forgetPress() { pressed_ = -1; } // the window lost focus: OK's up will not come
+  // react-native-tvos's ref.requestTVFocus(): focus the view, or the first focusable inside it
+  // (in tree order). Returns false if neither can take focus.
+  bool requestFocus(facebook::react::Tag tag);
   // Magic Remote: focus the innermost focusable under an absolute point (points). Returns true if one was hit.
   bool focusAt(facebook::react::Point p);
   facebook::react::Tag focused() const { return focused_; }
@@ -96,6 +105,7 @@ class FocusEngine {
   std::vector<Guide> guides_;
   std::unordered_map<facebook::react::Tag, facebook::react::Tag> guideLast_; // guide -> child focused last
   facebook::react::Tag focused_{-1};
+  facebook::react::Tag pressed_{-1}; // the view OK went down on
   facebook::react::SharedEventEmitter focusedEmitter_; // blurred even if its view is hidden or gone by then
   std::unordered_set<facebook::react::Tag> preferredSeen_; // mounted views whose hasTVPreferredFocus was honoured
   std::vector<facebook::react::Tag> history_;              // views focused, oldest first (bounded)

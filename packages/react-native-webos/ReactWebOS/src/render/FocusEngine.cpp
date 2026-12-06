@@ -346,4 +346,27 @@ bool FocusEngine::activate() {
   return true;
 }
 
+bool FocusEngine::requestFocus(Tag tag) {
+  const Candidate* hit = find(tag);
+  for (size_t i = 0; !hit && i < candidates_.size(); ++i) {
+    const auto& a = candidates_[i].ancestors;
+    if (std::find(a.begin(), a.end(), tag) != a.end()) hit = &candidates_[i];
+  }
+  if (!hit) return false;
+  if (hit->view.tag != focused_) setFocus(hit->view.tag);
+  return true;
+}
+
+void FocusEngine::pressIn() {
+  const Candidate* cur = find(focused_);
+  pressed_ = cur ? focused_ : -1;
+  if (cur) cur->view.eventEmitter->dispatchEvent("pressIn", folly::dynamic::object(), RawEvent::Category::ContinuousStart);
+}
+
+void FocusEngine::pressOut() {
+  const Candidate* cur = find(pressed_);
+  pressed_ = -1;
+  if (cur) cur->view.eventEmitter->dispatchEvent("pressOut", folly::dynamic::object(), RawEvent::Category::ContinuousEnd);
+}
+
 } // namespace rnwebos

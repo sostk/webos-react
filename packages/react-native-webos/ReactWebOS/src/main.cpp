@@ -677,6 +677,7 @@ int main(int argc, char** argv) {
       }
       jsHeldKeys.clear();
       heldKeys.clear();
+      gl->focus().forgetPress();
       SDL_SetModState(KMOD_NONE); // a Shift/Ctrl held across it would stick the same way
     };
     auto onKey = [&](const rnwebos::RemoteKey& k) {
@@ -690,6 +691,7 @@ int main(int argc, char** argv) {
           return;
         }
       }
+      if (code == 13 && !k.pressed) gl->focus().pressOut(); // ends a press that OK started, if any
       if (!k.pressed && jsHeldKeys.count(code)) { // the up JS waits for, whoever owns the remote now
         emitTVEvent(code, k);
         return;
@@ -723,7 +725,9 @@ int main(int argc, char** argv) {
           case 38: focus.move(D::Up); break;
           case 39: focus.move(D::Right); break;
           case 40: focus.move(D::Down); break;
-          case 13: if (!k.repeat && !gl->beginEditingFocused()) focus.activate(); break;
+          case 13:
+            if (!k.repeat && !gl->beginEditingFocused()) { focus.pressIn(); focus.activate(); }
+            break;
           case 461: // a shown <Modal> gets onRequestClose; else BackHandler
             if (!k.repeat && !gl->requestCloseModal()) host->emitDeviceEvent(folly::dynamic::array("hardwareBackPress"));
             return;
@@ -747,7 +751,11 @@ int main(int argc, char** argv) {
         case rnwebos::PointerEvent::Kind::Down: break;
         case rnwebos::PointerEvent::Kind::Up:
           if (gl->isEditing() && gl->placeCaretAt(pt)) break; // a click in the edited field: the caret goes there
-          if (gl->focus().focusAt(pt)) gl->focus().activate();
+          if (gl->focus().focusAt(pt)) { // a click: a whole press
+            gl->focus().pressIn();
+            gl->focus().pressOut();
+            gl->focus().activate();
+          }
           break;
         case rnwebos::PointerEvent::Kind::Wheel: gl->scrollAt(pt, p.wheel * 120); break;
       }

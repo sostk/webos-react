@@ -278,6 +278,10 @@ bool GLMountingManager::drainPending() {
       }
       continue;
     }
+    if (c.name == "requestTVFocus") { // react-native-tvos's View ref method
+      focus_.requestFocus(c.tag);
+      continue;
+    }
     if (lottie_.has(c.tag)) {
       lottie_.command(c.tag, c.name, c.args);
       continue;
