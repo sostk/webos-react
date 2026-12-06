@@ -80,4 +80,3 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
 ## Parked (by decision, to come back to)
 
 - The 1-hour showcase memory soak.
-- The firmware symbol check.

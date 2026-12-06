@@ -247,8 +247,9 @@ native approach on the TV's Qt5):**
   TV doesn't have, and remote keys don't need gesture-speed animation); `compat/` implements its
   API on the JS thread instead. `{"only":"lottie"}` runs only matching checks. More Nitro libraries can follow MMKV's recipe in
   `packages/react-native-webos/modules` (a webOS platform file + modules.json).
-- A build-time firmware symbol check (webosbrew-ipk-verify against LG firmware dumps) for the
-  runtime and modules.
+- Firmware symbol check: done (scripts/check-symbols.py with libraries copied out of the Beanjar
+  VMs by scripts/beanjar/firmware-libs.sh; FIRMWARE_LIBS= in release.sh). 2026-12-06: the runtimes
+  and the four modules link on all 16 Beanjar firmware images (webOS 1 to 26).
 - `Keyboard`: done (events and `dismiss()`, §6). The TV keyboard crash (SIGSEGV in LG's SDL, about
   1 launch in 5) is fixed by our own `text_model` client (§6, TV keyboard).
 - `AccessibilityInfo` and fonts shipped by the app: done (§6). Audio Guidance: done (the focused

@@ -62,5 +62,20 @@ Run one VM at a time, or a few on a machine with plenty of cores and memory: the
 TV's ARM code, and an overloaded host makes timing checks (`requestAnimationFrame`, gestures,
 navigation) time out. Rerun those with `only.sh` before calling them failures.
 
+**Symbols.** Whether the runtimes and modules will load on each firmware, without booting the
+apps: `firmware-libs.sh` copies the shared libraries they link out of a VM (they stay on your
+machine), and `scripts/check-symbols.py` checks that each library is there and defines every
+function they import, at the version they ask for:
+
+```sh
+for vm in webos1 webos2 webos26; do scripts/beanjar/firmware-libs.sh $vm ~/fwlibs/$vm; done
+python3 scripts/check-symbols.py ~/fwlibs/webos1 packages/react-native-webos/runtime/rnwebos \
+  packages/react-native-webos/prebuilt/*/*.so
+FIRMWARE_LIBS=~/fwlibs scripts/release.sh   # every firmware, as part of the release checks
+```
+
+Functions the runtime looks up itself (`dlsym`, for features newer firmware has) are not in this
+check: they are optional by design.
+
 Known Beanjar limits (not ours): one video playback per boot; no video decoding on the webOS 4.5
 OLED C9 image; the webOS 4 SK8000 image sometimes misses the app's window on a cold boot.

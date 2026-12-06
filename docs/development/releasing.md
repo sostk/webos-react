@@ -11,7 +11,8 @@ The three packages are released together, with the same version: `react-native-w
 3. `scripts/release.sh` checks it all: versions, a clean tree, the runtimes staged from the
    current build, the tests, the packs (each with its license), and a new app created and
    packaged from the packs through a local registry. With `TV=<ip>` it also installs and launches
-   that app on a TV.
+   that app on a TV; with `FIRMWARE_LIBS=<dir>` it checks the binaries' symbols against each
+   firmware's libraries ([testing](testing.md#every-webos-release-beanjar)).
 4. `scripts/release.sh --tag` runs the same checks, then tags `v<version>` on the pushed `main`
    and pushes the tag. That starts the **Release** workflow (`.github/workflows/release.yml`):
    - **build**: downloads webosbrew's toolchain and builds everything from source on GitHub's

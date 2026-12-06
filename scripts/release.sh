@@ -6,6 +6,8 @@
 #                              (.github/workflows/release.yml) builds it from source and publishes it
 #
 # Set TV=<ip> (a rooted TV, as for tv.sh) to also install and launch the new app on it.
+# Set FIRMWARE_LIBS=<dir> (a directory per firmware, from scripts/beanjar/firmware-libs.sh) to also
+# check that the runtimes and modules link against each firmware's libraries.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
@@ -35,6 +37,15 @@ done
 for m in react-native-nitro-modules react-native-mmkv lottie-react-native react-native-svg; do
   [ -f "packages/react-native-webos/prebuilt/$m/version" ] || fail "prebuilt/$m missing: scripts/build-modules.sh"
 done
+
+if [ -n "${FIRMWARE_LIBS:-}" ]; then
+  step "symbols against each firmware ($FIRMWARE_LIBS)"
+  BINS=(packages/react-native-webos/runtime/rnwebos packages/react-native-webos/runtime/rnwebos-release packages/react-native-webos/prebuilt/*/*.so)
+  for fw in "$FIRMWARE_LIBS"/*/; do
+    out=$(python3 scripts/check-symbols.py "$fw" "${BINS[@]}") || { echo "$out"; fail "$(basename "$fw"): missing symbols"; }
+    echo "$(basename "$fw"): ok"
+  done
+fi
 
 step "tests"
 npm test --silent
