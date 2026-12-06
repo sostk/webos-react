@@ -85,6 +85,10 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
   body in memory (no streaming or progress until done). expo-video plays only in a `VideoView`
 (no audio-only playback; a player shown by several views plays in the first), without thumbnails,
 caching, on-screen controls, fullscreen or picture in picture; expo-audio is not there yet. expo-crypto has no AES; expo-secure-store's file is not encrypted.
+  expo-sqlite's async calls run on the JS thread, so a long query holds up the UI while it runs,
+  and a second connection to the same file (`useNewConnection`, `withExclusiveTransactionAsync`)
+  can't wait for the other's lock: its write fails with "database is locked". No SQLCipher or
+  sqlite-vec.
 
 ## Parked (by decision, to come back to)
 

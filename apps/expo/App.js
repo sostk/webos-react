@@ -20,6 +20,8 @@ import * as Localization from 'expo-localization';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import * as SecureStore from 'expo-secure-store';
 import * as SplashScreen from 'expo-splash-screen';
+import * as SQLite from 'expo-sqlite';
+import Storage from 'expo-sqlite/kv-store';
 import {StatusBar} from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import {useVideoPlayer, VideoView} from 'expo-video';
@@ -151,6 +153,107 @@ const CHECKS = [
       eq(await SecureStore.getItemAsync('token', {keychainService: 'second'}), 'other') ??
       eq(SecureStore.canUseBiometricAuthentication(), false);
   }],
+  ['sqlite', async () => {
+    const db = await SQLite.openDatabaseAsync('test.db', {enableChangeListener: true});
+    const changes = [];
+    const sub = SQLite.addDatabaseChangeListener(e => changes.push(`${e.typeId}:${e.tableName}:${e.rowId}`));
+    // kept across launches
+    await db.execAsync('CREATE TABLE IF NOT EXISTS launches (n INTEGER); INSERT INTO launches VALUES (1);');
+    const {launches} = await db.getFirstAsync('SELECT count(*) AS launches FROM launches');
+    console.log(`EXPO sqlite launch ${launches} (SQLite ${(await db.getFirstAsync('SELECT sqlite_version() AS v')).v})`);
+    await db.execAsync(`DROP TABLE IF EXISTS items;
+      CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT UNIQUE, price REAL, data BLOB, tags TEXT);`);
+    const r1 = await db.runAsync('INSERT INTO items (name, price, data) VALUES (?, ?, ?)', 'apple', 1.5, new Uint8Array([1, 2, 255]));
+    const r2 = await db.runAsync('INSERT INTO items (name, price, tags) VALUES ($name, $price, json($tags))',
+      {$name: 'pear', $price: 2, $tags: '["green","ripe"]'});
+    let why = eq(r1.lastInsertRowId, 1) ?? eq(r2.lastInsertRowId, 2) ?? eq(r2.changes, 1);
+    if (why) return why;
+    // UPSERT, RETURNING, window functions and JSON: newer than the TVs' own SQLite
+    const up = await db.getFirstAsync(
+      'INSERT INTO items (name, price) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET price = excluded.price RETURNING id, price',
+      'apple', 3);
+    why = eq(up?.id, 1) ?? eq(up?.price, 3);
+    if (why) return `upsert: ${why}`;
+    const ranked = await db.getAllAsync('SELECT name, rank() OVER (ORDER BY price DESC) AS r, tags ->> 1 AS tag FROM items ORDER BY r');
+    why = eq(JSON.stringify(ranked), '[{"name":"apple","r":1,"tag":null},{"name":"pear","r":2,"tag":"ripe"}]');
+    if (why) return `window/json: ${why}`;
+    const apple = await db.getFirstAsync('SELECT * FROM items WHERE name = ?', ['apple']);
+    why = eq(apple.data instanceof Uint8Array, true) ?? eq(Array.from(apple.data).join(','), '1,2,255') ?? eq(apple.tags, null);
+    if (why) return `blob: ${why}`;
+    const names = [];
+    for await (const row of db.getEachAsync('SELECT name FROM items ORDER BY id')) names.push(row.name);
+    why = eq(names.join(','), 'apple,pear');
+    if (why) return `each: ${why}`;
+    // a prepared statement, run many times
+    const insert = await db.prepareAsync('INSERT INTO items (name, price) VALUES ($name, $price)');
+    try {
+      for (let i = 0; i < 100; i++) await insert.executeAsync({$name: `n${i}`, $price: i});
+    } finally {
+      await insert.finalizeAsync();
+    }
+    // a transaction that fails is rolled back
+    try {
+      await db.withTransactionAsync(async () => {
+        await db.runAsync('DELETE FROM items WHERE id > 0'); // a bare DELETE skips the change hook (SQLite's truncate)
+        await db.runAsync('INSERT INTO items (name) VALUES (?)', 'pear'); // fine: the table is empty now
+        await db.runAsync('INSERT INTO items (name) VALUES (?)', 'pear'); // UNIQUE fails
+      });
+      return 'transaction did not throw';
+    } catch (e) {
+      why = eq(/UNIQUE constraint failed/.test(e.message), true) ?? eq(e.code, 'ERR_INTERNAL_SQLITE_ERROR');
+      if (why) return `transaction error: ${why} (${e.message})`;
+    }
+    why = eq((await db.getFirstAsync('SELECT count(*) AS n FROM items')).n, 102);
+    if (why) return `rollback: ${why}`;
+    // the sync API
+    const sync = SQLite.openDatabaseSync('test.db', {enableChangeListener: true}); // the same connection as db's
+    why = eq(sync.getFirstSync('SELECT price FROM items WHERE name = ?', 'n42').price, 42) ??
+      eq(sync.runSync('UPDATE items SET price = price + 1 WHERE price < 10').changes, 12);
+    if (why) return `sync: ${why}`;
+    // serialize to bytes, then a new in-memory database from them
+    const copy = await SQLite.deserializeDatabaseAsync(await db.serializeAsync());
+    why = eq((await copy.getFirstAsync('SELECT count(*) AS n FROM items')).n, 102);
+    await copy.closeAsync();
+    if (why) return `serialize: ${why}`;
+    // a session's changeset, applied to another database
+    const other = await SQLite.openDatabaseAsync(':memory:');
+    await other.execAsync('CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT UNIQUE, price REAL, data BLOB, tags TEXT)');
+    const session = await db.createSessionAsync();
+    await session.attachAsync('items');
+    await db.runAsync('INSERT INTO items (name, price) VALUES (?, ?)', 'kiwi', 9);
+    const changeset = await session.createChangesetAsync();
+    await session.closeAsync();
+    const otherSession = await other.createSessionAsync();
+    await otherSession.applyChangesetAsync(changeset);
+    await otherSession.closeAsync();
+    why = eq((await other.getFirstAsync('SELECT price FROM items WHERE name = ?', 'kiwi'))?.price, 9);
+    await other.closeAsync();
+    if (why) return `session: ${why}`;
+    // the change listener's events come after the calls that made them
+    await new Promise(resolve => setTimeout(resolve, 50));
+    sub.remove();
+    why = eq(changes.includes('insert:items:1'), true) ?? eq(changes.includes('insert:items:103'), true) ??
+      eq(changes.some(c => c.startsWith('update:items')), true) ?? eq(changes.some(c => c.startsWith('delete:items')), true);
+    if (why) return `changes: ${why} (${[...new Set(changes.map(c => c.replace(/\d+$/, '')))]} ${changes.slice(0, 3)} ${changes.slice(-3)})`;
+    sync.closeSync();
+    await db.closeAsync();
+    // a database that is open cannot be deleted; a closed one can
+    const temp = await SQLite.openDatabaseAsync('temp.db');
+    await temp.execAsync('CREATE TABLE t (x)');
+    try {
+      await SQLite.deleteDatabaseAsync('temp.db');
+      return 'deleted an open database';
+    } catch {}
+    await temp.closeAsync();
+    await SQLite.deleteDatabaseAsync('temp.db');
+    why = eq(new File(Paths.document, 'SQLite', 'temp.db').exists, false) ?? eq(new File(Paths.document, 'SQLite', 'test.db').exists, true);
+    if (why) return `files: ${why}`;
+    // the key-value store (expo-sqlite/kv-store, and localStorage's)
+    await Storage.setItem('greeting', 'hi');
+    Storage.setItemSync('n', '1');
+    return eq(await Storage.getItem('greeting'), 'hi') ?? eq(Storage.getItemSync('n'), '1') ??
+      eq((await Storage.getAllKeys()).sort().join(','), 'greeting,n');
+  }],
   ['video', async () => {
     const player = videoPlayer;
     const when = (event, test = () => true, ms = 30000) => new Promise((resolve, reject) => {
@@ -212,6 +315,7 @@ export default function App() {
           why = await check();
         } catch (e) {
           why = `threw ${e?.message ?? e}`;
+          console.log(`EXPO ${name} stack ${String(e?.stack).split('\n').slice(0, 6).join(' | ')}`);
         }
         if (!why) pass++;
         console.log(`EXPO ${name} ${why ? 'FAIL' : 'PASS'} ${why ?? ''}`);
