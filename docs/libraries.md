@@ -27,6 +27,35 @@ suite in [`apps/compat`](../apps/compat) ([results](compatibility.md)).
 
 **Not available**: `react-native-webview` (a native webOS app has no browser engine to embed).
 
+## Expo
+
+Expo apps (a bare React Native app using Expo packages, or one made with `create-expo-app`) run
+with the webOS CLI in place of Expo's (`npx react-native run-webos`; `package.json`'s `main`, such
+as `index.ts`, is the entry). `registerRootComponent`, `babel-preset-expo`, `app.json` and `.env`
+files (`EXPO_PUBLIC_*`) work as they do on iOS and Android. Expo's native module system is not
+there: `react-native-webos` provides the native side of the packages below under the names Expo
+asks for, and each package's own JS runs unchanged. Tested on webOS 1, 3 and 6 by
+[`apps/expo`](../apps/expo).
+
+| Package | Tested version | Notes |
+|---|---|---|
+| expo (`registerRootComponent`, `EventEmitter`, `requireNativeModule`, …) | 58 | `fetch` stays React Native's (`expo/fetch` is not available) |
+| expo-constants | 58 | `expoConfig` is the app's `app.json` (or `app.config.js`), packaged by the CLI; `executionEnvironment` is `bare` |
+| expo-font, @expo/vector-icons | 58, 15 | Fonts load at run time (`useFonts`, `loadAsync`) |
+| expo-asset | 58 | |
+| expo-file-system (and `/legacy`) | 58 | `File`, `Directory`, `Paths`, file handles, downloads, binary uploads. Documents and cache are in the app's data directory (they survive restarts and reinstalls). Not on a TV: file and folder pickers, previews, watching, digests, pausing downloads, multipart uploads |
+| expo-localization | 58 | The TV's language, region, formats, time zone |
+| expo-device | 58 | `deviceType` is `DeviceType.TV` |
+| expo-application | 58 | From `appinfo.json` |
+| expo-keep-awake | 58 | Holds off the screensaver (see [`useKeepAwake`](api.md)) |
+| expo-image | 58 | `contentFit`, placeholders, `prefetch`; no blurhash or animated images |
+| expo-blur | 58 | A tinted veil (no live blur of what's behind) |
+| expo-linear-gradient | 58 | |
+| expo-status-bar, expo-haptics, expo-screen-orientation | 58 | Accepted and do nothing (a TV has no status bar, no vibration, is always landscape) |
+
+Other Expo packages with native code fail with Expo's usual error that their native module is
+missing, as in an app built without them.
+
 ## Pure JS, tested
 
 axios, @tanstack/react-query, zustand, immer, lodash, date-fns, dayjs, i18next + react-i18next

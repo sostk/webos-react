@@ -1,0 +1,9 @@
+{
+  "expo": {
+    "name": "Expo webOS test",
+    "slug": "expo-webos-test",
+    "version": "0.1.0",
+    "orientation": "landscape",
+    "extra": {"answer": 42}
+  }
+}
