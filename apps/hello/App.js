@@ -424,6 +424,10 @@ function EffectsScreen() {
 // "[a11y] speak: ..." while the TV's Audio Guidance is on); the last one opens an Alert
 function GuidanceScreen() {
   const [subtitles, setSubtitles] = useState(true);
+  const [status, setStatus] = useState('Ready');
+  const [warning, setWarning] = useState('');
+  useEffect(() => { const t = setTimeout(() => setWarning('Connection lost'), 3000); return () => clearTimeout(t); }, []);
+  const load = () => { setStatus('Loading…'); setTimeout(() => setStatus('Loaded 12 items'), 1500); };
   const card = ({focused}) => ({width: 300, height: 140, borderRadius: 14, padding: 18, justifyContent: 'center',
     backgroundColor: focused ? '#4fc3f7' : '#22303f'});
   const t = {color: '#fff', fontSize: 26};
@@ -449,6 +453,9 @@ function GuidanceScreen() {
         onPress={() => Alert.alert('Delete recording?', "This can't be undone.", [{text: 'Cancel', style: 'cancel'}, {text: 'Delete', style: 'destructive'}])}>
         <Text style={t}>Delete</Text>
       </Pressable>
+      <Pressable style={card} accessibilityRole="button" onPress={load}><Text style={t}>Load</Text></Pressable>
+      <View accessibilityLiveRegion="polite" style={{width: 300, justifyContent: 'center'}}><Text style={t}>{status}</Text></View>
+      <Text accessibilityLiveRegion="assertive" style={[t, {color: '#ff6a3d', width: 300}]}>{warning}</Text>
     </View>
   );
 }

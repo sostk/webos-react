@@ -18,7 +18,10 @@ what takes focus, as in LG's own apps: the view's `accessibilityLabel` (else the
 leaving out `accessibilityElementsHidden` / `aria-hidden` views), its `accessibilityValue`, role
 (`role` or `accessibilityRole`: "button", "checkbox", "tab", ...), state (`accessibilityState`:
 disabled, selected, checked, expanded, busy) and `accessibilityHint`. A change of state while it
-has focus is said ("checked"), and an `Alert` is read out with its focused button.
+has focus is said ("checked"), and an `Alert` is read out with its focused button. A live region
+(`accessibilityLiveRegion` or `aria-live`, `"polite"` or `"assertive"`) is said when its text
+changes, wherever focus is: "Loading…", "Loaded 12 items"; polite waits for what is being said,
+assertive interrupts it.
 `AccessibilityInfo.isScreenReaderEnabled()` tells if it is on, and `announceForAccessibility`
 speaks through the same voice.
 

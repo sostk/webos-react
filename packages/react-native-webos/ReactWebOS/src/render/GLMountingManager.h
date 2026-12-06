@@ -77,7 +77,12 @@ class GLMountingManager : public facebook::react::IMountingManager {
   // TextInput editing (UI thread). The keyboard callback raises/dismisses the TV keyboard.
   void setKeyboardHandler(std::function<void(bool show)> h) { keyboard_ = std::move(h); }
   // Audio Guidance: given what to say about each view that takes focus (AudioGuidance.h)
-  void setSpeaker(std::function<void(const std::string&)> s) { speak_ = std::move(s); }
+  // (interrupt: stop what is being said first; else queued after it). `on`: whether Audio
+  // Guidance is on (live regions are only followed then).
+  void setSpeaker(std::function<void(const std::string&, bool interrupt)> s, std::function<bool()> on) {
+    speak_ = std::move(s);
+    speechOn_ = std::move(on);
+  }
   bool beginEditingFocused();             // OK on a focused TextInput; false if it isn't one
   bool isEditing() const { return editing_ >= 0; }
   // BACK while a <Modal> is shown: its onRequestClose (as on Android). False when none is shown.
@@ -217,7 +222,10 @@ class GLMountingManager : public facebook::react::IMountingManager {
   // screen) doesn't cover it, like Android's adjustPan. Points; eased towards the target.
   float pan_{0}, panTarget_{0};
   std::function<void(bool)> keyboard_;
-  std::function<void(const std::string&)> speak_;
+  std::function<void(const std::string&, bool)> speak_;
+  std::function<bool()> speechOn_;
+  std::unordered_map<facebook::react::Tag, std::string> liveText_; // live regions' text when last seen
+  void speakLiveRegions();
   facebook::react::Tag spokenFocus_{-1}; // the focused view last described to speak_
   std::string spokenState_;              // its state words then (stateForSpeech)
   bool mountedSinceSpeech_ = false;

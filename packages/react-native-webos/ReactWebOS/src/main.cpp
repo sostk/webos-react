@@ -776,16 +776,16 @@ int main(int argc, char** argv) {
       }
     });
     static std::atomic<bool> noTts{false}; // webOS 1 has the setting but no TTS service
-    gl->setSpeaker([](const std::string& text) {
+    gl->setSpeaker([](const std::string& text, bool interrupt) {
       if (!guidance || noTts) return;
-      std::printf("[a11y] speak: %s\n", text.c_str());
-      rnwebos::lunaCall("luna://com.webos.service.tts/speak", folly::toJson(folly::dynamic::object("text", text)("clear", true)),
+      std::printf("[a11y] speak%s: %s\n", interrupt ? "" : " (queued)", text.c_str());
+      rnwebos::lunaCall("luna://com.webos.service.tts/speak", folly::toJson(folly::dynamic::object("text", text)("clear", interrupt)),
                         [](std::string r) {
         if (r.find("\"returnValue\":false") == std::string::npos) return;
         bool missing = r.find("Service does not exist") != std::string::npos;
         if (!missing || !noTts.exchange(true)) std::printf("[a11y] tts: %s%s\n", r.c_str(), missing ? " (not speaking again)" : "");
       });
-    });
+    }, [] { return guidance && !noTts; });
     gl->dialog().setKeyboardHandler([&window](bool show) { window.showKeyboard(show); });
     // AppState: 'active' / 'background' (appStateDidChange) and focus/blur (appStateFocusChange)
     window.setLifecycleHandler([&dirty, &releaseHeldKeys](rnwebos::SDLWindow::Lifecycle event) {

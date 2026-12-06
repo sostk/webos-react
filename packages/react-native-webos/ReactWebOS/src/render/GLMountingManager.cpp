@@ -1110,18 +1110,39 @@ void GLMountingManager::placeVideo(const VideoSurface& v) {
   }
 }
 
+// Live regions (accessibilityLiveRegion polite / assertive, aria-live), as TalkBack follows them:
+// when one's text changes, it is said (assertive interrupts, polite waits its turn); its text when
+// it first appears is not. Followed only while Audio Guidance is on.
+void GLMountingManager::speakLiveRegions() {
+  if (!speechOn_ || !speechOn_()) { liveText_.clear(); return; }
+  std::unordered_map<Tag, std::string> now;
+  for (auto& [sid, tree] : trees_)
+    for (const auto& [tag, v] : tree->views()) {
+      if (!v.view.props) continue;
+      const auto& p = static_cast<const ViewProps&>(*v.view.props);
+      if (p.accessibilityLiveRegion == AccessibilityLiveRegion::None) continue;
+      std::string text = textForSpeech(*tree, tag);
+      auto was = liveText_.find(tag);
+      if (was != liveText_.end() && was->second != text && !text.empty())
+        speak_(text, p.accessibilityLiveRegion == AccessibilityLiveRegion::Assertive);
+      now.emplace(tag, std::move(text));
+    }
+  liveText_ = std::move(now);
+}
+
 void GLMountingManager::speakFocus() {
   if (!speak_) return;
   // an Alert owns the remote while it shows: its title and message, then its focused button
   if (long k = dialog_.speechKey(); k != spokenDialog_) {
     bool intro = k >= 0 && k / 1000 != spokenDialog_ / 1000;
     spokenDialog_ = k;
-    if (k >= 0) { speak_(dialog_.speech(intro)); return; }
+    if (k >= 0) { speak_(dialog_.speech(intro), true); return; }
     spokenFocus_ = -1; // closed: the view focused under it again
   }
   if (spokenDialog_ >= 0) return;
   Tag f = focus_.focused();
   const bool mounted = std::exchange(mountedSinceSpeech_, false);
+  if (mounted) speakLiveRegions();
   if (f == spokenFocus_ && !mounted) return;
   const bool moved = f != spokenFocus_;
   spokenFocus_ = f;
@@ -1131,9 +1152,9 @@ void GLMountingManager::speakFocus() {
       std::string state = stateForSpeech(*tree, f);
       if (moved) {
         std::string text = describeForSpeech(*tree, f);
-        if (!text.empty()) speak_(text);
+        if (!text.empty()) speak_(text, true);
       } else if (state != spokenState_ && !state.empty()) {
-        speak_(state); // its state changed under focus (OK on a checkbox)
+        speak_(state, true); // its state changed under focus (OK on a checkbox)
       }
       spokenState_ = state;
       return;

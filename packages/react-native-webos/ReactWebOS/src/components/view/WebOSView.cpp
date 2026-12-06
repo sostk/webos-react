@@ -1,5 +1,6 @@
 // ViewShadowNode::initialize() is React Native's (MIT, ReactCommon/react/renderer/components/view/
-// ViewShadowNode.cpp), with elevation added to what makes a view: keep it in step on upgrades.
+// ViewShadowNode.cpp), with elevation and accessibilityLiveRegion (Audio Guidance follows the
+// text inside it, so its children must stay its own) added: keep it in step on upgrades.
 #include "WebOSView.h"
 #include <react/renderer/components/view/HostPlatformViewTraitsInitializer.h>
 #include <react/renderer/components/view/primitives.h>
@@ -50,7 +51,8 @@ void WebOSViewShadowNode::initialize() noexcept {
       viewProps.importantForAccessibility != ImportantForAccessibility::Auto || viewProps.removeClippedSubviews ||
       viewProps.cursor != Cursor::Auto || !viewProps.filter.empty() || viewProps.mixBlendMode != BlendMode::Normal ||
       viewProps.isolation == Isolation::Isolate || HostPlatformViewTraitsInitializer::formsStackingContext(viewProps) ||
-      !viewProps.accessibilityOrder.empty() || viewProps.elevation > 0;
+      !viewProps.accessibilityOrder.empty() || viewProps.elevation > 0 ||
+      viewProps.accessibilityLiveRegion != AccessibilityLiveRegion::None; // its children stay its own
 
   bool formsView = formsStackingContext || isColorMeaningful(viewProps.backgroundColor) || hasBorder() ||
       !viewProps.testId.empty() || !viewProps.boxShadow.empty() || !viewProps.backgroundImage.empty() ||

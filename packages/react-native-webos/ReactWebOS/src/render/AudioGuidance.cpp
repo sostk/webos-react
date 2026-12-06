@@ -169,6 +169,13 @@ std::string describeForSpeech(const ViewTree& tree, Tag tag) {
   return out;
 }
 
+std::string textForSpeech(const ViewTree& tree, Tag tag) {
+  const HostView* node = tree.find(tag);
+  std::string out;
+  if (node) collectText(tree, *node, out);
+  return out;
+}
+
 std::string stateForSpeech(const ViewTree& tree, Tag tag) {
   const HostView* node = tree.find(tag);
   const ViewProps* p = node ? viewProps(*node) : nullptr;
