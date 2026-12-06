@@ -39,7 +39,11 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
 ## react-native-svg
 
 - `Image` draws PNG and JPEG (not SVG, GIF or WebP images).
-- `ForeignObject` is not drawn; filters are accepted and not drawn.
+- `ForeignObject` is not drawn.
+- Filters: `feGaussianBlur` and drop shadows (`feDropShadow`, or `feOffset` with a blur, coloured by
+  `feFlood` or `feColorMatrix`, as design tools export them) are drawn; the other primitives
+  (`feTurbulence`, lighting, `feMorphology`, blend modes, ...) are accepted and have no effect, and
+  a filter is read as a whole (a blur, or a shadow), not as a graph of primitives.
 - `TextPath`: characters are placed one by one (no kerning or ligatures between them, so not for
   joined scripts such as Arabic); only the first subpath of the path is used, without the path's
   own `transform`; text in the `<Text>` outside the `TextPath` is not drawn; `method`, `spacing`

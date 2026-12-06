@@ -9,8 +9,8 @@
 // Supported: Svg, G, Path, Rect, Circle, Ellipse, Line, Polyline, Polygon, Text, TSpan, Defs, Use,
 // Symbol, LinearGradient, RadialGradient, Stop, ClipPath, Mask, Pattern, Marker, TextPath, and SvgXml /
 // SvgUri / SvgCss / SvgCssUri (whole documents, CSS <style> included), Image (http(s), bundled, data:; PNG and
-// JPEG). Not drawn: ForeignObject, filter primitives (accepted, so
-// apps using them still render the rest).
+// JPEG), filters (blur, drop shadows). Not drawn: ForeignObject, other filter primitives
+// (accepted, so apps using them still render the rest).
 import React, {Component, forwardRef, useEffect, useState} from 'react';
 import {Image as RNImage, Pressable, StyleSheet, processColor} from 'react-native';
 import {SvgView, SvgNode} from '../Libraries/Components/Svg/WebOSSvgNativeComponent.webos.js';

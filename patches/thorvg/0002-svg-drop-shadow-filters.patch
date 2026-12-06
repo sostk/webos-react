@@ -1,0 +1,209 @@
+# ThorVG 1.1.4: SVG drop shadows: feDropShadow, and feOffset + feGaussianBlur chains (with feFlood or
+# feColorMatrix for the colour: the classic recipe and design tools' exports), drawn with
+# SceneEffect::DropShadow. Other filter primitives are still parsed and ignored.
+
+--- a/src/modules/svg/tvgSvgCommon.h
++++ b/src/modules/svg/tvgSvgCommon.h
+@@ -82,6 +82,7 @@
+     Symbol,
+     Filter,
+     GaussianBlur,
++    FilterPrimitive, // feDropShadow, feOffset, feFlood, feColorMatrix (rnwebos patch)
+     Pattern,
+     Unknown
+ };
+@@ -419,6 +420,19 @@
+     bool edgeModeWrap;
+ };
+ 
++// feDropShadow, feOffset, feFlood and feColorMatrix: enough of each to recognise a drop shadow
++enum struct SvgFilterPrimitiveType : uint8_t { DropShadow, Offset, Flood, ColorMatrix };
++struct SvgFilterPrimitiveNode
++{
++    SvgFilterPrimitiveType type;
++    float dx, dy;                  //feDropShadow, feOffset
++    float stdDev;                  //feDropShadow
++    uint8_t r, g, b, a;            //flood-color and flood-opacity (feDropShadow, feFlood)
++    float values[20];              //feColorMatrix type="matrix"
++    bool hasValues;
++    bool sourceAlpha;              //in="SourceAlpha"
++};
++
+ struct SvgFilterNode
+ {
+     Box box;
+@@ -618,6 +632,7 @@
+         SvgTextNode text;
+         SvgFilterNode filter;
+         SvgGaussianBlurNode gaussianBlur;
++        SvgFilterPrimitiveNode filterPrimitive;
+         SvgPatternNode pattern;
+     } node;
+     SvgXmlSpace xmlSpace = SvgXmlSpace::None;
+--- a/src/modules/svg/tvgSvgLoader.cpp
++++ b/src/modules/svg/tvgSvgLoader.cpp
+@@ -1571,6 +1571,47 @@
+ }
+ 
+ 
++static bool _attrParseFilterPrimitiveNode(void* data, const char* key, const char* value)
++{
++    SvgParserContext* ctx = (SvgParserContext*)data;
++    SvgNode* node = ctx->parser->node;
++    auto& p = node->node.filterPrimitive;
++
++    if (STR_AS(key, "id")) {
++        _copyId(&node->id, value);
++    } else if (STR_AS(key, "dx")) {
++        p.dx = toFloat(value, nullptr);
++    } else if (STR_AS(key, "dy")) {
++        p.dy = toFloat(value, nullptr);
++    } else if (STR_AS(key, "stdDeviation")) {
++        p.stdDev = toFloat(value, nullptr);
++    } else if (STR_AS(key, "flood-color")) {
++        _toColor(value, p.r, p.g, p.b, nullptr);
++    } else if (STR_AS(key, "flood-opacity")) {
++        p.a = _toOpacity(value);
++    } else if (STR_AS(key, "in")) {
++        p.sourceAlpha = STR_AS(value, "SourceAlpha");
++    } else if (STR_AS(key, "values")) {
++        auto str = value;
++        char* end = nullptr;
++        int n = 0;
++        while (n < 20) {
++            str = svgUtilSkipWhiteSpace(str, nullptr);
++            while (*str == ',') str = svgUtilSkipWhiteSpace(str + 1, nullptr);
++            if (*str == '\0') break;
++            p.values[n] = toFloat(str, &end);
++            if (end == str) break;
++            str = end;
++            ++n;
++        }
++        p.hasValues = (n == 20);
++    } else if (STR_AS(key, "type")) {
++        if (!STR_AS(value, "matrix")) p.hasValues = false; // saturate, hueRotate, ...: not a shadow's colour
++    } else return _parseStyleAttr(ctx, key, value, false);
++    return true;
++}
++
++
+ static SvgNode* _createNode(SvgNode* parent, SvgNodeType type)
+ {
+     SvgNode* node = tvg::calloc<SvgNode>(1, sizeof(SvgNode));
+@@ -1707,6 +1748,42 @@
+     return ctx->parser->node;
+ }
+ 
++static SvgNode* _createFilterPrimitiveNode(SvgParserContext* ctx, SvgNode* parent, const char* buf, unsigned bufLength, parseAttributes func, SvgFilterPrimitiveType type)
++{
++    ctx->parser->node = _createNode(parent, SvgNodeType::FilterPrimitive);
++    if (!ctx->parser->node) return nullptr;
++
++    ctx->parser->node->style->display = false;
++    auto& p = ctx->parser->node->node.filterPrimitive;
++    p.type = type;
++    p.a = 255; //flood-opacity: 1, flood-color: black
++    if (type == SvgFilterPrimitiveType::DropShadow) p.dx = p.dy = p.stdDev = 2.0f; //the spec's defaults
++
++    func(buf, bufLength, _attrParseFilterPrimitiveNode, ctx);
++
++    return ctx->parser->node;
++}
++
++static SvgNode* _createDropShadowNode(SvgParserContext* ctx, SvgNode* parent, const char* buf, unsigned bufLength, parseAttributes func)
++{
++    return _createFilterPrimitiveNode(ctx, parent, buf, bufLength, func, SvgFilterPrimitiveType::DropShadow);
++}
++
++static SvgNode* _createOffsetNode(SvgParserContext* ctx, SvgNode* parent, const char* buf, unsigned bufLength, parseAttributes func)
++{
++    return _createFilterPrimitiveNode(ctx, parent, buf, bufLength, func, SvgFilterPrimitiveType::Offset);
++}
++
++static SvgNode* _createFloodNode(SvgParserContext* ctx, SvgNode* parent, const char* buf, unsigned bufLength, parseAttributes func)
++{
++    return _createFilterPrimitiveNode(ctx, parent, buf, bufLength, func, SvgFilterPrimitiveType::Flood);
++}
++
++static SvgNode* _createColorMatrixNode(SvgParserContext* ctx, SvgNode* parent, const char* buf, unsigned bufLength, parseAttributes func)
++{
++    return _createFilterPrimitiveNode(ctx, parent, buf, bufLength, func, SvgFilterPrimitiveType::ColorMatrix);
++}
++
+ static SvgNode* _createFilterNode(SvgParserContext* ctx, SvgNode* parent, const char* buf, unsigned bufLength, parseAttributes func)
+ {
+     ctx->parser->node = _createNode(parent, SvgNodeType::Filter);
+@@ -2399,7 +2476,11 @@
+     {"line", sizeof("line"), SvgNodeType::Line, _createLineNode},
+     {"image", sizeof("image"), SvgNodeType::Image, _createImageNode},
+     {"text", sizeof("text"), SvgNodeType::Text, _createTextNode},
+-    {"feGaussianBlur", sizeof("feGaussianBlur"), SvgNodeType::GaussianBlur, _createGaussianBlurNode}};
++    {"feGaussianBlur", sizeof("feGaussianBlur"), SvgNodeType::GaussianBlur, _createGaussianBlurNode},
++    {"feDropShadow", sizeof("feDropShadow"), SvgNodeType::FilterPrimitive, _createDropShadowNode},
++    {"feOffset", sizeof("feOffset"), SvgNodeType::FilterPrimitive, _createOffsetNode},
++    {"feFlood", sizeof("feFlood"), SvgNodeType::FilterPrimitive, _createFloodNode},
++    {"feColorMatrix", sizeof("feColorMatrix"), SvgNodeType::FilterPrimitive, _createColorMatrixNode}};
+ 
+ static constexpr struct
+ {
+--- a/src/modules/svg/tvgSvgBuilder.cpp
++++ b/src/modules/svg/tvgSvgBuilder.cpp
+@@ -482,6 +482,58 @@
+     auto sx = paint->transform().e11;
+     auto sy = paint->transform().e22;
+ 
++    //A drop shadow (rnwebos patch): feDropShadow, or a chain that offsets a blur of the shape and
++    //lays it under it (feOffset + feGaussianBlur, + feFlood / feColorMatrix for its colour, merged
++    //or blended with the SourceGraphic: the classic recipe, and what design tools export). Drawn as
++    //SceneEffect::DropShadow; its colour: feDropShadow's, else the last feFlood that shows, else the
++    //last colour matrix that sets one (not Figma's "hardAlpha" one), else black.
++    {
++        bool shadow = false;
++        float dx = 0, dy = 0, sigma = 0;
++        uint8_t rgba[4] = {0, 0, 0, 255};
++        auto c = filterNode->child.data;
++        for (uint32_t i = 0; i < filterNode->child.count; ++i, ++c) {
++            if ((*c)->type == SvgNodeType::GaussianBlur) {
++                sigma = std::max((*c)->node.gaussianBlur.stdDevX, (*c)->node.gaussianBlur.stdDevY);
++                continue;
++            }
++            if ((*c)->type != SvgNodeType::FilterPrimitive) continue;
++            auto& p = (*c)->node.filterPrimitive;
++            switch (p.type) {
++                case SvgFilterPrimitiveType::DropShadow:
++                    shadow = true; dx = p.dx; dy = p.dy; sigma = p.stdDev;
++                    rgba[0] = p.r; rgba[1] = p.g; rgba[2] = p.b; rgba[3] = p.a;
++                    break;
++                case SvgFilterPrimitiveType::Offset:
++                    shadow = true; dx = p.dx; dy = p.dy;
++                    break;
++                case SvgFilterPrimitiveType::Flood:
++                    if (p.a > 0) { rgba[0] = p.r; rgba[1] = p.g; rgba[2] = p.b; rgba[3] = p.a; }
++                    break;
++                case SvgFilterPrimitiveType::ColorMatrix:
++                    if (p.hasValues && !p.sourceAlpha && p.values[18] <= 1.0f && p.values[18] >= 0.0f) {
++                        auto ch = [](float v) { return (uint8_t)std::min(255.0f, std::max(0.0f, v * 255.0f)); };
++                        rgba[0] = ch(p.values[4]); rgba[1] = ch(p.values[9]); rgba[2] = ch(p.values[14]); rgba[3] = ch(p.values[18]);
++                    }
++                    break;
++            }
++        }
++        if (shadow) {
++            if (!primitiveUserSpace) { dx *= bbox.w; dy *= bbox.h; sigma *= bbox.w; }
++            auto distance = sqrtf(dx * dx + dy * dy);
++            //the effect's angle: 0 points up, clockwise
++            auto angle = distance > 0 ? atan2f(dx, -dy) * 180.0f / MATH_PI : 0.0f;
++            if (angle < 0) angle += 360.0f;
++            scene->add(SceneEffect::DropShadow, (int)rgba[0], (int)rgba[1], (int)rgba[2], (int)rgba[3], (double)angle,
++                       (double)(distance * sx), (double)std::max(0.5f, 1.25f * sigma * sx), 55);
++            scene->add(paint);
++            auto clip = Shape::gen();
++            clip->appendRect(clipBox.x, clipBox.y, clipBox.w, clipBox.h);
++            scene->clip(clip);
++            return scene;
++        }
++    }
++
+     auto child = filterNode->child.data;
+     for (uint32_t i = 0; i < filterNode->child.count; ++i, ++child) {
+         if ((*child)->type == SvgNodeType::GaussianBlur) {

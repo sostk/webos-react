@@ -4,6 +4,7 @@ import {Text as RNText, View} from 'react-native';
 import Svg, {
   Circle, ClipPath, Defs, Ellipse, G, Line, LinearGradient, Mask, Path, Pattern, Polygon, Polyline,
   RadialGradient, Rect, Stop, Symbol, Text, TextPath, TSpan, Use, SvgXml, Image,
+  Filter, FeGaussianBlur, FeDropShadow, FeOffset, FeMerge, FeMergeNode, FeColorMatrix, FeFlood, FeComposite, FeBlend,
 } from 'react-native-svg';
 
 const XML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -37,6 +38,29 @@ function PressTile() {
 
 const tiles = [
   ['press + focus', <PressTile />],
+  ['filters', <>
+    <Defs>
+      <Filter id="blur"><FeGaussianBlur stdDeviation="3" /></Filter>
+      <Filter id="drop" x="-30%" y="-30%" width="160%" height="160%"><FeDropShadow dx="4" dy="4" stdDeviation="2" floodColor="#ff6a3d" /></Filter>
+      <Filter id="classic" x="-30%" y="-30%" width="160%" height="160%">
+        <FeOffset in="SourceAlpha" dx="0" dy="5" result="o" /><FeGaussianBlur in="o" stdDeviation="2" result="b" />
+        <FeColorMatrix in="b" type="matrix" values={[0, 0, 0, 0, 0.3, 0, 0, 0, 0, 0.75, 0, 0, 0, 0, 0.97, 0, 0, 0, 0.9, 0]} result="c" />
+        <FeMerge><FeMergeNode in="c" /><FeMergeNode in="SourceGraphic" /></FeMerge>
+      </Filter>
+      <Filter id="figma" x="-40%" y="-40%" width="180%" height="180%">
+        <FeFlood floodOpacity="0" result="BackgroundImageFix" />
+        <FeColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha" />
+        <FeOffset dx="-4" dy="4" /><FeGaussianBlur stdDeviation="1" />
+        <FeComposite in2="hardAlpha" operator="out" />
+        <FeColorMatrix type="matrix" values="0 0 0 0 0.61 0 0 0 0 0.8 0 0 0 0 0.4 0 0 0 1 0" />
+        <FeBlend mode="normal" in2="BackgroundImageFix" /><FeBlend mode="normal" in="SourceGraphic" />
+      </Filter>
+    </Defs>
+    <Circle cx="25" cy="25" r="16" fill="#4fc3f7" filter="url(#blur)" />
+    <Rect x="58" y="10" width="30" height="30" rx="4" fill="white" filter="url(#drop)" />
+    <Polygon points="25,55 31,70 47,70 34,80 39,95 25,86 11,95 16,80 3,70 19,70" fill="#ffca28" filter="url(#classic)" />
+    <Circle cx="73" cy="73" r="15" fill="white" filter="url(#figma)" />
+  </>],
   ['textPath', <>
     <Defs><Path id="arc" d="M 12 70 A 38 38 0 0 1 88 70" /><Path id="wave" d="M5 88 Q 27 72 50 88 T 95 88" /></Defs>
     <Use href="#arc" stroke="#345" fill="none" />
