@@ -3,7 +3,13 @@
 // platform has a native Blob module (Android, iOS); without one it takes an ArrayBuffer and turns
 // each byte into a character (Latin-1), which garbled every non-ASCII response here.
 import {decodeUtf8} from 'react-native-webos/Libraries/Network/utf8';
-import {fetch, Headers, Request, Response} from './fetch';
+import * as RNFetch from './fetch';
+
+// Plain bindings, undefined until React Native's fetch has loaded: whatwg-fetch reads
+// globalThis.fetch while it loads, whose lazy getter comes back here mid-cycle (as React
+// Native's own exports are then).
+export let fetch, Headers, Request, Response;
+({fetch, Headers, Request, Response} = RNFetch);
 
 for (const C of [Response, Request]) {
   const text = C?.prototype?.text;
@@ -15,5 +21,3 @@ for (const C of [Response, Request]) {
     return Promise.resolve(decodeUtf8(new Uint8Array(this._bodyArrayBuffer)));
   };
 }
-
-export {fetch, Headers, Request, Response};
