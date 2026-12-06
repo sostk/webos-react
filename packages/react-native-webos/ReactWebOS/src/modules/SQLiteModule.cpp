@@ -1,9 +1,9 @@
-// expo-sqlite's native side on webOS: the TurboModule "WebOSSQLite", SQLite (the amalgamation,
-// third_party/sqlite, built in with expo-sqlite's options) behind numbered handles. JS
-// (compat/expo-modules/ExpoSQLite.js) builds expo-sqlite's NativeDatabase, NativeStatement and
-// NativeSession on it. Every call is synchronous, on the JS thread.
+// WebOSSQLite: expo-sqlite's native side (compat/expo-modules/ExpoSQLite.js builds expo-sqlite's
+// NativeDatabase and NativeStatement on it): SQLite behind numbered handles, from the TV's own
+// libsqlite3 through platform/SqliteBridge.cpp (which adds what the TV's version lacks). Every call
+// is synchronous, on the JS thread.
 //
-//   version() -> "3.x.y"
+//   version() -> "3.x.y" (the TV's)          added() -> "json, sqrt, ..." (SQL functions added)
 //   open(path, serialized?) -> db          close(db, finalizeStatements)
 //   exec(db, sql)                           prepare(db, sql) -> statement
 //   run(statement, params, blobParams, asArray) -> {lastInsertRowId, changes, firstRowValues}
@@ -14,13 +14,15 @@
 //   loadExtension(db, path, entryPoint?)
 //   watch(db): record the database's row changes; changes(db) -> [{databaseName,
 //     databaseFilePath, tableName, rowId, typeId}] since the last call
-//   sessionCreate(db, schema) -> session    sessionAttach(session, table | null)
-//   sessionEnable(session, on)   sessionClose(session)   sessionChangeset(session, inverted) -> ArrayBuffer
-//   applyChangeset(db, bytes)    invertChangeset(bytes) -> ArrayBuffer
 //
 // values: a row's columns: INTEGER and REAL as numbers, TEXT as strings, BLOB as Uint8Array, NULL.
 // Errors are thrown as "Error code <n>: <SQLite's message>", as expo-sqlite's Android code words them.
-#include <react-native-webos/NativeModule.h>
+// No sessions: no TV's SQLite has the session extension.
+#include "SQLiteModule.h"
+
+#include "../platform/SqliteBridge.h"
+
+#include <jsi/jsi.h>
 
 #include <cmath>
 #include <cstring>
@@ -34,6 +36,7 @@
 
 using namespace facebook;
 
+namespace rnwebos {
 namespace {
 
 struct Change {
@@ -52,10 +55,6 @@ struct Statement {
   int db = 0;
 };
 
-struct Session {
-  sqlite3_session* session = nullptr;
-  int db = 0;
-};
 
 constexpr size_t kMaxChanges = 100000; // recorded changes JS has not collected (it collects after each call)
 
@@ -65,7 +64,11 @@ std::string errorText(int code, const char* message) {
 
 class SQLiteModule : public react::TurboModule {
  public:
-  explicit SQLiteModule(std::shared_ptr<react::CallInvoker> jsInvoker) : TurboModule("WebOSSQLite", std::move(jsInvoker)) {
+  explicit SQLiteModule(std::shared_ptr<react::CallInvoker> jsInvoker) : TurboModule(kSQLiteModuleName, std::move(jsInvoker)) {
+    def("added", 0, [](jsi::Runtime& rt, TurboModule&, const jsi::Value*, size_t) -> jsi::Value {
+      return jsi::String::createFromUtf8(rt, sqlite::addedFunctions());
+    });
+
     def("version", 0, [](jsi::Runtime& rt, TurboModule&, const jsi::Value*, size_t) -> jsi::Value {
       return jsi::String::createFromAscii(rt, sqlite3_libversion());
     });
@@ -104,14 +107,6 @@ class SQLiteModule : public react::TurboModule {
       Args a{args, count};
       int id = int(a[0].asNumber());
       Database& d = m.database(rt, a[0]);
-      for (auto it = m.sessions_.begin(); it != m.sessions_.end();) { // a session must go before its database
-        if (it->second.db == id) {
-          sqlite3session_delete(it->second.session);
-          it = m.sessions_.erase(it);
-        } else {
-          ++it;
-        }
-      }
       if (a[1].isBool() && a[1].getBool()) {
         for (auto it = m.stmts_.begin(); it != m.stmts_.end();) {
           if (it->second.db == id) {
@@ -288,6 +283,8 @@ class SQLiteModule : public react::TurboModule {
       sqlite3_int64 size = 0;
       unsigned char* data = sqlite3_serialize(d.db, schema.c_str(), &size, 0);
       if (!data) {
+        if (size < 0) // the emulation (platform/SqliteBridge.cpp) failed
+          throw jsi::JSError(rt, errorText(SQLITE_ERROR, ("could not serialize database '" + schema + "'").c_str()));
         if (sqlite3_errcode(d.db) != SQLITE_OK) throw jsi::JSError(rt, errorText(sqlite3_errcode(d.db), sqlite3_errmsg(d.db)));
         return arrayBuffer(rt, nullptr, 0); // an empty database
       }
@@ -359,97 +356,9 @@ class SQLiteModule : public react::TurboModule {
       }
       return out;
     });
-
-    def("sessionCreate", 2, [](jsi::Runtime& rt, TurboModule& tm, const jsi::Value* args, size_t count) -> jsi::Value {
-      [[maybe_unused]] auto& m = static_cast<SQLiteModule&>(tm);
-      Args a{args, count};
-      int dbId = int(a[0].asNumber());
-      sqlite3* db = m.database(rt, a[0]).db;
-      std::string schema = a[1].isString() ? a[1].getString(rt).utf8(rt) : "main";
-      sqlite3_session* session = nullptr;
-      int rc = sqlite3session_create(db, schema.c_str(), &session);
-      if (rc != SQLITE_OK) throw jsi::JSError(rt, errorText(rc, sqlite3_errmsg(db)));
-      int id = m.next_++;
-      m.sessions_[id] = {session, dbId};
-      return id;
-    });
-
-    def("sessionAttach", 2, [](jsi::Runtime& rt, TurboModule& tm, const jsi::Value* args, size_t count) -> jsi::Value {
-      [[maybe_unused]] auto& m = static_cast<SQLiteModule&>(tm);
-      Args a{args, count};
-      Session& s = m.session(rt, a[0]);
-      std::string table = a[1].isString() ? a[1].getString(rt).utf8(rt) : "";
-      int rc = sqlite3session_attach(s.session, a[1].isString() ? table.c_str() : nullptr);
-      if (rc != SQLITE_OK) throw jsi::JSError(rt, errorText(rc, nullptr));
-      return jsi::Value::undefined();
-    });
-
-    def("sessionEnable", 2, [](jsi::Runtime& rt, TurboModule& tm, const jsi::Value* args, size_t count) -> jsi::Value {
-      [[maybe_unused]] auto& m = static_cast<SQLiteModule&>(tm);
-      Args a{args, count};
-      sqlite3session_enable(m.session(rt, a[0]).session, a[1].isBool() && a[1].getBool() ? 1 : 0);
-      return jsi::Value::undefined();
-    });
-
-    def("sessionClose", 1, [](jsi::Runtime& rt, TurboModule& tm, const jsi::Value* args, size_t count) -> jsi::Value {
-      [[maybe_unused]] auto& m = static_cast<SQLiteModule&>(tm);
-      Args a{args, count};
-      int id = int(a[0].asNumber());
-      sqlite3session_delete(m.session(rt, a[0]).session);
-      m.sessions_.erase(id);
-      return jsi::Value::undefined();
-    });
-
-    def("sessionChangeset", 2, [](jsi::Runtime& rt, TurboModule& tm, const jsi::Value* args, size_t count) -> jsi::Value {
-      [[maybe_unused]] auto& m = static_cast<SQLiteModule&>(tm);
-      Args a{args, count};
-      Session& s = m.session(rt, a[0]);
-      int size = 0;
-      void* data = nullptr;
-      int rc = sqlite3session_changeset(s.session, &size, &data);
-      if (rc != SQLITE_OK) throw jsi::JSError(rt, errorText(rc, nullptr));
-      if (a[1].isBool() && a[1].getBool()) {
-        int invertedSize = 0;
-        void* inverted = nullptr;
-        rc = sqlite3changeset_invert(size, data, &invertedSize, &inverted);
-        sqlite3_free(data);
-        if (rc != SQLITE_OK) throw jsi::JSError(rt, errorText(rc, nullptr));
-        size = invertedSize;
-        data = inverted;
-      }
-      jsi::Value out = arrayBuffer(rt, data, size_t(size));
-      sqlite3_free(data);
-      return out;
-    });
-
-    def("applyChangeset", 2, [](jsi::Runtime& rt, TurboModule& tm, const jsi::Value* args, size_t count) -> jsi::Value {
-      [[maybe_unused]] auto& m = static_cast<SQLiteModule&>(tm);
-      Args a{args, count};
-      sqlite3* db = m.database(rt, a[0]).db;
-      auto [data, size] = bytes(rt, a[1]);
-      // on a conflict the changeset's row wins (expo-sqlite does the same)
-      int rc = sqlite3changeset_apply(db, int(size), const_cast<uint8_t*>(data), nullptr,
-          [](void*, int, sqlite3_changeset_iter*) { return SQLITE_CHANGESET_REPLACE; }, nullptr);
-      if (rc != SQLITE_OK) throw jsi::JSError(rt, errorText(rc, sqlite3_errmsg(db)));
-      return jsi::Value::undefined();
-    });
-
-    def("invertChangeset", 1, [](jsi::Runtime& rt, TurboModule& tm, const jsi::Value* args, size_t count) -> jsi::Value {
-      [[maybe_unused]] auto& m = static_cast<SQLiteModule&>(tm);
-      Args a{args, count};
-      auto [data, size] = bytes(rt, a[0]);
-      int invertedSize = 0;
-      void* inverted = nullptr;
-      int rc = sqlite3changeset_invert(int(size), const_cast<uint8_t*>(data), &invertedSize, &inverted);
-      if (rc != SQLITE_OK) throw jsi::JSError(rt, errorText(rc, nullptr));
-      jsi::Value out = arrayBuffer(rt, inverted, size_t(invertedSize));
-      sqlite3_free(inverted);
-      return out;
-    });
   }
 
   ~SQLiteModule() override { // the JS runtime is going (a reload): close what it left open
-    for (auto& [id, s] : sessions_) sqlite3session_delete(s.session);
     for (auto& [id, s] : stmts_) sqlite3_finalize(s.stmt);
     for (auto& [id, d] : dbs_) sqlite3_close_v2(d->db);
   }
@@ -476,12 +385,6 @@ class SQLiteModule : public react::TurboModule {
     if (it == stmts_.end()) throw jsi::JSError(rt, "Access to closed resource");
     return it->second;
   }
-  Session& session(jsi::Runtime& rt, const jsi::Value& id) {
-    auto it = id.isNumber() ? sessions_.find(int(id.getNumber())) : sessions_.end();
-    if (it == sessions_.end()) throw jsi::JSError(rt, "Access to closed resource");
-    return it->second;
-  }
-
   // an ArrayBuffer or a typed array's bytes
   static std::pair<const uint8_t*, size_t> bytes(jsi::Runtime& rt, const jsi::Value& v) {
     if (!v.isObject()) throw jsi::JSError(rt, "Invalid arguments: expected an ArrayBuffer or a Uint8Array");
@@ -559,12 +462,13 @@ class SQLiteModule : public react::TurboModule {
 
   std::map<int, std::unique_ptr<Database>> dbs_;
   std::map<int, Statement> stmts_;
-  std::map<int, Session> sessions_;
   int next_ = 1;
 };
 
 } // namespace
 
-RNW_NATIVE_MODULES({"WebOSSQLite", [](std::shared_ptr<react::CallInvoker> jsInvoker) -> std::shared_ptr<react::TurboModule> {
-  return std::make_shared<SQLiteModule>(jsInvoker);
-}})
+std::shared_ptr<react::TurboModule> createSQLiteModule(std::shared_ptr<react::CallInvoker> jsInvoker) {
+  return std::make_shared<SQLiteModule>(std::move(jsInvoker));
+}
+
+} // namespace rnwebos

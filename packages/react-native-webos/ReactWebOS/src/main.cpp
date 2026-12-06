@@ -6,6 +6,7 @@
 // output goes to /tmp/<binary>.log.
 #include "platform/CrashReport.h"
 #include "modules/IntlModule.h"
+#include "modules/SQLiteModule.h"
 #include "platform/ModuleLoader.h"
 #include "modules/NetInfoModule.h"
 #include <react/renderer/scheduler/SurfaceDelegate.h>
@@ -317,6 +318,8 @@ std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, 
           return std::make_shared<rnwebos::LegacyAsyncStorageModule>(jsInvoker);
         if (name == rnwebos::IntlModule::kModuleName)
           return std::make_shared<rnwebos::IntlModule>(jsInvoker);
+        if (name == rnwebos::kSQLiteModuleName)
+          return rnwebos::createSQLiteModule(jsInvoker);
         if (name == rnwebos::NetInfoModule::kModuleName)
           return std::make_shared<rnwebos::NetInfoModule>(jsInvoker, [](std::string json) {
             if (g_host && *g_host)

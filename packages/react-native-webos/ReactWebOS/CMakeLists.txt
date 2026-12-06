@@ -15,6 +15,10 @@ set_source_files_properties(src/platform/IcuBridge.cpp src/modules/IntlModule.cp
   INCLUDE_DIRECTORIES "${RNW_THIRD_PARTY_DIR}/icu/include"
   COMPILE_DEFINITIONS "U_DISABLE_RENAMING=1;U_SHOW_CPLUSPLUS_API=0;U_HIDE_DRAFT_API=1;UCHAR_TYPE=char16_t")
 target_include_directories(rnwebos PRIVATE src)
+# SQLite's public header for the bridge to the TV's own libsqlite3 (platform/SqliteBridge.cpp), and
+# nlohmann/json for the JSON functions it adds
+set_source_files_properties(src/platform/SqliteBridge.cpp src/modules/SQLiteModule.cpp PROPERTIES
+  INCLUDE_DIRECTORIES "${RNW_THIRD_PARTY_DIR}/sqlite;${REACT_THIRD_PARTY_NDK_DIR}/nlohmann_json/include")
 # ThorVG's C API header only: libthorvg.so is loaded at runtime (render/LottieRenderer)
 target_include_directories(rnwebos PRIVATE ${RNW_THIRD_PARTY_DIR}/thorvg/src/bindings/capi)
 # TV-ABI headers (SDL 2.0.4, GLES2) ahead of the sysroot's newer copies; link the TV's own libraries,
