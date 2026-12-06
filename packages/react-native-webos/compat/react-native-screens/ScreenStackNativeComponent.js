@@ -8,12 +8,13 @@
 // Like the native stack it also hosts each screen's header (ScreenStackHeaderConfigNativeComponent.js;
 // an opaque one moves the screen down), takes its back arrow to the screen's
 // onHeaderBackButtonClicked, and sends the screens' appear / disappear events, which
-// react-navigation turns into transitionStart/End. Each Screen (ScreenNativeComponent.js) hands
+// react-navigation turns into transitionStart/End. Reanimated's shared element transitions learn
+// from it which screen is leaving (StackScreenContext), and a pop waits for their flights. Each Screen (ScreenNativeComponent.js) hands
 // its props to the stack through the header host context.
 // Swapped in by react-native-webos/metro.
 import React, {forwardRef, useEffect, useRef, useState} from 'react';
 import {Animated, Easing, StyleSheet, View} from 'react-native';
-import {HeaderHostContext} from './context';
+import {HeaderHostContext, sharedFlights, StackScreenContext} from './context';
 
 const DURATION = 250;
 
@@ -107,9 +108,12 @@ const ScreenStack = forwardRef(function ScreenStack({children, style, onFinishTr
     const anim = Animated.timing(t.progress, {toValue: t.push ? 1 : 0, duration: DURATION, easing: Easing.out(Easing.cubic), useNativeDriver: false});
     anim.start(({finished}) => {
       if (!finished) return;
-      send(going, 'onDisappear');
-      send(appearing, 'onAppear');
-      setT(cur => (cur === t ? null : cur));
+      // (a leaving screen stays until its shared elements have flown back)
+      sharedFlights.whenDone(() => {
+        send(going, 'onDisappear');
+        send(appearing, 'onAppear');
+        setT(cur => (cur === t ? null : cur));
+      });
     });
     return () => anim.stop();
   }, [t]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -127,7 +131,9 @@ const ScreenStack = forwardRef(function ScreenStack({children, style, onFinishTr
           <Animated.View key={screen.key} collapsable={false} pointerEvents={leaving ? 'none' : 'box-none'}
             style={[StyleSheet.absoluteFill, !visible && styles.hidden, moving && motion(t.kind, t.progress, size.w, size.h)]}>
             <View style={[StyleSheet.absoluteFill, insets[screen.key] > 0 && {top: insets[screen.key]}]} pointerEvents="box-none">
-              <HeaderHostContext.Provider value={host(screen.key, i)}>{screen}</HeaderHostContext.Provider>
+              <StackScreenContext.Provider value={screenContext(screen.key, leaving)}>
+                <HeaderHostContext.Provider value={host(screen.key, i)}>{screen}</HeaderHostContext.Provider>
+              </StackScreenContext.Provider>
             </View>
           </Animated.View>
         );
@@ -137,5 +143,17 @@ const ScreenStack = forwardRef(function ScreenStack({children, style, onFinishTr
 });
 
 const styles = StyleSheet.create({hidden: {opacity: 0}});
+// one context value per screen and state, so screens re-render only when theirs changes
+const contexts = new Map();
+function screenContext(key, leaving) {
+  const k = `${leaving ? 1 : 0}${key}`;
+  let c = contexts.get(k);
+  if (!c) {
+    c = {key, leaving};
+    contexts.set(k, c);
+    if (contexts.size > 200) contexts.delete(contexts.keys().next().value);
+  }
+  return c;
+}
 
 export default ScreenStack;

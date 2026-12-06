@@ -20,7 +20,10 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
 - An exiting view is kept as a static copy of its last frame: only its opacity, transform and
   background colour animate; it takes no focus or touches. A Lottie, SVG or video inside it is
   not drawn while it leaves.
-- Shared element transitions (`sharedTransitionTag`) are accepted and not played.
+- Shared element transitions (`sharedTransitionTag`) play between native-stack screens (push and
+  pop), as a frame animation of the view: its content is scaled, as for size changes above.
+  `SharedTransition.duration()` and `custom()` are followed; `progressAnimation` and gestures
+  that drive a transition are not (the remote has no swipe back).
 
 ## Painter
 

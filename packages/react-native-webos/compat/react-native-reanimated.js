@@ -15,7 +15,8 @@
 // imports swapped for this file's by react-native-webos/metro), played as below (see
 // "Layout animations"). Not: shared element transitions.
 'use strict';
-import React, {forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
+import React, {forwardRef, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState} from 'react';
+import {sharedFlights, StackScreenContext} from './react-native-screens/context';
 import {
   Dimensions,
   StyleSheet,
@@ -734,6 +735,8 @@ export function createAnimatedComponent(Component, options) {
     const rest = {...props};
     for (const p of LAYOUT_PROPS) delete rest[p];
     view.props = props;
+    const screen = useContext(StackScreenContext);
+    view.screen = screen;
     // a view that leaves with an animation keeps its children with it: React Native flattens a
     // view that only paints into its parent (its children then siblings), and the runtime keeps
     // what the removed view holds
@@ -823,7 +826,13 @@ export function createAnimatedComponent(Component, options) {
         else m.stop();
       }
       if (props.layout) view.frame = measureNode(host.current);
+      if (props.sharedTransitionTag != null) sharedMounted(view);
     }, []);
+    // a pop takes this view's screen away: it flies back to its counterpart under it
+    const leaving = !!screen?.leaving;
+    useLayoutEffect(() => {
+      if (leaving && view.props.sharedTransitionTag != null) sharedLeaving(view);
+    }, [leaving]);
     const exiting = !!props.exiting;
     useLayoutEffect(() => {
       if (exiting) command(nodeOf(host.current), 'rnwExiting', [true]);
@@ -833,6 +842,7 @@ export function createAnimatedComponent(Component, options) {
     useLayoutEffect(() => () => {
       view.entering?.stop();
       view.layout?.stop();
+      sharedUnmounted(view);
       if (view.markedExiting && view.props.exiting) playExiting(view.props.exiting, host.current);
     }, []);
     useEffect(() => () => {
@@ -984,7 +994,7 @@ export function stopMapper(id) {
 // before layout, then measured), then the view's style again. exiting: the runtime keeps the
 // removed view on screen as a ghost (GLMountingManager), animated by rnwGhost commands of its
 // opacity, transform and backgroundColor. layout: when onLayout reports a new frame (it shows
-// there for a frame first).
+// there for a frame first). Shared element transitions: see sharedMounted below.
 
 const ZERO_FRAME = {x: 0, y: 0, width: 0, height: 0, pageX: 0, pageY: 0};
 
@@ -1072,9 +1082,11 @@ class Motion {
     const spec = this.spec(frame, null);
     this.values.update(spec.initialValues ?? {}, true);
   }
-  begin(frame, prev) {
+  // frame: where it goes (the builder's target), prev: where it comes from, base: where the view is
+  // laid out (the frame its translate and scale are from; default: frame)
+  begin(frame, prev, base) {
     const spec = this.spec(frame, prev);
-    this.frame = frame;
+    this.frame = base ?? frame;
     this.callback = spec.callback;
     const initial = spec.initialValues ?? {};
     this.values.update(initial, true);
@@ -1084,7 +1096,8 @@ class Motion {
     requestFrame();
   }
   current() {
-    return motionStyle(this.values.current(), this.frame);
+    const st = motionStyle(this.values.current(), this.frame);
+    return this.track ? untracked(st, this) : st;
   }
   finish(finished) {
     if (this.done) return;
@@ -1099,7 +1112,7 @@ class Motion {
   }
 }
 
-const activeMotions = view => [view.entering, view.layout].filter(m => m && !m.done);
+const activeMotions = view => [view.entering, view.layout, view.shared].filter(m => m && !m.done);
 
 // the shadow node of a host component's public instance (React Native's getNodeFromPublicInstance)
 function nodeOf(instance) {
@@ -1166,6 +1179,123 @@ function shownFrame(m, f) {
   return {...f, x: r.originX ?? f.x, y: r.originY ?? f.y, width: r.width ?? f.width, height: r.height ?? f.height};
 }
 
+// ---------------------------------------------------------------------------------------------
+// Shared element transitions (sharedTransitionTag) between native-stack screens. A view that
+// mounts with the tag of a view on another screen (a push) flies from where that one is to its
+// own place; when a pop takes its screen (StackScreenContext.leaving) it flies back to the one
+// on the screen under it, and the stack keeps the leaving screen until it lands
+// (sharedFlights). Its counterpart is hidden meanwhile. The flight is a layout motion
+// (sharedTransitionStyle, a SharedTransition: by default the frame, 500 ms) whose path is
+// across the screen: the movement of its screen (the stack's slide) is taken out every frame.
+
+const sharedViews = new Map(); // tag -> views with it, in mount order
+
+function sharedPeer(view) {
+  let peer = null;
+  for (const v of sharedViews.get(view.props.sharedTransitionTag) ?? [])
+    if (v !== view && v.host.current && !v.screen?.leaving && v.screen?.key !== view.screen?.key) peer = v;
+  return peer;
+}
+function sharedMounted(view) {
+  const tag = view.props.sharedTransitionTag;
+  view.sharedTag = tag;
+  if (!sharedViews.has(tag)) sharedViews.set(tag, new Set());
+  const peer = view.screen && !view.screen.leaving ? sharedPeer(view) : null;
+  sharedViews.get(tag).add(view);
+  if (!peer) return;
+  const to = measureNode(view.host.current), from = measureNode(peer.host.current);
+  if (to && from) fly(view, to, from, to, peer, true);
+}
+function sharedLeaving(view) {
+  const peer = sharedPeer(view);
+  if (!peer) return;
+  const base = measureNode(view.host.current), to = measureNode(peer.host.current);
+  if (base && to) fly(view, base, base, to, peer, false);
+}
+function sharedUnmounted(view) {
+  view.shared?.stop();
+  const set = sharedViews.get(view.sharedTag);
+  if (!set) return;
+  set.delete(view);
+  if (!set.size) sharedViews.delete(view.sharedTag);
+}
+
+// view (laid out at base) flies from `from` to `to`; peer hidden until it lands. restore: give the
+// view its style back after (not when it leaves with its screen: it would show where it was)
+function fly(view, base, from, to, peer, restore) {
+  const fn = builderOf(view.props.sharedTransitionStyle ?? view.props.sharedTransition ?? SharedTransition);
+  if (!fn) return;
+  view.shared?.stop();
+  const m = new Motion(fn, 'layout', view);
+  m.track = view.host;
+  const hidden = peer.host.current;
+  hidden?.setNativeProps?.({style: {opacity: 0}});
+  sharedFlights.start();
+  m.onDone = () => {
+    if (restore) restoreStyle(view, m);
+    if (peer.host.current === hidden && hidden?.setNativeProps) {
+      hidden.setNativeProps({style: {opacity: StyleSheet.flatten(peer.baseStyle)?.opacity ?? 1}});
+      peer.markDirty();
+    }
+    sharedFlights.end();
+  };
+  view.shared = m;
+  m.begin(to, from, base);
+  view.markDirty();
+}
+
+// a motion's style with its view's ancestors' movement taken out: where the view shows (its
+// rect with transforms) less where it is laid out and the translate given it last frame is how
+// far the screen it is on has moved
+function untracked(st, m) {
+  const node = nodeOf(m.track.current);
+  const um = global.nativeFabricUIManager;
+  const shown = node && um?.getBoundingClientRect?.(node, true), laid = node && um?.getBoundingClientRect?.(node, false);
+  const t = st.transform ?? [];
+  let mx = 0, my = 0;
+  for (const e of t) { mx += e?.translateX ?? 0; my += e?.translateY ?? 0; }
+  let ax = 0, ay = 0;
+  if (Array.isArray(shown) && Array.isArray(laid) && m.shift) {
+    ax = shown[0] + shown[2] / 2 - (laid[0] + laid[2] / 2) - m.shift.x;
+    ay = shown[1] + shown[3] / 2 - (laid[1] + laid[3] / 2) - m.shift.y;
+  }
+  m.shift = {x: mx - ax, y: my - ay};
+  return {...st, transform: [{translateX: -ax}, {translateY: -ay}, ...t]};
+}
+
+// SharedTransition (sharedTransitionStyle): the frame from the counterpart's to the view's own,
+// withTiming over duration (500 ms), or custom(values => animations) with Reanimated's values
+// (currentOriginX/Y, currentWidth/Height, targetOriginX/Y, targetWidth/Height, ...). Other
+// methods (progressAnimation, defaultTransitionType, reduceMotion, springify) are accepted.
+function sharedTransition(state) {
+  const api = {
+    duration: ms => sharedTransition({...state, duration: ms}),
+    custom: fn => sharedTransition({...state, custom: fn}),
+    getDuration: () => state.duration,
+    build: () => values => {
+      const initialValues = {originX: values.currentOriginX, originY: values.currentOriginY,
+        width: values.currentWidth, height: values.currentHeight};
+      const timing = v => withTiming(v, {duration: state.duration});
+      const animations = state.custom ? (state.custom(values) ?? {}) : {originX: timing(values.targetOriginX),
+        originY: timing(values.targetOriginY), width: timing(values.targetWidth), height: timing(values.targetHeight)};
+      return {initialValues, animations};
+    },
+  };
+  const proxy = new Proxy(function () {}, {
+    get(t, prop) {
+      if (prop in api) return api[prop];
+      if (prop === 'name' || prop === 'displayName') return 'SharedTransition';
+      if (prop === 'createInstance') return () => proxy;
+      if (typeof prop === 'symbol' || prop === 'then' || prop === 'prototype') return t[prop];
+      return () => proxy;
+    },
+    construct: () => proxy,
+    apply: () => proxy,
+  });
+  return proxy;
+}
+export const SharedTransition = sharedTransition({duration: 500, custom: null});
+
 // exiting: the removed view's ghost, animated by commands (the node outlives the view)
 function playExiting(config, instance) {
   const node = nodeOf(instance);
@@ -1204,24 +1334,7 @@ export {BaseAnimationBuilder, ComplexAnimationBuilder, Keyframe} from 'react-nat
 export * from 'react-native-reanimated/lib/module/layoutReanimation/defaultAnimations/index.js';
 export * from 'react-native-reanimated/lib/module/layoutReanimation/defaultTransitions/index.js';
 
-// shared element transitions: accepted (builders chain) and not played
-function layoutAnimation(name) {
-  const target = function () {};
-  const proxy = new Proxy(target, {
-    get(t, prop) {
-      if (prop === 'name' || prop === 'displayName') return name;
-      if (prop === 'build') return () => () => ({initialValues: {}, animations: {}});
-      if (prop === 'getDuration') return () => 0;
-      if (prop === 'createInstance') return () => proxy;
-      if (typeof prop === 'symbol' || prop === 'then' || prop === 'prototype') return t[prop];
-      return () => proxy;
-    },
-    construct: () => proxy,
-    apply: () => proxy,
-  });
-  return proxy;
-}
-export const SharedTransition = layoutAnimation('SharedTransition');
+
 
 export const LayoutAnimationConfig = ({children}) => children ?? null;
 export const SharedTransitionBoundary = ({children}) => children ?? null;
