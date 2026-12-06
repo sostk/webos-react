@@ -1,7 +1,8 @@
 // Expo's smaller native modules on webOS, answered from the TV (react-native-webos's
 // PlatformConstants, Intl from the TV's ICU) and the runtime. Each is made when an Expo package
 // first asks for it (index.js); Expo's own JS for the package runs on top.
-import {DevSettings, Platform, TurboModuleRegistry} from 'react-native';
+import {DevSettings, Linking, Platform, TurboModuleRegistry} from 'react-native';
+import {urlFromLaunchParams} from '../../Libraries/Linking/NativeLinkingManager.webos';
 import {activateKeepAwake, deactivateKeepAwake} from '../../keepAwake';
 import * as Localize from '../react-native-localize';
 import {download, fs, NativeFS, directories, toPath, toUri, unavailable} from './common';
@@ -200,6 +201,68 @@ export const ExpoScreenOrientation = () => makeModule('ExpoScreenOrientation', {
   async getPlatformOrientationLockAsync() { return null; },
   async getOrientationAsync() { return 3; }, // Orientation.LANDSCAPE_LEFT
   async supportsOrientationLockAsync() { return false; },
+});
+
+// expo-linking: the URL the app was launched with (its launch parameters' contentTarget, target or
+// url, as Linking.getInitialURL), and the ones it is relaunched with ('onURLReceived')
+let initialUrlCleared = false;
+export const ExpoLinking = () => {
+  let subscription = null;
+  const m = makeModule('ExpoLinking', {
+    getLinkingURL() {
+      if (initialUrlCleared) return null;
+      try {
+        return urlFromLaunchParams(JSON.parse(NativeApp?.getLaunchParams?.() ?? '{}')) ?? null;
+      } catch {
+        return null;
+      }
+    },
+    clearInitialURL() { initialUrlCleared = true; },
+    startObserving(event) {
+      if (event === 'onURLReceived' && !subscription) subscription = Linking.addEventListener('url', ({url}) => m.emit('onURLReceived', {url}));
+    },
+    stopObserving(event) {
+      if (event === 'onURLReceived') { subscription?.remove(); subscription = null; }
+    },
+  });
+  return m;
+};
+
+// expo-web-browser: the TV's web browser app opens the page; the app doesn't hear back from it
+// (no in-app browser, so no auth sessions)
+export const ExpoWebBrowser = () => makeModule('ExpoWebBrowser', {
+  async openBrowserAsync(url) { await Linking.openURL(url); return {type: 'opened'}; },
+  dismissBrowser() { return {type: 'dismiss'}; },
+  async openAuthSessionAsync() { throw unavailable('ExpoWebBrowser', 'openAuthSessionAsync'); },
+  dismissAuthSession() {},
+  maybeCompleteAuthSession() { return {type: 'failed', message: 'Auth sessions are not available on webos'}; },
+  async warmUpAsync() { return {}; },
+  async coolDownAsync() { return {}; },
+  async mayInitWithUrlAsync() { return {}; },
+  async getCustomTabsSupportingBrowsersAsync() {
+    return {browserPackages: [], defaultBrowserPackage: null, servicePackages: [], preferredBrowserPackage: null};
+  },
+});
+
+// expo-system-ui: the root background colour is kept (the app paints its own views). It comes
+// as processColor's 0xAARRGGBB and goes back as '#RRGGBB' ('#RRGGBBAA' if not opaque), as on Android.
+let systemBackground = null;
+const hex = n => n.toString(16).padStart(2, '0').toUpperCase();
+export const ExpoSystemUI = () => makeModule('ExpoSystemUI', {
+  async getBackgroundColorAsync() {
+    if (typeof systemBackground !== 'number') return systemBackground;
+    const c = systemBackground >>> 0, a = c >>> 24;
+    return `#${hex((c >> 16) & 255)}${hex((c >> 8) & 255)}${hex(c & 255)}${a === 255 ? '' : hex(a)}`;
+  },
+  async setBackgroundColorAsync(color) { systemBackground = color ?? null; },
+});
+
+// expo-splash-screen: the runtime shows the app's first frame directly (no splash to hold or hide)
+export const ExpoSplashScreen = () => makeModule('ExpoSplashScreen', {
+  hide() {},
+  async hideAsync() {},
+  async preventAutoHideAsync() { return false; },
+  setOptions() {},
 });
 
 // expo's reloadAppAsync: the runtime reloads only from Metro (a dev build)

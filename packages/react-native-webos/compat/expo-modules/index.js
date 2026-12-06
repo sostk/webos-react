@@ -15,6 +15,10 @@ const MODULES = {
   ExpoApplication: M.ExpoApplication,
   ExpoHaptics: M.ExpoHaptics,
   ExpoScreenOrientation: M.ExpoScreenOrientation,
+  ExpoLinking: M.ExpoLinking,
+  ExpoWebBrowser: M.ExpoWebBrowser,
+  ExpoSystemUI: M.ExpoSystemUI,
+  ExpoSplashScreen: M.ExpoSplashScreen,
   FileSystem,
   ExponentFileSystem,
 };

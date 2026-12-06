@@ -14,9 +14,13 @@ import * as Haptics from 'expo-haptics';
 import {Image} from 'expo-image';
 import {activateKeepAwakeAsync, deactivateKeepAwake} from 'expo-keep-awake';
 import {LinearGradient} from 'expo-linear-gradient';
+import * as Linking from 'expo-linking';
 import * as Localization from 'expo-localization';
 import * as ScreenOrientation from 'expo-screen-orientation';
+import * as SplashScreen from 'expo-splash-screen';
 import {StatusBar} from 'expo-status-bar';
+import * as SystemUI from 'expo-system-ui';
+import * as WebBrowser from 'expo-web-browser';
 import React, {useEffect, useState} from 'react';
 import {ScrollView, StyleSheet, Text, View} from 'react-native';
 
@@ -100,6 +104,23 @@ const CHECKS = [
   ['haptics', async () => {
     await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     await Haptics.selectionAsync();
+    return null;
+  }],
+  ['linking', async () => {
+    const sub = Linking.addEventListener('url', () => {});
+    sub.remove();
+    const url = Linking.parse('expowebos://item/7?x=1');
+    return eq(Linking.getLinkingURL(), null) ?? eq(url.hostname, 'item') ?? eq(url.path, '7') ?? eq(url.queryParams?.x, '1');
+  }],
+  ['web-browser', async () => eq(typeof WebBrowser.openBrowserAsync, 'function') ??
+    eq((await WebBrowser.getCustomTabsSupportingBrowsersAsync()).browserPackages.length, 0)],
+  ['system-ui', async () => {
+    await SystemUI.setBackgroundColorAsync('#1b1f3b');
+    return eq(await SystemUI.getBackgroundColorAsync(), '#1B1F3B');
+  }],
+  ['splash-screen', async () => {
+    await SplashScreen.preventAutoHideAsync();
+    await SplashScreen.hideAsync();
     return null;
   }],
   ['screen-orientation', async () => {
