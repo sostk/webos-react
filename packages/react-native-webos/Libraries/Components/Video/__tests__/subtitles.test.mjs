@@ -96,6 +96,8 @@ test("the TV's caption style", () => {
   assert.deepEqual(S.captionStyle({captionStyle: 'manual', captionEdgeType: 'uniform', captionEdgeColor: 'red',
     captionTextOpacity: 'translucent'}).edge, {type: 'uniform', color: 'rgba(255,0,0,0.5)'});
   assert.equal(S.captionStyle({captionStyle: 'manual', captionEdgeType: 'none'}).edge, undefined);
+  assert.equal(S.captionStyle({captionStyle: 'manual', captionFont: 'font6'}).fontFamily, 'cursive');
+  assert.equal(S.captionStyle({captionStyle: 'manual', captionFont: 'font0'}).fontFamily, undefined);
 });
 
 test('caption edges', () => {

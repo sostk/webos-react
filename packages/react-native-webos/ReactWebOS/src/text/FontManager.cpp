@@ -241,6 +241,26 @@ int FontManager::resolve(const FontRequest& req) {
   }
   for (const char* n : {"LG_Smart_UI-Regular.ttf", "LG_Display-Regular.ttf", "DroidSans.ttf", "DroidSansFallback.ttf"})
     sys.push_back({dir + n, wantBold, wantItalic});
+  // Android's generic families, from the TV's own fonts (the caption fonts among them: Android's
+  // caption styles name these families), ahead of the default face; emboldened/slanted as asked.
+  static const std::pair<const char*, std::vector<const char*>> kGeneric[] = {
+      {"serif", {"Tinos-Regular.ttf", "DroidSerif-Regular.ttf", "font2_timesnewroman.ttf"}},
+      {"monospace", {"DroidSansMono.ttf", "font3_helvetica.ttf"}},
+      {"serif-monospace", {"font1_courier.ttf", "DroidSansMono.ttf"}},
+      {"casual", {"font5_casual.ttf"}},
+      {"cursive", {"font6_cursive.ttf"}},
+      {"sans-serif-smallcaps", {"font7_smallcapital.ttf"}},
+  };
+  const std::string fam = lower(req.family);
+  std::vector<Cand> generic;
+  if (fam == "sans-serif-condensed") {
+    generic.push_back({dir + "LG_Smart_UI_Condensed-" + lgWeightName(req.weight) + ".ttf", false, wantItalic});
+    generic.push_back({dir + "LG_Smart_UI_Condensed-Regular.ttf", wantBold, wantItalic});
+  }
+  for (const auto& [name, files] : kGeneric)
+    if (fam == name)
+      for (const char* n : files) generic.push_back({dir + n, wantBold, wantItalic});
+  sys.insert(sys.begin(), generic.begin(), generic.end());
 
   int face = -1;
   for (auto& c : candidates)

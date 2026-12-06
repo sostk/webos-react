@@ -307,9 +307,13 @@ export function createCueLoader(track, onCues, onError, opts = {}) {
 
 // The TV's caption style (Settings > Accessibility > Closed captions, category 'caption') as a
 // subtitleStyle, when the user chose a manual style ({} for 'auto'): size, text and background
-// colour and opacity, and the text's edge ({type, color}; drawn by captionEdge()).
+// colour and opacity, the text's edge ({type, color}; drawn by captionEdge()) and font.
 export const CAPTION_KEYS = ['captionStyle', 'captionSize', 'captionTextColor', 'captionTextOpacity', 'captionBgColor',
-  'captionBgOpacity', 'captionEdgeType', 'captionEdgeColor'];
+  'captionBgOpacity', 'captionEdgeType', 'captionEdgeColor', 'captionFont'];
+// captionFont font1..font7 (CEA-708's fonts; font0 is the default): the families Android's
+// caption styles name, which the runtime draws with the TV's own caption fonts
+const CAPTION_FONTS = {font1: 'serif-monospace', font2: 'serif', font3: 'monospace', font4: 'sans-serif',
+  font5: 'casual', font6: 'cursive', font7: 'sans-serif-smallcaps'};
 const CAPTION_COLORS = {white: [255, 255, 255], black: [0, 0, 0], red: [255, 0, 0], green: [0, 255, 0], blue: [0, 0, 255],
   cyan: [0, 255, 255], magenta: [255, 0, 255], yellow: [255, 255, 0]};
 const CAPTION_OPACITY = {solid: 1, flash: 1, translucent: 0.5, transparent: 0};
@@ -326,6 +330,7 @@ export function captionStyle(settings) {
     color: rgba(settings.captionTextColor, settings.captionTextOpacity, CAPTION_COLORS.white),
     backgroundColor: rgba(settings.captionBgColor, settings.captionBgOpacity, CAPTION_COLORS.black),
   };
+  if (CAPTION_FONTS[settings.captionFont]) style.fontFamily = CAPTION_FONTS[settings.captionFont];
   if (CAPTION_EDGES.includes(settings.captionEdgeType)) {
     // the edge is as opaque as the text
     style.edge = {type: settings.captionEdgeType, color: rgba(settings.captionEdgeColor, settings.captionTextOpacity, CAPTION_COLORS.black)};

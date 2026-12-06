@@ -12,7 +12,7 @@
 //          textTracks={[{title, language, type: 'text/vtt' | 'application/x-subrip', uri}]}
 //          selectedTextTrack={{type: 'system' | 'disabled' | 'index' | 'language' | 'title', value}}
 //          onTextTracks={({textTracks}) => ...} onTextTrackDataChanged={({subtitleTracks}) => ...}
-//          subtitleStyle={{fontSize, paddingTop, paddingBottom, paddingLeft, paddingRight, opacity,
+//          subtitleStyle={{fontSize, fontFamily, paddingTop, paddingBottom, paddingLeft, paddingRight, opacity,
 //                          subtitlesFollowVideo, color, backgroundColor,
 //                          textShadowColor, textShadowOffset, textShadowRadius}} />
 //   (the TV's own caption style, when the user set one, applies under subtitleStyle)
@@ -105,7 +105,7 @@ function pictureRect(view, source, resizeMode) {
 // outline's, offset, and one per text shadow after the first (a text has one).
 function CueText({lines, style, fontSize, textAlign = 'center'}) {
   const color = style.color ?? '#fff';
-  const text = {color, fontSize, lineHeight: Math.round(fontSize * 1.3), textAlign};
+  const text = {color, fontSize, lineHeight: Math.round(fontSize * 1.3), textAlign, fontFamily: style.fontFamily};
   const content = lines.map((runs, i) => (
     <Text key={i}>
       {i > 0 ? '\n' : ''}
