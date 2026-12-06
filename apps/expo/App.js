@@ -6,6 +6,7 @@ import * as Application from 'expo-application';
 import {Asset} from 'expo-asset';
 import {BlurView} from 'expo-blur';
 import Constants, {ExecutionEnvironment} from 'expo-constants';
+import * as Crypto from 'expo-crypto';
 import * as Device from 'expo-device';
 import {Directory, File, Paths} from 'expo-file-system';
 import * as LegacyFS from 'expo-file-system/legacy';
@@ -17,6 +18,7 @@ import {LinearGradient} from 'expo-linear-gradient';
 import * as Linking from 'expo-linking';
 import * as Localization from 'expo-localization';
 import * as ScreenOrientation from 'expo-screen-orientation';
+import * as SecureStore from 'expo-secure-store';
 import * as SplashScreen from 'expo-splash-screen';
 import {StatusBar} from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
@@ -124,10 +126,35 @@ const CHECKS = [
     await SplashScreen.hideAsync();
     return null;
   }],
+  ['crypto', async () => {
+    const {CryptoDigestAlgorithm: A, CryptoEncoding: E} = Crypto;
+    const sha384 = Array.from(new Uint8Array(await Crypto.digest(A.SHA384, new Uint8Array([1, 2, 3, 4, 5]))).slice(0, 8),
+      b => b.toString(16).padStart(2, '0')).join('');
+    return eq(await Crypto.digestStringAsync(A.SHA256, 'abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad') ??
+      eq(await Crypto.digestStringAsync(A.MD5, 'abc'), '900150983cd24fb0d6963f7d28e17f72') ??
+      eq(await Crypto.digestStringAsync(A.SHA1, 'abc', {encoding: E.BASE64}), 'qZk+NkcGgWq6PiVxeFDCbJzQ2J0=') ??
+      eq(await Crypto.digestStringAsync(A.SHA512, 'héllo wörld 👋'), 'f397f5063902e9e315399c80e124e5d37ec63cf94f015e33c39de976427373ea6868aab2305598b4c6a59625f8bb0731ae51757c20aeac03a6fdc67db8e43bd2') ??
+      eq(sha384, 'd88875db0f77aad8') ??
+      eq(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(Crypto.randomUUID()), true) ??
+      eq(Crypto.getRandomBytes(32).length, 32) ?? eq(Crypto.getRandomValues(new Uint32Array(4)).some(v => v !== 0), true);
+  }],
+  ['secure-store', async () => {
+    const launches = Number(SecureStore.getItem('launches') ?? 0) + 1; // kept across launches
+    SecureStore.setItem('launches', String(launches));
+    console.log(`EXPO secure-store launch ${launches}`);
+    await SecureStore.setItemAsync('token', 'abc-123');
+    await SecureStore.setItemAsync('token', 'other', {keychainService: 'second'});
+    const a = await SecureStore.getItemAsync('token');
+    const b = SecureStore.getItem('token', {keychainService: 'second'});
+    await SecureStore.deleteItemAsync('token');
+    return eq(a, 'abc-123') ?? eq(b, 'other') ?? eq(await SecureStore.getItemAsync('token'), null) ??
+      eq(await SecureStore.getItemAsync('token', {keychainService: 'second'}), 'other') ??
+      eq(SecureStore.canUseBiometricAuthentication(), false);
+  }],
   ['video', async () => {
     const player = videoPlayer;
     const when = (event, test = () => true, ms = 30000) => new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { sub.remove(); reject(new Error(`no ${event} in ${ms / 1000} s (status ${player.status})`)); }, ms);
+      const timer = setTimeout(() => { sub.remove(); reject(new Error(`no ${event} in ${ms / 1000} s (status ${player.status}${error ? `: ${error}` : ''})`)); }, ms);
       const sub = player.addListener(event, payload => {
         if (!test(payload)) return;
         clearTimeout(timer);
@@ -135,6 +162,8 @@ const CHECKS = [
         resolve(payload);
       });
     });
+    let error = null;
+    const errors = player.addListener('statusChange', e => { if (e.error) error = e.error.message; });
     const loaded = player.status === 'readyToPlay' ? {duration: player.duration} : await when('sourceLoad');
     if (!(loaded.duration > 40)) return `duration ${loaded.duration}`;
     const ticks = [];
@@ -154,6 +183,7 @@ const CHECKS = [
     await stopped;
     player.timeUpdateEventInterval = 0;
     sub.remove();
+    errors.remove();
     if (!(after > before + 15)) return `seekBy(20): ${before.toFixed(1)} -> ${after.toFixed(1)}`;
     if (ticks.length < 4) return `${ticks.length} timeUpdate events`;
     return eq(player.playing, false) ?? eq(player.status, 'readyToPlay');
@@ -169,7 +199,10 @@ let videoPlayer = null; // the 'video' check's, made by useVideoPlayer below
 
 export default function App() {
   const [results, setResults] = useState({});
-  videoPlayer = useVideoPlayer(VIDEO, player => { player.muted = true; });
+  videoPlayer = useVideoPlayer(VIDEO, player => {
+    player.muted = true;
+    player.addListener('statusChange', e => e.error && console.log(`EXPO video error: ${e.error.message}`));
+  });
   useEffect(() => {
     let pass = 0;
     (async () => {

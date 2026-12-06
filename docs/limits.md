@@ -84,7 +84,7 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
   `expo start`) are not available. In expo-file-system, downloads and uploads hold the whole
   body in memory (no streaming or progress until done). expo-video plays only in a `VideoView`
 (no audio-only playback; a player shown by several views plays in the first), without thumbnails,
-caching, on-screen controls, fullscreen or picture in picture; expo-audio is not there yet.
+caching, on-screen controls, fullscreen or picture in picture; expo-audio is not there yet. expo-crypto has no AES; expo-secure-store's file is not encrypted.
 
 ## Parked (by decision, to come back to)
 

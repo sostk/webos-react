@@ -3,6 +3,7 @@
 // be in an app built without that package: Expo's JS reports it.
 import ExponentFileSystem from './ExponentFileSystem';
 import ExpoVideo from './ExpoVideo';
+import {ExpoCrypto, ExpoCryptoAES, ExpoSecureStore} from './crypto';
 import FileSystem from './FileSystem';
 import * as M from './modules';
 
@@ -23,6 +24,9 @@ const MODULES = {
   FileSystem,
   ExponentFileSystem,
   ExpoVideo,
+  ExpoCrypto,
+  ExpoCryptoAES,
+  ExpoSecureStore,
 };
 
 export function installModules(expo) {

@@ -53,6 +53,8 @@ asks for, and each package's own JS runs unchanged. Tested on webOS 1, 3 and 6 b
 | expo-keep-awake | 58 | Holds off the screensaver (see [`useKeepAwake`](api.md)) |
 | expo-image | 58 | `contentFit`, placeholders, `prefetch`; no blurhash or animated images |
 | expo-video | 58 | `useVideoPlayer`, `createVideoPlayer`, `VideoView` on the TV's media player (as [`Video`](api.md#video): needs `"transparent": true` in `appinfo.json`): play, pause, seek, loop, volume, mute, rate, `contentFit`, subtitle and audio tracks, the player's events. `nativeControls` (the default) is the remote's media keys; no on-screen controls, fullscreen or picture in picture. The media loads once a `VideoView` shows the player, and only its first `VideoView` shows it |
+| expo-crypto | 58 | Digests by the TV's OpenSSL (SHA-1, SHA-256, SHA-384, SHA-512, MD5, MD4; not MD2), random bytes, `randomUUID`. Not AES (`aesEncryptAsync`, …) |
+| expo-secure-store | 58 | Values in a file in the app's private data directory, kept across restarts and updates; other apps can't read it, but it is not encrypted (webOS has no keychain for apps). No `requireAuthentication` |
 | expo-blur | 58 | A tinted veil (no live blur of what's behind) |
 | expo-linear-gradient | 58 | |
 | expo-router | 58 | Tested with the default template (file-based routes, `NativeTabs`). `NativeTabs` is a TV tab bar: a row of tabs at the top that the D-pad moves along, OK selects |
