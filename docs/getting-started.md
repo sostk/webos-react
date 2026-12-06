@@ -98,6 +98,39 @@ npm install react-native-webos
 
 4. Run `npx react-native run-webos`.
 
+**An Expo app** (from `create-expo-app`, with or without Expo Router) also needs the React Native
+CLI, since Expo's CLI builds only for iOS, Android and the web:
+
+```sh
+npm install react-native-webos
+npm install --save-dev @react-native-webos/cli @react-native-community/cli @react-native/community-cli-plugin @react-native/metro-config
+```
+
+Keep Expo's Metro config and wrap it:
+
+```js
+// metro.config.js
+const {getDefaultConfig} = require('expo/metro-config');
+const {withWebOS} = require('react-native-webos/metro');
+
+module.exports = withWebOS(getDefaultConfig(__dirname));
+```
+
+Copy `webos/` as in step 2; skip step 3 (`registerRootComponent` and Expo Router's entry work as
+they are). `withWebOS` does what Expo's CLI does when it bundles: it loads `.env` files, resolves
+`tsconfig.json` path aliases (`@/…`) and finds Expo Router's routes (`src/app` or `app`). See
+[libraries](libraries.md#expo) for the Expo packages that work.
+
+**An app on [react-native-tvos](https://github.com/react-native-tvos/react-native-tvos)** (an
+Android TV / Apple TV app that installs it as `react-native`, such as Expo's `with-router-tv`
+example) takes the same steps, with a react-native-tvos 0.88 release
+(`"react-native": "npm:react-native-tvos@0.88.1-0"`). Its TV code runs unchanged: `Pressable` and
+the `Touchable`s get focus, blur and press events (`onPressIn`, `onPressOut`, `onPress`),
+`useTVEventHandler` gets the remote's keys, and `TVFocusGuideView`,
+`ref.requestTVFocus()`, `hasTVPreferredFocus` and `nextFocus*` steer focus. `TVEventControl` does
+nothing (BACK always goes to `BackHandler`). Use `Platform.OS === 'webos'` for webOS-only code;
+`Platform.isTV` is true.
+
 React Native **0.88** is required: the runtime is built from the same React Native release your
 JS uses.
 

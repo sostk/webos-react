@@ -31,7 +31,10 @@ suite in [`apps/compat`](../apps/compat) ([results](compatibility.md)).
 
 Expo apps (a bare React Native app using Expo packages, or one made with `create-expo-app`) run
 with the webOS CLI in place of Expo's (`npx react-native run-webos`; `package.json`'s `main`, such
-as `index.ts`, is the entry). `registerRootComponent`, `babel-preset-expo`, `app.json` and `.env`
+as `index.ts` or `expo-router/entry`, is the entry; setup in
+[getting started](getting-started.md)). The default `create-expo-app` project runs with only that
+setup added (its code unchanged).
+`registerRootComponent`, `babel-preset-expo`, `app.json` and `.env`
 files (`EXPO_PUBLIC_*`) work as they do on iOS and Android. Expo's native module system is not
 there: `react-native-webos` provides the native side of the packages below under the names Expo
 asks for, and each package's own JS runs unchanged. Tested on webOS 1, 3 and 6 by
@@ -51,6 +54,11 @@ asks for, and each package's own JS runs unchanged. Tested on webOS 1, 3 and 6 b
 | expo-image | 58 | `contentFit`, placeholders, `prefetch`; no blurhash or animated images |
 | expo-blur | 58 | A tinted veil (no live blur of what's behind) |
 | expo-linear-gradient | 58 | |
+| expo-router | 58 | Tested with the default template (file-based routes, `NativeTabs`). `NativeTabs` is a TV tab bar: a row of tabs at the top that the D-pad moves along, OK selects |
+| expo-linking | 58 | The URL the app is launched or relaunched with (its launch parameters' `contentTarget`, `target` or `url`) |
+| expo-web-browser | 58 | `openBrowserAsync` opens the TV's web browser; no auth sessions |
+| expo-symbols | 58 | Material Symbols (the `android` / `web` names) |
+| expo-system-ui, expo-splash-screen | 58 | Accepted (the runtime shows the app's first frame directly) |
 | expo-status-bar, expo-haptics, expo-screen-orientation | 58 | Accepted and do nothing (a TV has no status bar, no vibration, is always landscape) |
 
 Other Expo packages with native code fail with Expo's usual error that their native module is
