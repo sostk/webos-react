@@ -85,10 +85,19 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
   body in memory (no streaming or progress until done). expo-video plays only in a `VideoView`
 (no audio-only playback; a player shown by several views plays in the first), without thumbnails,
 caching, on-screen controls, fullscreen or picture in picture; expo-audio is not there yet. expo-crypto has no AES; expo-secure-store's file is not encrypted.
-  expo-sqlite's async calls run on the JS thread, so a long query holds up the UI while it runs,
-  and a second connection to the same file (`useNewConnection`, `withExclusiveTransactionAsync`)
-  can't wait for the other's lock: its write fails with "database is locked". No SQLCipher or
-  sqlite-vec.
+  expo-sqlite uses the TV's own SQLite, so SQL syntax newer than its version isn't there: UPSERT
+  (3.24) needs webOS 22+, except that before it a prepared `ON CONFLICT DO NOTHING`, and an
+  `ON CONFLICT (...) DO UPDATE SET c = excluded.c, ...` that inserts every column and sets every
+  other one from `excluded`, run as `INSERT OR IGNORE` / `INSERT OR REPLACE` (so the kv-store
+  and `localStorage` work everywhere; not in `execAsync`); window functions (3.25) need webOS
+  22+, RETURNING and `->`/`->>` need webOS 24+,
+  FTS5 needs webOS 22+ (FTS3/FTS4 work everywhere); `json_each` and `json_tree` need webOS 22+.
+  On webOS 1-3.5 (SQLite before 3.9) a JSON value made by one JSON function nests in another
+  only when it is passed straight in, not through a string column. No sessions (no TV's SQLite
+  has the extension), SQLCipher or sqlite-vec. Its async calls run on the JS thread, so a long
+  query holds up the UI while it runs, and a second connection to the same file
+  (`useNewConnection`, `withExclusiveTransactionAsync`) can't wait for the other's lock: its
+  write fails with "database is locked".
 
 ## Parked (by decision, to come back to)
 

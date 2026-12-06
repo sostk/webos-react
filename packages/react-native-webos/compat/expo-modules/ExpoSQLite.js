@@ -1,22 +1,25 @@
-// expo-sqlite's native module ('ExpoSQLite') on webOS: NativeDatabase, NativeStatement and
-// NativeSession over the TurboModule WebOSSQLite (modules/expo-sqlite: SQLite 3.53, built with
-// expo-sqlite's options, packaged into apps that depend on expo-sqlite). expo-sqlite's own JS
-// (openDatabaseSync/Async, SQLiteProvider, useSQLiteContext, the kv-store, Drizzle's driver) runs
-// unchanged on top.
+// expo-sqlite's native module ('ExpoSQLite') on webOS: NativeDatabase and NativeStatement over
+// the runtime's WebOSSQLite (ReactWebOS/src/modules/SQLiteModule.cpp), which uses the TV's own
+// SQLite: 3.7.15 on webOS 1-2 up to 3.45 on webOS 26. The runtime adds the SQL functions the TV's
+// version lacks (JSON, math, iif, concat, printf/format, ...: platform/SqliteBridge.cpp) and
+// serializes through the backup API where the TV can't; SQL syntax newer than the TV's version
+// (UPSERT, RETURNING, window functions, ->>) is not there. expo-sqlite's own JS (openDatabaseSync/
+// Async, SQLiteProvider, useSQLiteContext, the kv-store, Drizzle's driver) runs unchanged on top.
 //
-// Differences from iOS and Android: the async methods run on the JS thread (the TV has one app at
-// a time and SQLite is quick, but a long query holds up the UI while it runs), so a second
-// connection to the same file (withExclusiveTransactionAsync's, useNewConnection) cannot wait for
-// the first one's lock: its write fails with "database is locked" instead.
+// Differences from iOS and Android: no sessions (no TV's SQLite has the extension: the session
+// methods throw); the async methods run on the JS thread (a long query holds up the UI while it
+// runs), so a second connection to the same file (withExclusiveTransactionAsync's,
+// useNewConnection) cannot wait for the first one's lock: its write fails with "database is
+// locked" instead.
 import {TurboModuleRegistry} from 'react-native';
-import {directories, dirname, fs, toPath} from './common';
+import {directories, dirname, fs, toPath, unavailable} from './common';
 
 const N = TurboModuleRegistry.get('WebOSSQLite');
 
 // SQLite's errors as expo-sqlite's: code ERR_INTERNAL_SQLITE_ERROR
 function call(fn, ...args) {
   if (!N) {
-    const e = new Error('expo-sqlite: the WebOSSQLite native module is not in this app (react-native-webos packages it into apps that depend on expo-sqlite: rebuild the app)');
+    const e = new Error('expo-sqlite: this react-native-webos runtime has no WebOSSQLite module (update react-native-webos)');
     e.code = 'ERR_UNAVAILABLE';
     throw e;
   }
@@ -141,12 +144,7 @@ export default function create() {
       nativeStatement._connection = c;
       return nativeStatement;
     }
-    createSessionSync(nativeSession, dbName) {
-      const c = live(this);
-      nativeSession._id = call('sessionCreate', c.id, dbName ?? 'main');
-      nativeSession._connection = c;
-      return nativeSession;
-    }
+    createSessionSync() { throw unavailable('ExpoSQLite', 'createSession (the TV\'s SQLite has no session extension)'); }
     loadExtensionSync(libPath, entryPoint) { call('loadExtension', live(this).id, toPath(libPath), entryPoint ?? null); }
 
     async initAsync() { return this.initSync(); }
@@ -209,38 +207,8 @@ export default function create() {
     async finalizeAsync(database) { return this.finalizeSync(database); }
   }
 
-  class NativeSession extends SharedObject {
-    _check(database) {
-      if (this._id == null) throw new Error('Access to closed resource');
-      return live(database);
-    }
-    attachSync(database, table) { this._check(database); call('sessionAttach', this._id, table ?? null); }
-    enableSync(database, enabled) { this._check(database); call('sessionEnable', this._id, !!enabled); }
-    closeSync(database) {
-      this._check(database);
-      call('sessionClose', this._id);
-      this._id = null;
-    }
-    createChangesetSync(database) { this._check(database); return call('sessionChangeset', this._id, false); }
-    createInvertedChangesetSync(database) { this._check(database); return call('sessionChangeset', this._id, true); }
-    applyChangesetSync(database, changeset) {
-      const c = this._check(database);
-      try {
-        call('applyChangeset', c.id, changeset);
-      } finally {
-        collect(c);
-      }
-    }
-    invertChangesetSync(database, changeset) { this._check(database); return call('invertChangeset', changeset); }
-
-    async attachAsync(database, table) { return this.attachSync(database, table); }
-    async enableAsync(database, enabled) { return this.enableSync(database, enabled); }
-    async closeAsync(database) { return this.closeSync(database); }
-    async createChangesetAsync(database) { return this.createChangesetSync(database); }
-    async createInvertedChangesetAsync(database) { return this.createInvertedChangesetSync(database); }
-    async applyChangesetAsync(database, changeset) { return this.applyChangesetSync(database, changeset); }
-    async invertChangesetAsync(database, changeset) { return this.invertChangesetSync(database, changeset); }
-  }
+  // no TV's SQLite has the session extension: createSessionSync/Async throws before one is used
+  class NativeSession extends SharedObject {}
 
   const ensureDatabasePathExists = databasePath => {
     if (databasePath !== ':memory:') ensureParent(pathOf(databasePath));
