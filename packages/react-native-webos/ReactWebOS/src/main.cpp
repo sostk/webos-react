@@ -27,6 +27,7 @@
 #include "modules/LunaServiceModule.h"
 #include <csignal>
 #include "modules/WebOSModules.h"
+#include "modules/FileSystemModule.h"
 #include "modules/AsyncStorageModule.h"
 #include "render/GLMountingManager.h"
 #include <jsi/instrumentation.h>
@@ -308,6 +309,8 @@ std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, 
               (*g_host)->emitDeviceEvent(folly::dynamic::array("webosMediaEvent", folly::dynamic::object("slot", slot)("event", event)
                   ("at", double(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()))));
           });
+        if (name == rnwebos::FileSystemModule::kModuleName)
+          return std::make_shared<rnwebos::FileSystemModule>(jsInvoker, exeDir());
         if (name == rnwebos::AsyncStorageModule::kModuleName)
           return std::make_shared<rnwebos::AsyncStorageModule>(jsInvoker);
         if (name == rnwebos::LegacyAsyncStorageModule::kModuleName)
