@@ -72,14 +72,21 @@ function createProject(options = {}) {
     return bin;
   }
 
-  // index.js, else the file package.json's "main" names (Expo apps: index.ts)
+  // index.js, else what package.json's "main" names: a file (Expo apps: index.ts) or a module
+  // (expo-router/entry)
   function entryFile() {
     if (fs.existsSync(path.join(root, 'index.js'))) return 'index.js';
+    let main;
     try {
-      const main = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).main;
-      if (main && fs.existsSync(path.join(root, main))) return main;
+      main = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).main;
     } catch {}
-    return 'index.js';
+    if (!main) return 'index.js';
+    if (fs.existsSync(path.join(root, main))) return main;
+    try {
+      return path.relative(root, require.resolve(main, {paths: [root]}));
+    } catch {
+      return main;
+    }
   }
 
   function bundle() {
