@@ -3,7 +3,7 @@ import React, {useEffect, useState} from 'react';
 import {Text as RNText, View} from 'react-native';
 import Svg, {
   Circle, ClipPath, Defs, Ellipse, G, Line, LinearGradient, Mask, Path, Pattern, Polygon, Polyline,
-  RadialGradient, Rect, Stop, Symbol, Text, TSpan, Use, SvgXml, Image,
+  RadialGradient, Rect, Stop, Symbol, Text, TextPath, TSpan, Use, SvgXml, Image,
 } from 'react-native-svg';
 
 const XML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -37,6 +37,12 @@ function PressTile() {
 
 const tiles = [
   ['press + focus', <PressTile />],
+  ['textPath', <>
+    <Defs><Path id="arc" d="M 12 70 A 38 38 0 0 1 88 70" /><Path id="wave" d="M5 88 Q 27 72 50 88 T 95 88" /></Defs>
+    <Use href="#arc" stroke="#345" fill="none" />
+    <Text fontSize="13" fill="white" textAnchor="middle"><TextPath href="#arc" startOffset="50%">Text on a curve</TextPath></Text>
+    <Text fontSize="9" fill="#ff6a3d"><TextPath href="#wave">wavy line of text here</TextPath></Text>
+  </>],
   ['shapes', <>
     <Rect x="5" y="5" width="40" height="40" rx="8" fill="#335" stroke="#8af" strokeWidth={3} />
     <Circle cx="75" cy="25" r="20" fill="#ff6a3d" />

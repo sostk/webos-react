@@ -481,6 +481,30 @@ function TextShadowScreen() {
       </View>
       {tile('multi-line, centred', {fontSize: 40, textAlign: 'center', textShadowOffset: {width: 3, height: 3}, textShadowRadius: 4, textShadowColor: '#000'},
         'Two lines of\ncentred text')}
+      <View style={{width: 380}}>
+        <TextInput defaultValue="Input shadow" style={{fontSize: 40, color: '#fff', width: 360, height: 64,
+          textShadowOffset: {width: 4, height: 4}, textShadowRadius: 3, textShadowColor: '#ff6a3d'}} />
+        <Text style={label}>TextInput, offset 4,4 radius 3</Text>
+      </View>
+      <View style={{width: 380}}>
+        <View style={{filter: 'drop-shadow(6px 6px 4px #000)', flexDirection: 'row', alignItems: 'center', gap: 16}}>
+          <Image source={{uri: 'https://picsum.photos/seed/rnwebos-ds/200/200'}} style={{width: 90, height: 90, borderRadius: 45}} />
+          <Text style={[big, {fontSize: 44}]}>Drop</Text>
+        </View>
+        <Text style={label}>drop-shadow: round image + text, no background</Text>
+      </View>
+      <View style={{width: 380}}>
+        <View style={{filter: 'drop-shadow(0px 0px 10px #4fc3f7)', flexDirection: 'row', gap: 12}}>
+          {[0, 1, 2].map(i => <View key={i} style={{width: 60, height: 60, borderRadius: 30, borderWidth: 6, borderColor: '#fff'}} />)}
+        </View>
+        <Text style={label}>drop-shadow glow: rings (children), no blur offset</Text>
+      </View>
+      <View style={{width: 380}}>
+        <View style={{filter: 'drop-shadow(6px 6px 0px #ff6a3d)', backgroundColor: '#22303f', borderRadius: 12, padding: 12}}>
+          <Text style={[big, {fontSize: 36}]}>Boxed</Text>
+        </View>
+        <Text style={label}>drop-shadow with a background: the box's</Text>
+      </View>
     </View>
   );
 }

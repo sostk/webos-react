@@ -216,9 +216,12 @@ precision mediump float;
 varying vec2 vLocal;
 uniform sampler2D uTex;
 uniform vec4 uMap;             // scale (screen px per texel), texture w, h, layer height in texels
+uniform vec4 uTint;            // a drop shadow: its colour (premultiplied) times the layer's alpha
 void main() {
   vec2 uv = vec2(vLocal.x / uMap.x / uMap.y, (uMap.w - vLocal.y / uMap.x) / uMap.z);
-  gl_FragColor = texture2D(uTex, uv) * clipMask();
+  vec4 c = texture2D(uTex, uv);
+  if (uTint.a > 0.0) c = uTint * c.a;
+  gl_FragColor = c * clipMask();
 })";
 
 static const char* kBlitVS = R"(
@@ -372,6 +375,7 @@ bool GLPainter::init() {
     coSize_ = glGetUniformLocation(compositeProgram_, "uSize");
     coTex_ = glGetUniformLocation(compositeProgram_, "uTex");
     coMap_ = glGetUniformLocation(compositeProgram_, "uMap");
+    coTint_ = glGetUniformLocation(compositeProgram_, "uTint");
     compositeClip_ = clipLocations(compositeProgram_);
   }
 
@@ -667,23 +671,47 @@ void GLPainter::pushBlur(float sigma) {
   openLayers_.push_back(layers_.size() - 1);
 }
 
+void GLPainter::pushDropShadow(float sigma, RGBA color, float dx, float dy) {
+  if (!blurProgram_ || !compositeProgram_ || color.a <= 0) { openLayers_.push_back(SIZE_MAX); return; }
+  LayerRec l;
+  l.sigma = std::max(0.0f, sigma);
+  l.shadow = true;
+  l.tint[0] = color.r * color.a; l.tint[1] = color.g * color.a; l.tint[2] = color.b * color.a; l.tint[3] = color.a;
+  l.dx = dx;
+  l.dy = dy;
+  std::copy(clip_, clip_ + 4, l.clip);
+  std::copy(roundClip_, roundClip_ + 8, l.roundClip);
+  layers_.push_back(std::move(l));
+  openLayers_.push_back(layers_.size() - 1);
+}
+
 void GLPainter::popBlur() {
   if (openLayers_.empty()) return;
   size_t idx = openLayers_.back();
   openLayers_.pop_back();
   if (idx == SIZE_MAX || layers_[idx].cmds.empty()) return;
-  const LayerRec& l = layers_[idx];
+  LayerRec& l = layers_[idx];
   int b[4] = {1 << 30, 1 << 30, -(1 << 30), -(1 << 30)};
   uint64_t h = mixv(1469598103934665603ull, Kind::Layer);
   h = mixv(h, l.sigma);
+  if (l.shadow) { h = mix(h, l.tint, sizeof l.tint); h = mixv(h, l.dx); h = mixv(h, l.dy); }
   for (const auto& c : l.cmds) {
     b[0] = std::min(b[0], c.bbox[0]); b[1] = std::min(b[1], c.bbox[1]);
     b[2] = std::max(b[2], c.bbox[2]); b[3] = std::max(b[3], c.bbox[3]);
     h = mixv(h, c.hash);
   }
-  // the blur spreads 3 sigma outward, within the clip the layer was opened in and the screen
+  // the blur spreads 3 sigma outward (a shadow's from where it is offset to), within the clip the
+  // layer was opened in and the screen
   const int e = int(std::ceil(l.sigma * 3)) + 1;
-  b[0] -= e; b[1] -= e; b[2] += e; b[3] += e;
+  int src[4] = {b[0] - e, b[1] - e, b[2] + e, b[3] + e};
+  std::copy(src, src + 4, l.src);
+  if (l.shadow) {
+    const int ox = int(std::floor(l.dx)), oy = int(std::floor(l.dy));
+    b[0] = std::min(b[0], src[0] + ox); b[1] = std::min(b[1], src[1] + oy);
+    b[2] = std::max(b[2], src[2] + ox + 1); b[3] = std::max(b[3], src[3] + oy + 1);
+  } else {
+    std::copy(src, src + 4, b);
+  }
   int cx0 = 0, cy0 = 0, cx1 = fbWidth_, cy1 = fbHeight_;
   if (l.clip[2] >= 0) {
     cx0 = std::max(cx0, l.clip[0]); cy0 = std::max(cy0, l.clip[1]);
@@ -691,6 +719,7 @@ void GLPainter::popBlur() {
   }
   b[0] = std::max(b[0], cx0); b[1] = std::max(b[1], cy0); b[2] = std::min(b[2], cx1); b[3] = std::min(b[3], cy1);
   if (b[0] >= b[2] || b[1] >= b[3]) return;
+  if (!l.shadow) std::copy(b, b + 4, l.src); // (a blur layer holds just what it shows)
   Cmd c{Kind::Layer, mat4Identity(), {}};
   c.glyphs = uint32_t(idx);
   std::copy(b, b + 4, c.bbox);
@@ -746,7 +775,8 @@ void GLPainter::execCmd(const Cmd& c, int x0, int y0, int x1, int y1) {
 void GLPainter::drawLayer(const Cmd& c, int depth, int x0, int y0, int x1, int y1) {
   const LayerRec& l = layers_[c.glyphs];
   const float k = std::clamp(std::ceil(l.sigma / 4.0f), 1.0f, 8.0f);
-  const int lw = c.bbox[2] - c.bbox[0], lh = c.bbox[3] - c.bbox[1];
+  const int* src = l.src;
+  const int lw = src[2] - src[0], lh = src[3] - src[1];
   const int tw = std::max(1, int(std::ceil(lw / k))), th = std::max(1, int(std::ceil(lh / k)));
   if (int(layerTex_.size()) <= depth) layerTex_.resize(depth + 1);
   LayerTex& lt = layerTex_[depth];
@@ -779,7 +809,7 @@ void GLPainter::drawLayer(const Cmd& c, int depth, int x0, int y0, int x1, int y
   };
   clearWhole(1);
   clearWhole(0);
-  bindTarget({lt.fbo[0], float(c.bbox[0]), float(c.bbox[1]), k, tw, th});
+  bindTarget({lt.fbo[0], float(src[0]), float(src[1]), k, tw, th});
   for (const Cmd& ch : l.cmds) execCmd(ch, ch.bbox[0], ch.bbox[1], ch.bbox[2], ch.bbox[3]);
   // 2. blur: 0 -> 1 horizontally, 1 -> 0 vertically, over the layer's part
   glDisable(GL_BLEND);
@@ -805,7 +835,8 @@ void GLPainter::drawLayer(const Cmd& c, int depth, int x0, int y0, int x1, int y
   curFilter_ = nullptr;
   scissorScreen(x0, y0, x1, y1);
   glUseProgram(compositeProgram_);
-  Mat4 model = mat4Translate(float(c.bbox[0]), float(c.bbox[1]));
+  Mat4 model = mat4Translate(float(src[0]) + (l.shadow ? l.dx : 0), float(src[1]) + (l.shadow ? l.dy : 0));
+  glUniform4f(coTint_, l.tint[0], l.tint[1], l.tint[2], l.shadow ? l.tint[3] : 0.0f);
   glUniformMatrix4fv(coProj_, 1, GL_FALSE, proj_.data());
   glUniformMatrix4fv(coModel_, 1, GL_FALSE, model.data());
   glUniform2f(coSize_, float(lw), float(lh));
@@ -818,6 +849,11 @@ void GLPainter::drawLayer(const Cmd& c, int depth, int x0, int y0, int x1, int y
   glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
   boxActive_ = false;
   curFilter_ = outerFilter;
+  if (l.shadow) // the content, over its shadow, as it would have been drawn
+    for (const Cmd& ch : l.cmds) {
+      int r[4] = {std::max(x0, ch.bbox[0]), std::max(y0, ch.bbox[1]), std::min(x1, ch.bbox[2]), std::min(y1, ch.bbox[3])};
+      if (r[0] < r[2] && r[1] < r[3]) execCmd(ch, r[0], r[1], r[2], r[3]);
+    }
 }
 
 void GLPainter::setScissor(int x, int y, int w, int h) {

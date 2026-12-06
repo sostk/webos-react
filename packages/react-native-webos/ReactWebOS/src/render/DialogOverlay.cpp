@@ -1,4 +1,5 @@
 #include "DialogOverlay.h"
+#include "AudioGuidance.h"
 #include "../text/TextLayout.h"
 #include <react/renderer/graphics/Color.h>
 #include <algorithm>
@@ -45,10 +46,10 @@ std::string DialogOverlay::speech(bool intro) const {
   if (intro) { add(s.title); add(s.message); }
   if (fieldFocused_) {
     add(s.secure ? std::string() : text_);
-    add(s.secure ? "password field" : "text field");
+    add(speechWord(s.secure ? "password field" : "text field"));
   } else if (focused_ >= 0 && size_t(focused_) < s.buttons.size()) {
     add(s.buttons[size_t(focused_)]);
-    add("button");
+    add(speechWord("button"));
   }
   return out;
 }

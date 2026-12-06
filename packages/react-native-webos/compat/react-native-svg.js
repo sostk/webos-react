@@ -7,9 +7,9 @@
 // does Animated (JS-driven) on their props.
 //
 // Supported: Svg, G, Path, Rect, Circle, Ellipse, Line, Polyline, Polygon, Text, TSpan, Defs, Use,
-// Symbol, LinearGradient, RadialGradient, Stop, ClipPath, Mask, Pattern, Marker, and SvgXml /
+// Symbol, LinearGradient, RadialGradient, Stop, ClipPath, Mask, Pattern, Marker, TextPath, and SvgXml /
 // SvgUri / SvgCss / SvgCssUri (whole documents, CSS <style> included), Image (http(s), bundled, data:; PNG and
-// JPEG). Not drawn: TextPath, ForeignObject, filter primitives (accepted, so
+// JPEG). Not drawn: ForeignObject, filter primitives (accepted, so
 // apps using them still render the rest).
 import React, {Component, forwardRef, useEffect, useState} from 'react';
 import {Image as RNImage, Pressable, StyleSheet, processColor} from 'react-native';
@@ -205,15 +205,16 @@ function textElement(tag) {
       </SvgNode>
     );
   });
-  C.displayName = tag === 'text' ? 'Text' : 'TSpan';
+  C.displayName = {text: 'Text', tspan: 'TSpan', textPath: 'TextPath'}[tag];
   return C;
 }
 export const Text = textElement('text');
 export const TSpan = textElement('tspan');
+// drawn by the runtime: the characters placed along the path (href) one by one
+export const TextPath = textElement('textPath');
 
 let warned = {};
 const once = (what, msg) => { if (!warned[what]) { warned[what] = true; console.warn(`react-native-svg on webOS: ${msg}`); } };
-export const TextPath = props => { once('textPath', 'TextPath is not drawn'); return null; };
 export const ForeignObject = props => { once('foreignObject', 'ForeignObject is not drawn'); return null; };
 // Image: data: URIs and files (a bundled require('./x.png') is file:// in a release build) go to
 // ThorVG as they are; http(s) images are downloaded here and given to it as data: URIs (PNG, JPEG).

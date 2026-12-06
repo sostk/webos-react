@@ -44,6 +44,9 @@ export default NativeComponentRegistry.get('WebOSTextInput', () =>
       lineHeight: true,
       textAlign: true,
       textTransform: true,
+      textShadowColor: color,
+      textShadowOffset: true,
+      textShadowRadius: true,
     },
   }),
 );

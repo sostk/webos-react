@@ -83,6 +83,9 @@ class GLPainter {
   // and composited, as one call (partial redraw sees any change inside it). Nest freely.
   void pushBlur(float sigma);
   void popBlur();
+  // CSS filter drop-shadow() of what is drawn until popBlur(): the shape of its pixels (text,
+  // images, boxes), offset (dx, dy pixels), blurred (sigma pixels, may be 0), in `color`, under it
+  void pushDropShadow(float sigma, RGBA color, float dx, float dy);
 
   // Text: glyphs are rasterised on demand into an alpha atlas; drawGlyphs batches one paragraph.
   struct GlyphQuad { int face; uint32_t glyph; float pixelSize; float x, y; RGBA color; }; // x = pen, y = baseline (px)
@@ -119,7 +122,12 @@ class GLPainter {
   };
   bool record(Cmd& c, float x0, float y0, float x1, float y1); // local rect -> bbox; false if empty
   // blur layers: their calls (recorded into them while open), sigma, the clip when opened
-  struct LayerRec { std::vector<Cmd> cmds; float sigma{0}; int clip[4]{}; float roundClip[8]{}; };
+  // shadow: a drop-shadow() layer: drawn tinted in `tint` (premultiplied), offset by dx, dy and
+  // blurred, then its calls drawn as they are. src: the screen pixels its texture holds.
+  struct LayerRec {
+    std::vector<Cmd> cmds; float sigma{0}; int clip[4]{}; float roundClip[8]{};
+    bool shadow{false}; float tint[4]{}; float dx{0}, dy{0}; int src[4]{};
+  };
   std::vector<LayerRec> layers_;
   std::vector<size_t> openLayers_; // SIZE_MAX: a blur too small to draw (not a layer)
   std::vector<Cmd>& recording() { return openLayers_.empty() || openLayers_.back() == SIZE_MAX ? cmdsTarget() : layers_[openLayers_.back()].cmds; }
@@ -136,7 +144,7 @@ class GLPainter {
   std::vector<LayerTex> layerTex_; // per nesting depth
   GLuint blurProgram_{0}, compositeProgram_{0};
   GLint blTex_{-1}, blStep_{-1}, blSigma_{-1}, blScale_{-1};
-  GLint coProj_{-1}, coModel_{-1}, coSize_{-1}, coTex_{-1}, coMap_{-1};
+  GLint coProj_{-1}, coModel_{-1}, coSize_{-1}, coTex_{-1}, coMap_{-1}, coTint_{-1};
 
   void execBox(const Mat4& model, const BoxStyle& style);
   void execHole(const Mat4& model, float width, float height, const float radii[4]);

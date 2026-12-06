@@ -24,9 +24,9 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
 
 ## Painter
 
-- `drop-shadow()` in `filter` is the shadow of the view's box (background or border), not of
-  text or image alpha (a Text's `textShadow*` styles draw a text shadow).
-- `textShadow*` styles are drawn on Text, not on TextInput.
+- `drop-shadow()` in `filter`: a view with a background or border casts its box's shadow (children
+  that overflow the box cast none); one without takes the shape of what it draws. Only the first
+  `drop-shadow()` of a chain is drawn.
 - Several `blur()`s in one filter chain are combined into one blur.
 - The shadow and gradient shaders are skipped if they fail to link (Mali-4xx untested).
 
@@ -39,7 +39,12 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
 ## react-native-svg
 
 - `Image` draws PNG and JPEG (not SVG, GIF or WebP images).
-- `TextPath` and `ForeignObject` are not drawn; filters are accepted and not drawn.
+- `ForeignObject` is not drawn; filters are accepted and not drawn.
+- `TextPath`: characters are placed one by one (no kerning or ligatures between them, so not for
+  joined scripts such as Arabic); only the first subpath of the path is used, without the path's
+  own `transform`; text in the `<Text>` outside the `TextPath` is not drawn; `method`, `spacing`
+  and `side` are ignored. Characters are measured with the font Text uses; where ThorVG picks
+  another (webOS 1), the spacing is slightly uneven.
 - Bold text is the regular face drawn with an outline (ThorVG has no font weights); other weights
   draw regular.
 - Elements take presses (`onPress`, `onPressIn/Out`, `onLongPress`) and the D-pad's focus, but no
@@ -60,7 +65,8 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
 
 ## Audio Guidance
 
-- Role and state words ("button", "checked") are English, whatever the TV's language.
+- Role and state words ("button", "checked") follow the TV's menu language in English, German,
+  French, Spanish, Italian, Portuguese, Dutch, Korean and Japanese; English in the others.
 - webOS 1 has the setting but no speech service: nothing is said.
 - Not said: `accessibilityLabelledBy`, live regions (`accessibilityLiveRegion`), text that changes
   under focus (only state changes are said), react-native-svg elements' own labels.

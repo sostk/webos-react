@@ -11,6 +11,7 @@
 #include "../platform/VideoPlane.h"
 #include "../text/TextLayout.h"
 #include "AudioGuidance.h"
+#include "SvgTextPath.h"
 #include <optional>
 #include <react/renderer/components/image/ImageEventEmitter.h>
 #include <react/renderer/components/image/ImageProps.h>
@@ -514,16 +515,28 @@ bool cmOf(const FilterFunction& f, CM& out) {
 // Pushes a view's colour filter (composed with the enclosing ones) for its box and subtree.
 struct FilterScope {
   GLMountingManager* gl;
-  bool pushed = false, blurred = false;
+  bool pushed = false, blurred = false, shadowed = false;
   ~FilterScope() {
     if (blurred) gl->painter_.popBlur();
+    if (shadowed) gl->painter_.popBlur();
     if (!pushed) return;
     gl->filterStack_.pop_back();
     gl->painter_.setColorFilter(gl->filterStack_.empty() ? nullptr : gl->filterStack_.back().data());
   }
-  void push(const std::vector<FilterFunction>& filters, float& opacity, float scale) {
+  // boxed: the view has a background or border, whose box's shadow paintBox draws as its
+  // drop-shadow(); else the drop shadow takes the shape of what it draws (text, images, children)
+  void push(const std::vector<FilterFunction>& filters, float& opacity, float scale, bool boxed) {
     CM m = cmIdentity();
     bool any = false;
+    if (!boxed)
+      for (const auto& f : filters)
+        if (f.type == FilterType::DropShadow && std::holds_alternative<DropShadowParams>(f.parameters)) {
+          const auto& d = std::get<DropShadowParams>(f.parameters);
+          gl->painter_.pushDropShadow(float(d.standardDeviation) * scale, d.color ? toRGBA(d.color) : RGBA{0, 0, 0, 1},
+                                      float(d.offsetX) * scale, float(d.offsetY) * scale);
+          shadowed = true;
+          break; // (the first: a view casts one)
+        }
     for (const auto& f : filters) {
       if (f.type == FilterType::Opacity && std::holds_alternative<Float>(f.parameters)) {
         opacity *= std::clamp(float(std::get<Float>(f.parameters)), 0.0f, 1.0f);
@@ -571,7 +584,14 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
     const DirectProps* dp = nullptr;
     if (auto it = direct_.find(sv.tag); it != direct_.end()) dp = &it->second;
     opacity *= (dp && dp->opacity) ? *dp->opacity : props.opacity;
-    if (!props.filter.empty()) filterScope.push(props.filter, opacity, scale);
+    if (!props.filter.empty()) {
+      const SharedColor& bg = (dp && dp->backgroundColor) ? *dp->backgroundColor : props.backgroundColor;
+      const BorderMetrics fbm = props.resolveBorderMetrics(sv.layoutMetrics);
+      const auto& fw = fbm.borderWidths;
+      const bool bordered = (fw.left > 0 || fw.top > 0 || fw.right > 0 || fw.bottom > 0) &&
+          toRGBA(fbm.borderColors.top ? fbm.borderColors.top : fbm.borderColors.left).a > 0;
+      filterScope.push(props.filter, opacity, scale, toRGBA(bg).a > 0 || bordered);
+    }
     if (opacity <= 0.001f) return;
     const Transform& transform = (dp && dp->transform) ? *dp->transform : props.transform;
     if (transform != Transform::Identity()) {
@@ -1178,6 +1198,32 @@ const TextLayoutResult& GLMountingManager::paragraphLayout(const ShadowView& sv,
   return c.layout;
 }
 
+// textShadow*: the glyphs again, under the text, offset, in the shadow's colour and blurred by
+// its radius; one batch per radius (a paragraph's spans may differ). As on iOS, a shadow needs
+// an offset or a radius, and its colour defaults to black at a third.
+struct TextShadows {
+  std::vector<std::pair<float, std::vector<GLPainter::GlyphQuad>>> batches;
+  void add(const TextAttributes& a, const GLPainter::GlyphQuad& q, float scale) {
+    const float radius = std::isnan(a.textShadowRadius) ? 0 : std::max<float>(0, a.textShadowRadius);
+    if (!a.textShadowOffset && radius == 0) return;
+    RGBA sc = a.textShadowColor ? toRGBA(a.textShadowColor) : RGBA{0, 0, 0, 1.0f / 3};
+    sc.a *= q.color.a; // a translucent text casts a lighter shadow
+    if (sc.a <= 0) return;
+    const Size off = a.textShadowOffset.value_or(Size{});
+    auto it = std::find_if(batches.begin(), batches.end(), [&](auto& b) { return b.first == radius; });
+    if (it == batches.end()) it = batches.insert(batches.end(), {radius, {}});
+    it->second.push_back({q.face, q.glyph, q.pixelSize, q.x + float(off.width) * scale, q.y + float(off.height) * scale, sc});
+  }
+  void draw(GLPainter& painter, const Mat4& model, float opacity, float scale) const {
+    for (const auto& [radius, sq] : batches) {
+      const bool blur = radius * scale >= 1; // the radius is a CSS-like blur radius (sigma: half)
+      if (blur) painter.pushBlur(radius * scale / 2);
+      painter.drawGlyphs(model, sq, opacity);
+      if (blur) painter.popBlur();
+    }
+  }
+};
+
 void GLMountingManager::paintParagraph(const ShadowView& sv, const Mat4& model, float opacity, float scale) {
   auto state = std::static_pointer_cast<const ConcreteState<ParagraphState>>(sv.state);
   if (!state) return;
@@ -1191,10 +1237,7 @@ void GLMountingManager::paintParagraph(const ShadowView& sv, const Mat4& model, 
   if (!frags.empty() && frags.front().textAttributes.alignment) align = *frags.front().textAttributes.alignment;
 
   std::vector<GLPainter::GlyphQuad> quads;
-  // textShadow*: the glyphs again, under the text, offset, in the shadow's colour and blurred by
-  // its radius; one batch per radius (a paragraph's spans may differ). As on iOS, a shadow needs
-  // an offset or a radius, and its colour defaults to black at a third.
-  std::vector<std::pair<float, std::vector<GLPainter::GlyphQuad>>> shadows;
+  TextShadows shadows;
   for (const auto& line : layout.lines) {
     float dx = 0;
     if (align == TextAlignment::Center) dx = (contentWidth - line.width) / 2;
@@ -1203,26 +1246,12 @@ void GLMountingManager::paintParagraph(const ShadowView& sv, const Mat4& model, 
       const auto& a = frags[g.fragment].textAttributes;
       RGBA c = a.foregroundColor ? toRGBA(a.foregroundColor) : RGBA{0, 0, 0, 1};
       if (!std::isnan(a.opacity)) c.a *= a.opacity;
-      const float x = (insets.left + dx + g.x + g.dx) * scale, y = (insets.top + line.baseline - g.dy) * scale;
-      quads.push_back({g.face, g.glyph, g.pixelSize, x, y, c});
-      const float radius = std::isnan(a.textShadowRadius) ? 0 : std::max<float>(0, a.textShadowRadius);
-      if (!a.textShadowOffset && radius == 0) continue;
-      RGBA sc = a.textShadowColor ? toRGBA(a.textShadowColor) : RGBA{0, 0, 0, 1.0f / 3};
-      sc.a *= c.a; // a translucent text casts a lighter shadow
-      if (sc.a <= 0) continue;
-      const Size off = a.textShadowOffset.value_or(Size{});
-      auto it = std::find_if(shadows.begin(), shadows.end(), [&](auto& s) { return s.first == radius; });
-      if (it == shadows.end()) it = shadows.insert(shadows.end(), {radius, {}});
-      it->second.push_back({g.face, g.glyph, g.pixelSize, x + float(off.width) * scale, y + float(off.height) * scale, sc});
+      quads.push_back({g.face, g.glyph, g.pixelSize, (insets.left + dx + g.x + g.dx) * scale,
+                       (insets.top + line.baseline - g.dy) * scale, c});
+      shadows.add(a, quads.back(), scale);
     }
   }
-  for (const auto& [radius, sq] : shadows) {
-    // the radius is a CSS-like blur radius (the Gaussian's sigma is half of it)
-    const bool blur = radius * scale >= 1;
-    if (blur) painter_.pushBlur(radius * scale / 2);
-    painter_.drawGlyphs(model, sq, opacity);
-    if (blur) painter_.popBlur();
-  }
+  shadows.draw(painter_, model, opacity, scale);
   painter_.drawGlyphs(model, quads, opacity);
 }
 
@@ -1723,6 +1752,7 @@ void GLMountingManager::paintTextInput(const ShadowView& sv, const Mat4& model, 
     }
   }
   std::vector<GLPainter::GlyphQuad> quads;
+  TextShadows shadows;
   auto addGlyphs = [&](const TextLayoutResult& l, const AttributedString& s, int skip) {
     const auto& frags = s.getFragments();
     for (const auto& line : l.lines) {
@@ -1733,11 +1763,13 @@ void GLMountingManager::paintTextInput(const ShadowView& sv, const Mat4& model, 
         RGBA c = a.foregroundColor ? toRGBA(a.foregroundColor) : RGBA{0, 0, 0, 1};
         quads.push_back({g.face, g.glyph, g.pixelSize, (in.left + dx + g.x + g.dx) * scale,
                          (in.top + dy + line.baseline - g.dy) * scale, c});
+        shadows.add(a, quads.back(), scale);
       }
     }
   };
   if (placeholderLayout) addGlyphs(*placeholderLayout, *placeholder, -1);
   addGlyphs(layout, body, sentinel);
+  shadows.draw(painter_, model, opacity, scale);
   painter_.drawGlyphs(model, quads, opacity);
   if (editing && caretOn_ && caretLine && selHi == selLo) {
     float h = caretLine->height;
@@ -1847,6 +1879,88 @@ namespace {
 // any other view in between (a component's wrapper) only passes its children through, but a
 // focusable one (react-native-svg's onPress: a Pressable around the element) groups them in
 // <g id="rnw<tag>">, so its shape can be found in the drawing (`pressable` gets its tag).
+std::string svgAttr(const std::string& tag, const char* name, bool* found);
+void appendSvgChildren(const ViewTree& tree, const HostView& n, std::string& out, std::vector<Tag>& pressable);
+
+const WebOSSvgNodeProps* svgNodeProps(const HostView& v) {
+  if (!v.view.componentName || std::strcmp(v.view.componentName, "WebOSSvgNode") != 0 || !v.view.props) return nullptr;
+  return static_cast<const WebOSSvgNodeProps*>(v.view.props.get());
+}
+
+// the first element under `n` whose tag is `tag` (and, with an id, whose id it is)
+const HostView* findSvgNode(const ViewTree& tree, const HostView& n, const std::string& tag, const std::string& id = {}) {
+  for (Tag c : n.children) {
+    const HostView* ch = tree.find(c);
+    if (!ch) continue;
+    if (const auto* p = svgNodeProps(*ch); p && p->svgTag == tag && (id.empty() || svgAttr(" " + p->svgAttrs, "id", nullptr) == id))
+      return ch;
+    if (const HostView* deeper = findSvgNode(tree, *ch, tag, id)) return deeper;
+  }
+  return nullptr;
+}
+
+// the text runs under `n` (TSpans' too), unescaped
+void svgPlainText(const ViewTree& tree, const HostView& n, std::string& out) {
+  for (Tag c : n.children) {
+    const HostView* ch = tree.find(c);
+    if (!ch) continue;
+    if (const auto* p = svgNodeProps(*ch)) {
+      std::string t = p->svgText;
+      for (auto [from, to] : {std::pair{"&lt;", "<"}, {"&quot;", "\""}, {"&amp;", "&"}})
+        for (size_t at; (at = t.find(from)) != std::string::npos;) t.replace(at, std::strlen(from), to);
+      out += t;
+    }
+    svgPlainText(tree, *ch, out);
+  }
+}
+
+// an attribute list without `name`
+std::string withoutSvgAttr(std::string attrs, const char* name) {
+  attrs = " " + attrs;
+  const std::string key = std::string(" ") + name + "=";
+  size_t at = attrs.find(key);
+  if (at == std::string::npos) return attrs.substr(1);
+  size_t q = at + key.size();
+  size_t e = q < attrs.size() ? attrs.find(attrs[q], q + 1) : std::string::npos;
+  if (e != std::string::npos) attrs.erase(at, e + 1 - at);
+  return attrs.substr(1);
+}
+
+const HostView* g_svgRoot = nullptr; // the <svg> view being written (TextPath's href is found in it)
+
+// <text> with a <textPath>: its characters laid on the referenced path (SvgTextPath.h), in a
+// group with the text's transform
+bool appendTextOnPath(const ViewTree& tree, const HostView& text, const WebOSSvgNodeProps& p, std::string& out) {
+  const HostView* tp = findSvgNode(tree, text, "textPath");
+  if (!tp || !g_svgRoot) return false;
+  const auto& tpp = *svgNodeProps(*tp);
+  const std::string attrs = " " + p.svgAttrs, tpAttrs = " " + tpp.svgAttrs;
+  std::string href = svgAttr(tpAttrs, "xlink:href", nullptr);
+  if (href.empty()) href = svgAttr(tpAttrs, "href", nullptr);
+  if (!href.empty() && href[0] == '#') href.erase(0, 1);
+  const HostView* path = href.empty() ? nullptr : findSvgNode(tree, *g_svgRoot, "path", href);
+  if (!path) return true; // nothing to lay it on: not drawn
+  TextOnPath t;
+  svgPlainText(tree, *tp, t.text);
+  std::string each = p.svgAttrs;
+  for (const char* name : {"x", "y", "dx", "dy", "text-anchor", "transform", "rotate"}) each = withoutSvgAttr(each, name);
+  t.attrs = each;
+  bool has = false;
+  std::string size = svgAttr(attrs, "font-size", &has);
+  if (has) t.fontSize = std::strtof(size.c_str(), nullptr);
+  else t.attrs += " font-size=\"12\""; // react-native-svg's default, said to ThorVG too
+  t.fontFamily = svgAttr(attrs, "font-family", nullptr);
+  t.fontWeight = svgAttr(attrs, "font-weight", nullptr);
+  t.fontStyle = svgAttr(attrs, "font-style", nullptr);
+  t.startOffset = svgAttr(tpAttrs, "startOffset", nullptr);
+  t.anchor = svgAttr(attrs, "text-anchor", nullptr);
+  const std::string transform = svgAttr(attrs, "transform", nullptr);
+  out += transform.empty() ? "<g>" : "<g transform=\"" + transform + "\">";
+  out += layTextOnPath(t, svgAttr(" " + svgNodeProps(*path)->svgAttrs, "d", nullptr));
+  out += "</g>";
+  return true;
+}
+
 void appendSvgChildren(const ViewTree& tree, const HostView& n, std::string& out, std::vector<Tag>& pressable) {
   for (Tag c : n.children) {
     const HostView* ch = tree.find(c);
@@ -1862,6 +1976,7 @@ void appendSvgChildren(const ViewTree& tree, const HostView& n, std::string& out
       continue;
     }
     const auto& p = static_cast<const WebOSSvgNodeProps&>(*ch->view.props);
+    if (p.svgTag == "text" && appendTextOnPath(tree, *ch, p, out)) continue;
     if (p.svgTag.empty()) { // a run of text (in <text>), or a wrapper
       out += p.svgText;
       appendSvgChildren(tree, *ch, out, pressable);
@@ -1878,7 +1993,7 @@ void appendSvgChildren(const ViewTree& tree, const HostView& n, std::string& out
 }
 
 // The value of attribute `name` in an element's start tag, or "" (and whether it was there)
-std::string svgAttr(const std::string& tag, const char* name, bool* found = nullptr) {
+std::string svgAttr(const std::string& tag, const char* name, bool* found) {
   std::string key = std::string(" ") + name + "=";
   size_t at = 0;
   while ((at = tag.find(key, at)) != std::string::npos) {
@@ -1953,7 +2068,9 @@ void GLMountingManager::paintSvg(const ViewTree& tree, const HostView& node, con
     }
     if (!p.svgAttrs.empty()) doc += ' ' + p.svgAttrs;
     doc += '>';
+    g_svgRoot = &node;
     appendSvgChildren(tree, node, doc, pressable);
+    g_svgRoot = nullptr;
     doc += "</svg>";
   }
   const float bw = w * scale, bh = h * scale;

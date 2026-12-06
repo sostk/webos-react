@@ -12,6 +12,7 @@
 #include <dirent.h>
 #include <algorithm>
 #include <atomic>
+#include <fstream>
 #include <cmath>
 #include "LoggingMountingManager.h"
 #include <optional>
@@ -21,6 +22,7 @@
 #include "modules/AlertModule.h"
 #include "modules/DeviceInfoModule.h"
 #include "modules/LunaServiceModule.h"
+#include "render/AudioGuidance.h"
 #include "modules/MediaPlayerModule.h"
 #include "modules/LunaServiceModule.h"
 #include <csignal>
@@ -759,6 +761,16 @@ int main(int argc, char** argv) {
         auto* a = st ? st->get_ptr("audioGuidance") : nullptr;
         if (!a || !a->isString()) return;
         bool on = a->asString() == "on";
+        if (on) { // the TV's menu language, for role and state words (it may have changed since)
+          std::string ui;
+          try {
+            std::ifstream f("/var/luna/preferences/localeInfo");
+            std::string json((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+            ui = folly::parseJson(json)["localeInfo"]["locales"]["UI"].asString();
+          } catch (...) {
+          }
+          rnwebos::setSpeechLanguage(ui);
+        }
         if (guidance.exchange(on) != on) std::printf("[a11y] audio guidance %s\n", on ? "on" : "off");
       } catch (...) {
       }

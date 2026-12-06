@@ -11,7 +11,7 @@ The first public release.
 - **Platform**: `webos` for React Native 0.88 (Metro, `Platform.OS`, `*.webos.js`), Hermes V1,
   Fabric, Yoga and TurboModules running natively on the TV; one runtime binary for webOS 1–26.
 - **Rendering**: views, text (FreeType, HarfBuzz, bidi, `textShadow*`), images, shadows, `elevation`,
-  gradients, `filter`, partial redraw.
+  gradients, `filter` (with `drop-shadow()` in the shape of what a view draws), partial redraw.
 - **TV**: D-pad focus (with `Pressable`'s `focused` state), Magic Remote, `TVFocusGuideView`,
   remote key events, `BackHandler`, the TV's on-screen keyboard, `Alert` and `Alert.prompt`, app
   lifecycle and deep links, screensaver control, memory pressure; Audio Guidance (the focused view
