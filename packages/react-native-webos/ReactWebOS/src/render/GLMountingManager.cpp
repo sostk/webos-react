@@ -1150,13 +1150,19 @@ void GLMountingManager::speakFocus() {
   for (auto& [sid, tree] : trees_)
     if (tree->find(f)) {
       std::string state = stateForSpeech(*tree, f);
+      std::string content = contentForSpeech(*tree, f);
       if (moved) {
         std::string text = describeForSpeech(*tree, f);
         if (!text.empty()) speak_(text, true);
-      } else if (state != spokenState_ && !state.empty()) {
-        speak_(state, true); // its state changed under focus (OK on a checkbox)
+      } else {
+        // under focus: a new state ("checked"; a text that changes with it, such as a check
+        // mark, is not said again), else a new text or value ("Pause" after OK on "Play", a
+        // slider's "8 of 10")
+        if (state != spokenState_ && !state.empty()) speak_(state, true);
+        else if (content != spokenContent_ && !content.empty()) speak_(content, true);
       }
       spokenState_ = state;
+      spokenContent_ = content;
       return;
     }
 }

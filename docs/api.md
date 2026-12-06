@@ -14,11 +14,12 @@ webOS, as `*.android.js` and `*.ios.js` are on phones.
 | **Remote** | D-pad focus on every focusable view, `hasTVPreferredFocus`, `nextFocusUp/Down/Left/Right`, `onFocus`/`onBlur`, `Pressable`'s `focused` state (`style` and `children` functions, as on react-native-tvos), Magic Remote pointer, click and wheel |
 
 **Audio Guidance.** While the TV's Audio Guidance is on (Settings > Accessibility), the TV says
-what takes focus, as in LG's own apps: the view's `accessibilityLabel` (else the text inside it,
+what takes focus, as in LG's own apps: the views it names in `accessibilityLabelledBy` /
+`aria-labelledby` (by `nativeID`), the view's `accessibilityLabel` (else the text inside it,
 leaving out `accessibilityElementsHidden` / `aria-hidden` views), its `accessibilityValue`, role
 (`role` or `accessibilityRole`: "button", "checkbox", "tab", ...), state (`accessibilityState`:
 disabled, selected, checked, expanded, busy) and `accessibilityHint`. A change of state while it
-has focus is said ("checked"), and an `Alert` is read out with its focused button. A live region
+has focus is said ("checked"), else a change of its text or value ("Pause", "8 of 10"), and an `Alert` is read out with its focused button. A live region
 (`accessibilityLiveRegion` or `aria-live`, `"polite"` or `"assertive"`) is said when its text
 changes, wherever focus is: "Loading…", "Loaded 12 items"; polite waits for what is being said,
 assertive interrupts it.

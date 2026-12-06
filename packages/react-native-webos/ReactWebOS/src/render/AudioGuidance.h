@@ -26,6 +26,9 @@ std::string describeForSpeech(const ViewTree& tree, facebook::react::Tag tag);
 // Its state words alone ("checked", "selected", ...): said again when they change while it has
 // focus (OK on a checkbox), as TalkBack does.
 std::string stateForSpeech(const ViewTree& tree, facebook::react::Tag tag);
+// What a view says before its role and state: the labels it names (accessibilityLabelledBy),
+// its label or text, and its value. A change of it under focus is said.
+std::string contentForSpeech(const ViewTree& tree, facebook::react::Tag tag);
 // The text of a view (its label, else the text and labels inside it): what a live region
 // (accessibilityLiveRegion / aria-live) says when it changes.
 std::string textForSpeech(const ViewTree& tree, facebook::react::Tag tag);

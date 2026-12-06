@@ -425,6 +425,7 @@ function EffectsScreen() {
 function GuidanceScreen() {
   const [subtitles, setSubtitles] = useState(true);
   const [status, setStatus] = useState('Ready');
+  const [quality, setQuality] = useState(0);
   const [warning, setWarning] = useState('');
   useEffect(() => { const t = setTimeout(() => setWarning('Connection lost'), 3000); return () => clearTimeout(t); }, []);
   const load = () => { setStatus('Loading…'); setTimeout(() => setStatus('Loaded 12 items'), 1500); };
@@ -454,6 +455,10 @@ function GuidanceScreen() {
         <Text style={t}>Delete</Text>
       </Pressable>
       <Pressable style={card} accessibilityRole="button" onPress={load}><Text style={t}>Load</Text></Pressable>
+      <Text nativeID="qualityLabel" style={[t, {width: 120}]}>Quality</Text>
+      <Pressable style={card} aria-labelledby="qualityLabel" onPress={() => setQuality(q => (q + 1) % 3)}>
+        <Text style={t}>{['HD', '4K', 'SD'][quality]}</Text>
+      </Pressable>
       <View accessibilityLiveRegion="polite" style={{width: 300, justifyContent: 'center'}}><Text style={t}>{status}</Text></View>
       <Text accessibilityLiveRegion="assertive" style={[t, {color: '#ff6a3d', width: 300}]}>{warning}</Text>
     </View>

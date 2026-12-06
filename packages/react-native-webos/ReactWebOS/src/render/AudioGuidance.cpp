@@ -154,15 +154,41 @@ std::string speechWord(const std::string& english) {
   return english;
 }
 
-std::string describeForSpeech(const ViewTree& tree, Tag tag) {
+namespace {
+// accessibilityLabelledBy / aria-labelledby: the text of the views with those nativeIDs, in order
+void appendLabelledBy(const ViewTree& tree, const ViewProps& p, std::string& out) {
+  for (const auto& id : p.accessibilityLabelledBy.value) {
+    if (id.empty()) continue;
+    for (const auto& [t, v] : tree.views()) {
+      const ViewProps* q = viewProps(v);
+      if (q && q->nativeId == id) { collectText(tree, v, out); break; }
+    }
+  }
+}
+
+void appendValue(const ViewProps& p, std::string& out) {
+  const auto& v = p.accessibilityValue;
+  if (v.text && !v.text->empty()) append(out, *v.text);
+  else if (v.now) append(out, v.max ? valueOf(*v.now, *v.max) : std::to_string(*v.now));
+}
+} // namespace
+
+std::string contentForSpeech(const ViewTree& tree, Tag tag) {
   const HostView* node = tree.find(tag);
   const ViewProps* p = node ? viewProps(*node) : nullptr;
   if (!p) return {};
   std::string out;
+  if (p->accessibilityLabel.empty()) appendLabelledBy(tree, *p, out);
   collectText(tree, *node, out);
-  const auto& v = p->accessibilityValue;
-  if (v.text && !v.text->empty()) append(out, *v.text);
-  else if (v.now) append(out, v.max ? valueOf(*v.now, *v.max) : std::to_string(*v.now));
+  appendValue(*p, out);
+  return out;
+}
+
+std::string describeForSpeech(const ViewTree& tree, Tag tag) {
+  const HostView* node = tree.find(tag);
+  const ViewProps* p = node ? viewProps(*node) : nullptr;
+  if (!p) return {};
+  std::string out = contentForSpeech(tree, tag);
   if (const char* role = roleWordEn(*p)) append(out, speechWord(role));
   appendState(out, *p);
   append(out, p->accessibilityHint);

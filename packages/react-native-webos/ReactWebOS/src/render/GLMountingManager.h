@@ -228,6 +228,7 @@ class GLMountingManager : public facebook::react::IMountingManager {
   void speakLiveRegions();
   facebook::react::Tag spokenFocus_{-1}; // the focused view last described to speak_
   std::string spokenState_;              // its state words then (stateForSpeech)
+  std::string spokenContent_; // its text and value when last said
   bool mountedSinceSpeech_ = false;
   long spokenDialog_{-1};                // the dialog state last described (DialogOverlay::speechKey)
   void speakFocus();
