@@ -515,10 +515,11 @@ bool cmOf(const FilterFunction& f, CM& out) {
 // Pushes a view's colour filter (composed with the enclosing ones) for its box and subtree.
 struct FilterScope {
   GLMountingManager* gl;
-  bool pushed = false, blurred = false, shadowed = false;
+  bool pushed = false, blurred = false;
+  int shadows = 0;
   ~FilterScope() {
     if (blurred) gl->painter_.popBlur();
-    if (shadowed) gl->painter_.popBlur();
+    for (; shadows > 0; --shadows) gl->painter_.popBlur();
     if (!pushed) return;
     gl->filterStack_.pop_back();
     gl->painter_.setColorFilter(gl->filterStack_.empty() ? nullptr : gl->filterStack_.back().data());
@@ -528,14 +529,15 @@ struct FilterScope {
   void push(const std::vector<FilterFunction>& filters, float& opacity, float scale, bool boxed) {
     CM m = cmIdentity();
     bool any = false;
+    // several drop-shadow()s as CSS chains them: each casts the shadow of what the ones before it
+    // made (the view and their shadows), so the last is the outermost layer, pushed first
     if (!boxed)
-      for (const auto& f : filters)
-        if (f.type == FilterType::DropShadow && std::holds_alternative<DropShadowParams>(f.parameters)) {
-          const auto& d = std::get<DropShadowParams>(f.parameters);
+      for (auto it = filters.rbegin(); it != filters.rend(); ++it)
+        if (it->type == FilterType::DropShadow && std::holds_alternative<DropShadowParams>(it->parameters)) {
+          const auto& d = std::get<DropShadowParams>(it->parameters);
           gl->painter_.pushDropShadow(float(d.standardDeviation) * scale, d.color ? toRGBA(d.color) : RGBA{0, 0, 0, 1},
                                       float(d.offsetX) * scale, float(d.offsetY) * scale);
-          shadowed = true;
-          break; // (the first: a view casts one)
+          ++shadows;
         }
     for (const auto& f : filters) {
       if (f.type == FilterType::Opacity && std::holds_alternative<Float>(f.parameters)) {

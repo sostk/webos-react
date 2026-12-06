@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <unordered_map>
+#include <deque>
 #include <vector>
 
 namespace rnwebos {
@@ -141,7 +142,7 @@ class GLPainter {
   void execCmd(const Cmd& c, int x0, int y0, int x1, int y1);
   void drawLayer(const Cmd& c, int depth, int x0, int y0, int x1, int y1);
   struct LayerTex { GLuint tex[2]{}, fbo[2]{}; int w{0}, h{0}; };
-  std::vector<LayerTex> layerTex_; // per nesting depth
+  std::deque<LayerTex> layerTex_; // per nesting depth (a deque: a nested layer grows it while an outer one holds its own)
   GLuint blurProgram_{0}, compositeProgram_{0};
   GLint blTex_{-1}, blStep_{-1}, blSigma_{-1}, blScale_{-1};
   GLint coProj_{-1}, coModel_{-1}, coSize_{-1}, coTex_{-1}, coMap_{-1}, coTint_{-1};

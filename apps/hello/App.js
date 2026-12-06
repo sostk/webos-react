@@ -517,6 +517,11 @@ function TextShadowScreen() {
         </View>
         <Text style={label}>drop-shadow with a background: the box's</Text>
       </View>
+      <View style={{width: 380}}>
+        {['drop-shadow(4px 4px 0px #ff6a3d) drop-shadow(4px 4px 0px #4fc3f7)', 'drop-shadow(4px 4px 2px #ff6a3d) drop-shadow(4px 4px 2px #4fc3f7)', 'drop-shadow(4px 4px 2px #ff6a3d) blur(1px)'].map(f =>
+          <View key={f} style={{filter: f}}><Text style={[big, {fontSize: 32}]}>Chained</Text></View>)}
+        <Text style={label}>chains: 2 shadows sharp, 2 blurred, shadow + blur</Text>
+      </View>
     </View>
   );
 }

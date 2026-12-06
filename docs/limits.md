@@ -25,9 +25,10 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
 ## Painter
 
 - `drop-shadow()` in `filter`: a view with a background or border casts its box's shadow (children
-  that overflow the box cast none); one without takes the shape of what it draws. Only the first
-  `drop-shadow()` of a chain is drawn.
-- Several `blur()`s in one filter chain are combined into one blur.
+  that overflow the box cast none; several shadows each cast the box's, not each other's); one
+  without takes the shape of what it draws.
+- A filter chain's colour functions (`brightness()`, ...) apply as one, whatever their place
+  between its `blur()`s and `drop-shadow()`s.
 - The shadow and gradient shaders are skipped if they fail to link (Mali-4xx untested).
 
 ## native-stack header
