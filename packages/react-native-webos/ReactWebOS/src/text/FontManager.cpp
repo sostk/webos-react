@@ -142,6 +142,28 @@ void FontManager::indexAppFonts() {
   closedir(d);
 }
 
+bool FontManager::registerFont(const std::string& family, const std::string& path) {
+  std::lock_guard lock(mutex_);
+  if (!ft_ || family.empty()) return false;
+  FT_Face f = nullptr;
+  if (FT_New_Face(ft_, path.c_str(), 0, &f) != 0) {
+    std::fprintf(stderr, "[font] %s: not a font FreeType can open\n", path.c_str());
+    return false;
+  }
+  // matched by name, as a file name is (resolveAppFont), with the face's own weight and style
+  AppFont a{path, lower(f->family_name ? f->family_name : ""), "", lower(family), 400, false, family};
+  if (auto* os2 = static_cast<TT_OS2*>(FT_Get_Sfnt_Table(f, FT_SFNT_OS2)); os2 && os2->usWeightClass >= 1 && os2->usWeightClass <= 1000)
+    a.weight = os2->usWeightClass;
+  a.italic = os2Italic(f);
+  FT_Done_Face(f);
+  appFonts_.erase(std::remove_if(appFonts_.begin(), appFonts_.end(), [&](const AppFont& o) { return o.file == a.file; }),
+                  appFonts_.end());
+  appFonts_.push_back(std::move(a));
+  byRequest_.clear(); // (requests for it made before it loaded fell back to the default face)
+  std::printf("[font] loaded '%s' (%s)\n", family.c_str(), path.c_str());
+  return true;
+}
+
 std::vector<std::pair<std::string, std::string>> FontManager::vectorFonts() {
   std::lock_guard lock(mutex_);
   std::vector<std::pair<std::string, std::string>> out;

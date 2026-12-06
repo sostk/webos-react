@@ -44,6 +44,10 @@ class FontManager {
  public:
   static FontManager& shared();
   void setAppDir(const std::string& dir);
+  std::string appDir() { std::lock_guard lock(mutex_); return appDir_; }
+  // A font file the app loads at run time (expo-font's loadAsync / useFonts), as fontFamily
+  // `family`; false if FreeType can't open it.
+  bool registerFont(const std::string& family, const std::string& path);
 
   // Primary face for a request.
   int resolve(const FontRequest& req);

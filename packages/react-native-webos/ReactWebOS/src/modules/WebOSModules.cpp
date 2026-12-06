@@ -1,5 +1,6 @@
 #include "../platform/CrashReport.h"
 #include "WebOSModules.h"
+#include "../text/FontManager.h"
 
 #include <atomic>
 #include <cxxreact/ReactNativeVersion.h>
@@ -157,6 +158,28 @@ WebOSAppModule::WebOSAppModule(std::shared_ptr<react::CallInvoker> jsInvoker, st
     }
     if (got < length) throw jsi::JSError(rt, "fillRandom: /dev/urandom failed");
     return jsi::Value::undefined();
+  }};
+  // registerFont(family, pathOrBytes): a font the app loads at run time (expo-font). A path (relative
+  // to the app's directory, or file://) is used where it is; bytes (an ArrayBuffer: a font fetched
+  // from Metro in a dev build) are written to a file first.
+  methodMap_["registerFont"] = MethodMetadata{2, [](jsi::Runtime& rt, TurboModule&, const jsi::Value* args, size_t n) -> jsi::Value {
+    if (n < 2 || !args[0].isString()) throw jsi::JSError(rt, "registerFont(family, path | ArrayBuffer)");
+    std::string family = args[0].getString(rt).utf8(rt), path;
+    if (args[1].isString()) {
+      path = args[1].getString(rt).utf8(rt);
+      if (path.rfind("file://", 0) == 0) path = path.substr(7);
+      if (!path.empty() && path[0] != '/') path = FontManager::shared().appDir() + "/" + path;
+    } else if (args[1].isObject() && args[1].getObject(rt).isArrayBuffer(rt)) {
+      auto buffer = args[1].getObject(rt).getArrayBuffer(rt);
+      static int serial = 0;
+      path = "/tmp/rnwebos-font-" + std::to_string(getpid()) + "-" + std::to_string(++serial) + ".ttf";
+      std::ofstream out(path, std::ios::binary);
+      out.write(reinterpret_cast<const char*>(buffer.data(rt)), std::streamsize(buffer.size(rt)));
+      if (!out) throw jsi::JSError(rt, "registerFont: can't write " + path);
+    } else {
+      throw jsi::JSError(rt, "registerFont(family, path | ArrayBuffer)");
+    }
+    return jsi::Value(FontManager::shared().registerFont(family, path));
   }};
   methodMap_["exitApp"] = MethodMetadata{0, [](jsi::Runtime&, TurboModule& tm, const jsi::Value*, size_t) -> jsi::Value {
     auto& self = static_cast<WebOSAppModule&>(tm);
