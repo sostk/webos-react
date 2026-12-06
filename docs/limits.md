@@ -67,8 +67,8 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
 - Role and state words ("button", "checked") follow the TV's menu language in English, German,
   French, Spanish, Italian, Portuguese, Dutch, Korean and Japanese; English in the others.
 - webOS 1 has the setting but no speech service: nothing is said.
-- Not said: react-native-svg elements' own labels. `aria-live` on `Text` is not passed on by React
-  Native's `Text`: use `accessibilityLiveRegion`, or put it on a `View`.
+- `aria-live` on `Text` is not passed on by React Native's `Text`: use `accessibilityLiveRegion`,
+  or put it on a `View`.
 
 ## Libraries
 

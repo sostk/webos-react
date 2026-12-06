@@ -30,8 +30,8 @@ function PressTile() {
     onBlur: () => setFocused(f => (f === name ? null : f)),
   });
   return <>
-    <Circle cx="30" cy="50" r="20" fill={focused === 'circle' ? '#ffffff' : '#ff6a3d'} {...props('circle')} />
-    <Rect x="60" y="35" width="30" height="30" rx="4" fill={focused === 'rect' ? '#ffffff' : '#4fc3f7'} {...props('rect')} />
+    <Circle cx="30" cy="50" r="20" fill={focused === 'circle' ? '#ffffff' : '#ff6a3d'} aria-label="Orange circle" {...props('circle')} />
+    <Rect x="60" y="35" width="30" height="30" rx="4" fill={focused === 'rect' ? '#ffffff' : '#4fc3f7'} accessibilityHint="Adds one" {...props('rect')} />
     <Text x="50" y="92" fontSize="12" fill="#cdd6e0" textAnchor="middle">{`${count.circle} · ${count.rect}`}</Text>
   </>;
 }

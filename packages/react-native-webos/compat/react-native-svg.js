@@ -137,15 +137,32 @@ const PRESS_PROPS = ['onPress', 'onPressIn', 'onPressOut', 'onLongPress'];
 function withPress(props, node) {
   if (!PRESS_PROPS.some(k => typeof props[k] === 'function')) return node;
   const {onPress, onPressIn, onPressOut, onLongPress, delayLongPress, delayPressIn, delayPressOut, disabled,
-    onFocus, onBlur, hasTVPreferredFocus, accessibilityLabel, testID} = props;
+    onFocus, onBlur, hasTVPreferredFocus, testID} = props;
+  // for Audio Guidance: its label (else the text drawn inside it: a <Text> is not a text view),
+  // role (a button unless it says), hint, state and value
+  const label = props.accessibilityLabel ?? props['aria-label'] ?? (textOf(props.children) || undefined);
   return (
     <Pressable style={NODE_STYLE} collapsable={false} focusable={disabled !== true} disabled={disabled}
       onPress={onPress} onPressIn={onPressIn} onPressOut={onPressOut} onLongPress={onLongPress}
       delayLongPress={delayLongPress} unstable_pressDelay={delayPressIn} onFocus={onFocus} onBlur={onBlur}
-      hasTVPreferredFocus={hasTVPreferredFocus} accessibilityLabel={accessibilityLabel} testID={testID}>
+      hasTVPreferredFocus={hasTVPreferredFocus} accessibilityLabel={label} testID={testID}
+      accessibilityRole={props.accessibilityRole ?? props.role ?? 'button'} accessibilityHint={props.accessibilityHint}
+      accessibilityState={props.accessibilityState} accessibilityValue={props.accessibilityValue}
+      aria-selected={props['aria-selected']} aria-checked={props['aria-checked']} aria-disabled={props['aria-disabled']}
+      aria-expanded={props['aria-expanded']} aria-busy={props['aria-busy']}>
       {node}
     </Pressable>
   );
+}
+
+// the strings inside an element (TSpan and TextPath children included), joined
+function textOf(children) {
+  let out = '';
+  React.Children.forEach(children, c => {
+    if (typeof c === 'string' || typeof c === 'number') out += String(c);
+    else if (React.isValidElement(c)) out += textOf(c.props.children);
+  });
+  return out.trim();
 }
 
 function element(tag, opts = {}) {
