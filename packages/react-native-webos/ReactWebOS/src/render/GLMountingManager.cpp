@@ -279,7 +279,7 @@ bool GLMountingManager::drainPending() {
       continue;
     }
     if (c.name == "requestTVFocus") { // react-native-tvos's View ref method
-      focus_.requestFocus(c.tag);
+      focus().requestFocus(c.tag);
       continue;
     }
     if (lottie_.has(c.tag)) {
@@ -306,7 +306,7 @@ bool GLMountingManager::drainPending() {
   images_.trim(imageBudget()); // texture budget: TVs have 1-3 GB shared with the GPU
   if ((imagesChanged || commandsChanged) && batch.empty()) return true;
   // pressable SVG elements' shapes are known once drawn: focus takes them then
-  if (!batch.empty() || std::exchange(svgShapesChanged_, false)) focus_.update(trees_, targetOffsets());
+  if (!batch.empty() || std::exchange(svgShapesChanged_, false)) updateFocus();
   if (!batch.empty()) mountedSinceSpeech_ = true;
   return !batch.empty();
 }
@@ -1067,6 +1067,7 @@ ScrollOffsets GLMountingManager::targetOffsets() const {
 void GLMountingManager::setScrollTarget(Scroller& sc, Point t, bool animated) {
   t.x = std::clamp(t.x, Float(0), std::max(Float(0), sc.content.width - sc.viewport.width));
   t.y = std::clamp(t.y, Float(0), std::max(Float(0), sc.content.height - sc.viewport.height));
+  if (t.x != sc.target.x || t.y != sc.target.y) focusStale_ = true;
   sc.target = t;
   if (!animated) {
     sc.offset = t;
@@ -1386,7 +1387,7 @@ void GLMountingManager::scrollAt(Point p, float dy) {
   Point t = best->target;
   if (vertical) t.y += dy; else t.x += dy;
   setScrollTarget(*best, t, true);
-  focus_.update(trees_, targetOffsets());
+  updateFocus();
 }
 
 } // namespace rnwebos

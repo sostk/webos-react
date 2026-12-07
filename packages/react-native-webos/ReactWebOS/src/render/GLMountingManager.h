@@ -59,7 +59,11 @@ class GLMountingManager : public facebook::react::IMountingManager {
   bool drainPending();
   // Paints the trees; false if the frame is the same as the last one (nothing to present).
   bool render(int fbWidth, int fbHeight, float scale);
-  FocusEngine& focus() { return focus_; }
+  // Where its views are now: a scroll since the last mount moved them.
+  FocusEngine& focus() {
+    if (focusStale_) updateFocus();
+    return focus_;
+  }
   ImageCache& images() { return images_; }
   LottieRenderer& lottie() { return lottie_; }
   SvgRenderer& svg() { return svg_; }
@@ -72,7 +76,6 @@ class GLMountingManager : public facebook::react::IMountingManager {
   bool tick(double nowSeconds);
   // Magic Remote wheel: scrolls the innermost ScrollView under the point (points) by dy.
   void scrollAt(facebook::react::Point p, float dy);
-  void refocusAfterScroll() { focus_.update(trees_, targetOffsets()); }
 
   // TextInput editing (UI thread). The keyboard callback raises/dismisses the TV keyboard.
   void setKeyboardHandler(std::function<void(bool show)> h) { keyboard_ = std::move(h); }
@@ -239,7 +242,12 @@ class GLMountingManager : public facebook::react::IMountingManager {
   std::vector<Command> pendingCommands_;
   std::map<facebook::react::SurfaceId, std::unique_ptr<ViewTree>> trees_; // UI thread only
   GLPainter painter_;
+  void updateFocus() {
+    focusStale_ = false; // (first: focusing a view may scroll it into view, which moves them again)
+    focus_.update(trees_, targetOffsets());
+  }
   FocusEngine focus_;
+  bool focusStale_ = false; // a scroll target changed since focus_ looked
   ImageCache images_;
   LottieRenderer lottie_;
   // CSS filter: the composed colour matrices of the views being painted (innermost last)

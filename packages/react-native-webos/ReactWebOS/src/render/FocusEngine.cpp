@@ -274,13 +274,42 @@ bool FocusEngine::move(FocusDirection dir) {
     out = (overlaps ? 0 : 1e6f) + 13 * major * major + minor * minor;
     return true;
   };
+  // A view in a ScrollView the focused one is not in:
+  // - scrolled out of it, it is hidden: taken only if the whole ScrollView is that way (going into a
+  //   list below scrolls to it; Left from a row's first card doesn't go to another row's hidden ones)
+  // - Left and Right don't go to a list above or below the focused view: at the end of a row's cards
+  //   (or of those mounted so far, the key held) focus stays in the row
+  auto has = [](const std::vector<ScrollAncestor>& list, Tag tag) {
+    return std::any_of(list.begin(), list.end(), [tag](const ScrollAncestor& s) { return s.tag == tag; });
+  };
+  auto overlapX = [](const Rect& r, const Rect& q) { return r.origin.x < q.origin.x + q.size.width && q.origin.x < r.origin.x + r.size.width; };
+  auto overlapY = [](const Rect& r, const Rect& q) { return r.origin.y < q.origin.y + q.size.height && q.origin.y < r.origin.y + r.size.height; };
+  auto wholeThatWay = [&](const Rect& v) {
+    switch (dir) {
+      case FocusDirection::Left: return v.origin.x + v.size.width <= a.origin.x + 1;
+      case FocusDirection::Right: return v.origin.x >= a.origin.x + a.size.width - 1;
+      case FocusDirection::Up: return v.origin.y + v.size.height <= a.origin.y + 1;
+      case FocusDirection::Down: return v.origin.y >= a.origin.y + a.size.height - 1;
+    }
+    return true;
+  };
+  const bool sideways = dir == FocusDirection::Left || dir == FocusDirection::Right;
+  auto reachable = [&](const Candidate& c) {
+    for (const auto& s : c.scrollers) {
+      if (has(cur->scrollers, s.tag)) continue;
+      const Rect& v = s.viewport;
+      if (!(overlapX(c.frame, v) && overlapY(c.frame, v)) && !wholeThatWay(v)) return false;
+      if (sideways && overlapX(a, v) && !overlapY(a, v)) return false;
+    }
+    return true;
+  };
   const Candidate* best = nullptr;
   const Guide* bestGuide = nullptr;
   float bestScore = std::numeric_limits<float>::max();
   for (const auto& c : candidates_) {
     if (c.view.tag == focused_ || (trap >= 0 && !inside(c, trap))) continue;
     float s;
-    if (score(c.frame, s) && s < bestScore) { bestScore = s; best = &c; bestGuide = nullptr; }
+    if (score(c.frame, s) && s < bestScore && reachable(c)) { bestScore = s; best = &c; bestGuide = nullptr; }
   }
   // a guide with destinations takes focus as a region of its own, even with nothing focusable inside
   for (size_t i = 0; i < guides_.size(); ++i) {

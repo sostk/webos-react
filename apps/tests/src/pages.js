@@ -32,6 +32,7 @@ export const SECTIONS = [
   {id: 'input', title: 'Remote & input', about: 'Use the remote', pages: [
     {id: 'keys', title: 'Remote keys', about: 'Every key the app receives', load: logPage('Keys')},
     screen('focus', 'Focus', 'Focus guides and where focus goes'),
+    {id: 'scroll-focus', title: 'Focus while scrolling', about: 'Hold an arrow: focus must not jump', load: () => require('./core/ScrollFocusScreen').default},
     screen('input', 'Text input', 'The TV keyboard, prompts'),
     {id: 'controls', title: 'Picker and slider', about: 'Change values with the remote', load: () => require('./libraries/ControlsScreen').default},
     screen('guidance', 'Audio Guidance', "Turn the TV's Audio Guidance on first"),

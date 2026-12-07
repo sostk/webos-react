@@ -303,10 +303,10 @@ native approach on the TV's Qt5):**
    - **1-hour soak of `apps/tests`'s showcase (parked 2026-12-05):** `scripts/soak-tv.sh 60 /tmp/soak
      showcase`. The first try ran 30 min flat (RSS 190-208 MB, anonymous 42-49 MB) but is not
      valid: (a) after cycle 1 its ▲ presses no longer reached the hero, so "Play" opened a photo
-     and only one video was ever loaded. Unknown whether keys sent every 250 ms while rows
-     scroll move focus wrongly (a possible focus bug: candidate frames are computed after each
-     mount, not after a scroll) or the key route is just wrong; `[focus] up A (x,y) -> B (x,y)`
-     lines now log every move to find out. (b) Keys from the dev FIFO don't reset the TV's
+     and only one video was ever loaded. Two focus
+     bugs, fixed 2026-12-08 (that route opens the player every time on the webOS 6 VM; test:
+     `{"test":"scroll-focus","still":true}`): candidates' positions were only refreshed by a mount, not by
+     a scroll, and Left/Right at a row's end went to cards of rows above or below. (b) Keys from the dev FIFO don't reset the TV's
      screensaver timer (they never reach its input system), so outside video it showed the
      screensaver after ~2 min; have dev keys reset it as real ones do before the next run.
 
