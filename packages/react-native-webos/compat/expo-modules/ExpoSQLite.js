@@ -7,29 +7,44 @@
 // Async, SQLiteProvider, useSQLiteContext, the kv-store, Drizzle's driver) runs unchanged on top.
 //
 // Differences from iOS and Android: no sessions (no TV's SQLite has the extension: the session
-// methods throw); the async methods run on the JS thread (a long query holds up the UI while it
-// runs), so a second connection to the same file (withExclusiveTransactionAsync's,
-// useNewConnection) cannot wait for the first one's lock: its write fails with "database is
-// locked" instead.
+// methods throw); opening a database is always synchronous. The other async methods run on the
+// database's own thread, in the order they were called. A call waits up to 5 s (a sync one 1 s) for
+// another connection's lock on the file, then fails with "database is locked".
 import {TurboModuleRegistry} from 'react-native';
 import {directories, dirname, fs, toPath, unavailable} from './common';
 
 const N = TurboModuleRegistry.get('WebOSSQLite');
 
 // SQLite's errors as expo-sqlite's: code ERR_INTERNAL_SQLITE_ERROR
-function call(fn, ...args) {
+function native() {
   if (!N) {
     const e = new Error('expo-sqlite: this react-native-webos runtime has no WebOSSQLite module (update react-native-webos)');
     e.code = 'ERR_UNAVAILABLE';
     throw e;
   }
+  return N;
+}
+function errorOf(e) {
+  const message = String(e?.message ?? e).replace(/^Exception in HostFunction: /, '').split('\n')[0];
+  const error = new Error(message);
+  if (/^Error code /.test(message)) error.code = 'ERR_INTERNAL_SQLITE_ERROR';
+  return error;
+}
+function call(fn, ...args) {
+  const module = native();
   try {
-    return N[fn](...args);
+    return module[fn](...args);
   } catch (e) {
-    const message = String(e?.message ?? e).replace(/^Exception in HostFunction: /, '').split('\n')[0];
-    const error = new Error(message);
-    if (/^Error code /.test(message)) error.code = 'ERR_INTERNAL_SQLITE_ERROR';
-    throw error;
+    throw errorOf(e);
+  }
+}
+// on the database's thread
+async function callAsync(fn, ...args) {
+  const module = native();
+  try {
+    return await module[`${fn}Async`](...args);
+  } catch (e) {
+    throw errorOf(e);
   }
 }
 
@@ -49,7 +64,7 @@ export default function create() {
   // the row changes of a database opened with enableChangeListener, as 'onDatabaseChange' events,
   // after the call that made them (expo-sqlite sends them later and in order, too)
   const collect = connection => {
-    if (!watched.has(connection.id)) return;
+    if (connection.closed || !watched.has(connection.id)) return;
     const changes = call('changes', connection.id);
     if (!changes.length) return;
     if (!pending.length) setTimeout(() => {
@@ -69,7 +84,7 @@ export default function create() {
 
   function openConnection(databasePath, options, serializedData) {
     if (serializedData == null && !options.useNewConnection) {
-      const open = connections.find(c => c.path === databasePath && !c.options.useNewConnection && sameOptions(c.options, options));
+      const open = connections.find(c => c.path === databasePath && !c.closing && !c.options.useNewConnection && sameOptions(c.options, options));
       if (open) {
         open.refs++;
         return open;
@@ -87,23 +102,46 @@ export default function create() {
     return connection;
   }
 
-  function closeConnection(connection) {
-    if (connection.closed) throw new Error('Access to closed resource');
-    if (--connection.refs > 0) return;
-    try {
-      call('close', connection.id, connection.options.finalizeUnusedStatementsBeforeClosing ?? true);
-    } catch (e) {
-      connection.refs++; // still open: the caller may finalize its statements and close again
-      throw e;
-    }
+  // a connection's last user closes it: `close` calls the runtime, now or in time
+  const closed = connection => {
     connection.closed = true;
     watched.delete(connection.id);
     connections.splice(connections.indexOf(connection), 1);
+  };
+  const stillOpen = connection => { // the caller may finalize its statements and close again
+    connection.closing = false;
+    connection.refs++;
+  };
+  function lastUser(connection) {
+    if (--connection.refs > 0) return false;
+    connection.closing = true;
+    return true;
+  }
+  const closeArgs = c => [c.id, c.options.finalizeUnusedStatementsBeforeClosing ?? true];
+  function closeConnection(connection) {
+    if (!lastUser(connection)) return;
+    try {
+      call('close', ...closeArgs(connection));
+    } catch (e) {
+      stillOpen(connection);
+      throw e;
+    }
+    closed(connection);
+  }
+  async function closeConnectionAsync(connection) {
+    if (!lastUser(connection)) return;
+    try {
+      await callAsync('close', ...closeArgs(connection));
+    } catch (e) {
+      stillOpen(connection);
+      throw e;
+    }
+    closed(connection);
   }
 
   const live = database => {
     const c = database?._connection;
-    if (!c || c.closed) throw new Error('Access to closed resource');
+    if (!c || c.closed || c.closing || database._closed) throw new Error('Access to closed resource');
     return c;
   };
 
@@ -123,7 +161,6 @@ export default function create() {
     }
     isInTransactionSync() { return call('inTransaction', live(this).id); }
     closeSync() {
-      if (this._closed) throw new Error('Access to closed resource');
       closeConnection(live(this));
       this._closed = true;
     }
@@ -148,13 +185,35 @@ export default function create() {
     loadExtensionSync(libPath, entryPoint) { call('loadExtension', live(this).id, toPath(libPath), entryPoint ?? null); }
 
     async initAsync() { return this.initSync(); }
-    async isInTransactionAsync() { return this.isInTransactionSync(); }
-    async closeAsync() { return this.closeSync(); }
-    async execAsync(source) { return this.execSync(source); }
-    async serializeAsync(databaseName) { return this.serializeSync(databaseName); }
-    async prepareAsync(nativeStatement, source) { return this.prepareSync(nativeStatement, source); }
+    async isInTransactionAsync() { return callAsync('inTransaction', live(this).id); }
+    async closeAsync() {
+      const c = live(this);
+      this._closed = true;
+      try {
+        await closeConnectionAsync(c);
+      } catch (e) {
+        this._closed = false;
+        throw e;
+      }
+    }
+    async execAsync(source) {
+      const c = live(this);
+      try {
+        await callAsync('exec', c.id, String(source));
+      } finally {
+        collect(c);
+      }
+    }
+    async serializeAsync(databaseName) { return callAsync('serialize', live(this).id, databaseName ?? 'main'); }
+    async prepareAsync(nativeStatement, source) {
+      const c = live(this);
+      if (nativeStatement._finalized) throw new Error('Access to closed resource');
+      nativeStatement._id = await callAsync('prepare', c.id, String(source));
+      nativeStatement._connection = c;
+      return nativeStatement;
+    }
     async createSessionAsync(nativeSession, dbName) { return this.createSessionSync(nativeSession, dbName); }
-    async loadExtensionAsync(libPath, entryPoint) { return this.loadExtensionSync(libPath, entryPoint); }
+    async loadExtensionAsync(libPath, entryPoint) { return callAsync('loadExtension', live(this).id, toPath(libPath), entryPoint ?? null); }
   }
 
   class NativeStatement extends SharedObject {
@@ -199,12 +258,40 @@ export default function create() {
       call('finalize', this._id);
     }
 
-    async runAsync(...args) { return this.runSync(...args); }
-    async stepAsync(database) { return this.stepSync(database); }
-    async getAllAsync(database) { return this.getAllSync(database); }
-    async resetAsync(database) { return this.resetSync(database); }
-    async getColumnNamesAsync() { return this.getColumnNamesSync(); }
-    async finalizeAsync(database) { return this.finalizeSync(database); }
+    async runAsync(database, bindParams, bindBlobParams, shouldPassAsArray) {
+      const c = this._check(database);
+      try {
+        return await callAsync('run', this._id, bindParams ?? {}, bindBlobParams ?? {}, !!shouldPassAsArray);
+      } finally {
+        collect(c);
+      }
+    }
+    async stepAsync(database) {
+      const c = this._check(database);
+      try {
+        return await callAsync('step', this._id);
+      } finally {
+        collect(c);
+      }
+    }
+    async getAllAsync(database) {
+      const c = this._check(database);
+      try {
+        return await callAsync('all', this._id);
+      } finally {
+        collect(c);
+      }
+    }
+    async resetAsync(database) { this._check(database); await callAsync('reset', this._id); }
+    async getColumnNamesAsync() {
+      if (this._finalized || this._id == null) throw new Error('Access to closed resource');
+      return callAsync('columnNames', this._id);
+    }
+    async finalizeAsync(database) {
+      this._check(database);
+      this._finalized = true;
+      await callAsync('finalize', this._id);
+    }
   }
 
   // no TV's SQLite has the session extension: createSessionSync/Async throws before one is used
@@ -226,6 +313,11 @@ export default function create() {
     call('backup', dest.id, destDatabaseName ?? 'main', live(sourceDatabase).id, sourceDatabaseName ?? 'main');
     collect(dest);
   };
+  const backupAsync = async (destDatabase, destDatabaseName, sourceDatabase, sourceDatabaseName) => {
+    const dest = live(destDatabase);
+    await callAsync('backup', dest.id, destDatabaseName ?? 'main', live(sourceDatabase).id, sourceDatabaseName ?? 'main');
+    collect(dest);
+  };
 
   const document = directories.document ? toPath(directories.document) : null;
   return Object.assign(module, {
@@ -239,7 +331,7 @@ export default function create() {
     ensureDatabasePathExistsSync: ensureDatabasePathExists,
     async deleteDatabaseAsync(databasePath) { deleteDatabase(databasePath); },
     deleteDatabaseSync: deleteDatabase,
-    async backupDatabaseAsync(...args) { backup(...args); },
+    backupDatabaseAsync: backupAsync,
     backupDatabaseSync: backup,
     // SQLiteProvider's assetSource: the asset's file copied to the database's path
     async importAssetDatabaseAsync(databasePath, assetDatabasePath, forceOverwrite) {

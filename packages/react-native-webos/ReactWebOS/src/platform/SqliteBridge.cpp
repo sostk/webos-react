@@ -32,6 +32,7 @@
 #include <cstring>
 #include <deque>
 #include <algorithm>
+#include <atomic>
 #include <mutex>
 #include <regex>
 #include <string>
@@ -130,6 +131,8 @@ SQLITE_BRIDGE(int, sqlite3_exec,
               (sqlite3* db, const char* sql, int (*callback)(void*, int, char**, char**), void* arg, char** error),
               (db, sql, callback, arg, error), return SQLITE_MISUSE)
 SQLITE_BRIDGE(int, sqlite3_get_autocommit, (sqlite3* db), (db), return 1)
+SQLITE_BRIDGE(int, sqlite3_threadsafe, (void), (), return 0)
+SQLITE_BRIDGE(int, sqlite3_busy_handler, (sqlite3* db, int (*handler)(void*, int), void* context), (db, handler, context), return SQLITE_OK)
 SQLITE_BRIDGE(void, sqlite3_interrupt, (sqlite3* db), (db), return)
 SQLITE_BRIDGE(sqlite3_int64, sqlite3_last_insert_rowid, (sqlite3* db), (db), return 0)
 SQLITE_BRIDGE(int, sqlite3_changes, (sqlite3* db), (db), return 0)
@@ -231,7 +234,7 @@ SQLITE_BRIDGE(void, sqlite3_result_subtype, (sqlite3_context* c, unsigned int su
 namespace {
 
 std::string tempPath() {
-  static int serial = 0;
+  static std::atomic<int> serial{0};
   return "/tmp/rnwebos-sqlite-" + std::to_string(getpid()) + "-" + std::to_string(++serial) + ".db";
 }
 
@@ -354,6 +357,7 @@ bool subtypes() { // sqlite3_value_subtype: 3.9+
 
 // Without subtypes (SQLite before 3.9) a function can't tell JSON text from a string: the JSON
 // this file returned last is remembered instead, so json_object('a', json_array(1, 2)) nests.
+std::mutex g_recentLock; // databases run on their own threads
 std::deque<std::string>& recentJson() {
   static std::deque<std::string> recent;
   return recent;
@@ -374,6 +378,7 @@ void resultJson(sqlite3_context* c, const json& j) {
   if (subtypes()) {
     sqlite3_result_subtype(c, kJsonSubtype);
   } else {
+    std::lock_guard lock(g_recentLock);
     auto& recent = recentJson();
     recent.push_back(std::move(s));
     if (recent.size() > 64) recent.pop_front();
@@ -383,6 +388,7 @@ void resultJson(sqlite3_context* c, const json& j) {
 bool isJsonArgument(sqlite3_value* v) {
   if (subtypes()) return sqlite3_value_subtype(v) == kJsonSubtype;
   std::string s = text(v);
+  std::lock_guard lock(g_recentLock);
   for (const auto& r : recentJson())
     if (r == s) return true;
   return false;

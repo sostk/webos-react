@@ -98,10 +98,9 @@ caching, on-screen controls, fullscreen or picture in picture. expo-audio plays 
   FTS5 needs webOS 22+ (FTS3/FTS4 work everywhere); `json_each` and `json_tree` need webOS 22+.
   On webOS 1-3.5 (SQLite before 3.9) a JSON value made by one JSON function nests in another
   only when it is passed straight in, not through a string column. No sessions (no TV's SQLite
-  has the extension), SQLCipher or sqlite-vec. Its async calls run on the JS thread, so a long
-  query holds up the UI while it runs, and a second connection to the same file
-  (`useNewConnection`, `withExclusiveTransactionAsync`) can't wait for the other's lock: its
-  write fails with "database is locked".
+  has the extension), SQLCipher or sqlite-vec. Its async calls run on
+  the database's own thread (opening it doesn't); a call waits up to 5 s (a sync one 1 s) for another
+  connection's lock on the file, then fails with "database is locked".
 
 ## Parked (by decision, to come back to)
 

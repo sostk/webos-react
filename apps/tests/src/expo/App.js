@@ -238,6 +238,39 @@ const CHECKS = [
       why = eq(e.code, 'ERR_UNAVAILABLE');
       if (why) return `session: ${why}`;
     }
+    // a long query runs on the database's thread: JS timers keep running, calls keep their order
+    let ticks = 0, worst = 0, last = Date.now();
+    const ticker = setInterval(() => { ticks++; worst = Math.max(worst, Date.now() - last); last = Date.now(); }, 20);
+    const order = [];
+    const t0 = Date.now();
+    const long = db.getFirstAsync('SELECT sum(a.id * b.id + c.id) AS s FROM items a, items b, items c').then(() => order.push('long'));
+    const short = db.getFirstAsync('SELECT 1').then(() => order.push('short'));
+    await Promise.all([long, short]);
+    clearInterval(ticker);
+    const took = Date.now() - t0;
+    console.log(`EXPO sqlite long query ${took} ms, ${ticks} timer ticks, longest gap ${worst} ms, order ${order}`);
+    if (took > 300 && ticks < took / 100) return `a long query held up JS: ${ticks} ticks in ${took} ms`;
+    // another connection waits for the first one's lock
+    const second = await SQLite.openDatabaseAsync('test.db', {useNewConnection: true});
+    await db.execAsync('BEGIN IMMEDIATE');
+    const write = second.runAsync("INSERT INTO launches VALUES (0)");
+    await new Promise(resolve => setTimeout(resolve, 300));
+    await db.execAsync('COMMIT');
+    await write;
+    await second.runAsync('DELETE FROM launches WHERE n = 0');
+    await second.closeAsync();
+    // calls made at once with a close after them, unawaited
+    const t1 = Date.now();
+    const busy = await SQLite.openDatabaseAsync(':memory:');
+    await busy.execAsync('CREATE TABLE t (x)');
+    await Promise.all(Array.from({length: 50}, (_, i) => busy.runAsync('INSERT INTO t VALUES (?)', i)));
+    why = eq(busy.getFirstSync('SELECT count(*) AS n FROM t').n, 50);
+    const closing = busy.closeAsync();
+    const late = await busy.execAsync('SELECT 1').then(() => 'ran', e => e.message);
+    await closing;
+    if (why) return `parallel: ${why}`;
+    if (!/closed resource/.test(late)) return `after close: ${late}`;
+    console.log(`EXPO sqlite 50 inserts at once ${Date.now() - t1} ms`);
     // the change listener's events come after the calls that made them
     await new Promise(resolve => setTimeout(resolve, 50));
     sub.remove();
