@@ -1,6 +1,6 @@
 // expo-audio's native module ('ExpoAudio') on webOS: AudioPlayer and AudioPlaylist play through
 // the runtime's WebOSMediaPlayer (LG's NDL media library, as <Video> does) without a video window;
-// volume, mute and rate go to the TV's media server (com.webos.media setVolume / setPlayRate).
+// volume, mute and rate go to the TV's media server (com.webos.media setVolume, setAudioMute / setPlayRate).
 // expo-audio's own JS (useAudioPlayer, useAudioPlayerStatus, createAudioPlayer, useAudioPlaylist,
 // the source resolution) runs unchanged on top.
 //
@@ -16,6 +16,8 @@
 //   with <Video>), so before webOS 5 one sound plays at a time.
 import {AppState, DeviceEventEmitter, Platform, TurboModuleRegistry} from 'react-native';
 import {Luna} from '../../luna';
+import {forgetMediaAudio, setMediaAudio} from '../../mediaAudio';
+import {acquireSlot, releaseSlot} from '../../mediaSlots';
 import {toPath, unavailable} from './common';
 
 const Media = TurboModuleRegistry.get('WebOSMediaPlayer');
@@ -60,23 +62,6 @@ export default function create() {
     });
   };
   const preloaded = new Set();
-  let dropped = 0; // slots of players dropped while loading
-  const waiting = new Set(); // players with no slot that get the next of those
-  // stands in bySlot for a player dropped while loading
-  const abandoned = slot => {
-    const free = () => {
-      clearTimeout(timer);
-      bySlot.delete(slot);
-      dropped--;
-      Media.unload(slot);
-      Media.release(slot);
-      const next = [...waiting][0];
-      if (next) next._load(next._uri);
-    };
-    dropped++;
-    const timer = setTimeout(free, 120000);
-    return {_onEvent: event => { if (event.loadCompleted || event.error || event.unloadCompleted) free(); }};
-  };
 
   // A player of one source at a time; AudioPlayer plays one, AudioPlaylist moves through several.
   class Playback extends SharedObject {
@@ -118,11 +103,7 @@ export default function create() {
         this._error = 'audio playback is not available (this runtime has no WebOSMediaPlayer)';
         return this._changed();
       }
-      const slot = Media.create('');
-      if (slot < 0 && dropped > 0) {
-        waiting.add(this);
-        return this._changed();
-      }
+      const slot = acquireSlot('');
       if (slot < 0) {
         this._error = 'no media player free on this TV';
         console.warn(`expo-audio: ${this._error}`);
@@ -136,14 +117,11 @@ export default function create() {
       this._changed();
     }
     _unload() {
-      waiting.delete(this);
+      if (this._mediaId) forgetMediaAudio(this._mediaId);
       if (this._slot >= 0) {
         const slot = this._slot;
         bySlot.delete(slot);
-        // NDL refuses to unload media that is still loading: keep the slot until it has loaded (or
-        // failed), or the late player would play on in a slot someone else has by then
-        if (Media.unload(slot) || this._loaded || this._error) Media.release(slot);
-        else bySlot.set(slot, abandoned(slot));
+        releaseSlot(slot, '', this._loaded || !!this._error);
       }
       this._slot = -1;
       for (const s of this._seeks) s();
@@ -228,8 +206,7 @@ export default function create() {
     _applyVolume() {
       if (!this._mediaId) return;
       const mediaId = this._mediaId;
-      const volume = this._muted ? 0 : Math.round(this._volume * 100);
-      Luna.call('luna://com.webos.media/setVolume', {mediaId, volume})
+      setMediaAudio(mediaId, this._volume, this._muted)
         .catch(e => mediaId === this._mediaId && console.warn(`expo-audio: setVolume: ${e.message}`)); // else: unloaded since
     }
     _applyRate() {

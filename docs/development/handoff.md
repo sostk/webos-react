@@ -149,7 +149,10 @@ npx react-native run-webos     # bundle + package + install + launch on .webos-d
      same VM boot never starts**, so test one playback per fresh boot.
   3. The `webos4-5` (OLED C9) image has no emulated LX decoder. The `webos6` (W21O) image also
      fails to decode.
-  4. The `webos4` (SK8000) image misses the app window in ~1 of 3 cold boots.
+  4. On the `webos4` (SK8000) image `tvservice` sometimes aborts about a minute into the boot and stays
+     down (`dmesg | grep 'tvservice main'`; on a release TV its init script reboots the set). Any app
+     launched then hangs on the splash: on webOS 3–4.5 LG's `SDL_Init` asks tvservice for `panelInch`
+     (`tv.systemproperty`) and waits for the reply with no timeout. Reboot the VM.
 
 ## 6. Status (all committed on `main`)
 
@@ -219,7 +222,9 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
   `NDL_MediaSetDisplayWindow(x,y,w,h,mode)` takes mode 1 (window) or 2 (full screen) and binds
   through ACB itself. webOS 1–2 have `NDL_MediaLoad(uri)`. webOS 1 has `NDL_MediaStop`, not
   `Unload`, and http/file only.
-- Volume and rate go through `luna://com.webos.media/setVolume|setPlayRate` by `mediaId`.
+- Volume, mute and rate go through `luna://com.webos.media/setVolume|setAudioMute|setPlayRate` by
+  `mediaId` (mediaAudio.js). `setVolume` needs `ease`: without it the TV answers ok and changes
+  nothing. A reply proves nothing here: check by ear on a TV.
 - A slot's NDL init is kept for the app's lifetime (Quit is unsafe), so video windows are pooled
   and never destroyed.
 

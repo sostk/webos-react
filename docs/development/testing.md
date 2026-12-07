@@ -78,4 +78,5 @@ Functions the runtime looks up itself (`dlsym`, for features newer firmware has)
 check: they are optional by design.
 
 Known Beanjar limits (not ours): one video playback per boot; no video decoding on the webOS 4.5
-OLED C9 image; the webOS 4 SK8000 image sometimes misses the app's window on a cold boot.
+OLED C9 image; on the webOS 4 SK8000 image `tvservice` sometimes
+crashes while booting, and apps then hang on the splash (reboot the VM).

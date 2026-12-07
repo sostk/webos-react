@@ -31,7 +31,7 @@
 // loadTimeout (ms, 0 = none): if the media server neither loads the source nor reports an error in
 // that time, the player is unloaded and onError gets {error: {errorCode: 'timeout', errorText}}.
 //
-// Volume, mute and rate go to LG's media server (com.webos.media setVolume / setPlayRate) by the
+// Volume, mute and rate go to LG's media server (com.webos.media setVolume, setAudioMute / setPlayRate) by the
 // player's mediaId. Before webOS 5 NDL has one global player (one <Video> at a time) and cannot
 // crop, so cover shows the whole picture there.
 //
@@ -39,6 +39,8 @@
 import React, {forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState} from 'react';
 import {AppState, DeviceEventEmitter, Platform, Text, TurboModuleRegistry, View} from 'react-native';
 import {Luna} from './luna';
+import {forgetMediaAudio, setMediaAudio} from './mediaAudio';
+import {acquireSlot, releaseSlot} from './mediaSlots';
 import {activateKeepAwake, deactivateKeepAwake} from './keepAwake';
 import {activeCues, CAPTION_KEYS, captionEdge, captionStyle, createCueLoader, cueBox, hlsSubtitleRenditions, subtitleFormat, textTrackIndex, verticalColumns, verticalCueBox} from './Libraries/Components/Video/subtitles';
 import VideoSurface from './Libraries/Components/Video/WebOSVideoSurfaceNativeComponent.webos.js';
@@ -247,11 +249,12 @@ const Video = forwardRef(function Video(props, ref) {
       latest.current.onError?.({error: {errorText: 'video playback is not available'}});
       return undefined;
     }
-    const slot = Media.create(windowId);
+    const slot = acquireSlot(windowId);
     if (slot < 0) {
       latest.current.onError?.({error: {errorText: 'no media player available (NDL)'}});
       return undefined;
     }
+    let settled = false; // its media has loaded, failed or been unloaded
     player.current = {slot, loaded: false, duration: 0, currentTime: 0, seekTarget: null};
     setMediaSlot(slot);
     let timer = null;
@@ -262,12 +265,14 @@ const Video = forwardRef(function Video(props, ref) {
         timer = null;
         if (player.current.loaded) return;
         player.current.timedOut = true; // a late load is ignored
-        Media.unload(slot);
+        settled = Media.unload(slot) || settled;
         latest.current.onError?.({error: {errorCode: 'timeout', errorText: `media did not load in ${timeout / 1000} s`}});
       }, timeout);
     }
     const sub = DeviceEventEmitter.addListener('webosMediaEvent', ({slot: s, event, at}) => {
-      if (s !== slot || typeof event !== 'object' || event == null || player.current.timedOut) return;
+      if (s !== slot || typeof event !== 'object' || event == null) return;
+      if (event.loadCompleted || event.error) settled = true;
+      if (player.current.timedOut) return;
       const p = latest.current;
       p.onMediaEvent?.(event);
       const id = Object.values(event)[0]?.mediaId ?? event.mediaId;
@@ -323,12 +328,14 @@ const Video = forwardRef(function Video(props, ref) {
       ...(transport ? {mediaTransportType: transport} : {}),
       option: {appId: Platform.constants.appId, ...(windowId ? {windowId} : {})},
     };
-    if (!Media.load(slot, uri, JSON.stringify(payload))) latest.current.onError?.({error: {errorText: 'load failed'}});
+    if (!Media.load(slot, uri, JSON.stringify(payload))) {
+      settled = true;
+      latest.current.onError?.({error: {errorText: 'load failed'}});
+    }
     return () => {
       settle();
       sub.remove();
-      Media.unload(slot);
-      Media.release(slot);
+      releaseSlot(slot, windowId, settled);
       player.current = {slot: -1, loaded: false, duration: 0};
       setMediaSlot(-1);
       setMediaId(null);
@@ -424,10 +431,10 @@ const Video = forwardRef(function Video(props, ref) {
   // audio level: on load and on every change (the media server's 0..100)
   useEffect(() => {
     if (!mediaId) return;
-    const level = muted ? 0 : Math.round(Math.max(0, Math.min(1, volume)) * 100);
-    Luna.call('luna://com.webos.media/setVolume', {mediaId, volume: level})
+    setMediaAudio(mediaId, volume, muted)
       .catch(e => latest.current.onMediaEvent?.({warning: {errorText: `setVolume: ${e.message}`}}));
   }, [mediaId, volume, muted]);
+  useEffect(() => () => { if (mediaId) forgetMediaAudio(mediaId); }, [mediaId]);
 
   useEffect(() => {
     if (!mediaId || (rate === 1 && !player.current.rateSet)) return;

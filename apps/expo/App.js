@@ -28,7 +28,8 @@ import * as SystemUI from 'expo-system-ui';
 import {useVideoPlayer, VideoView} from 'expo-video';
 import * as WebBrowser from 'expo-web-browser';
 import React, {useEffect, useState} from 'react';
-import {ScrollView, StyleSheet, Text, TurboModuleRegistry, View} from 'react-native';
+import {DeviceEventEmitter, ScrollView, StyleSheet, Text, TurboModuleRegistry, View} from 'react-native';
+import {Luna, Video} from 'react-native-webos';
 
 const eq = (a, b) => (a === b ? null : `expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`);
 
@@ -359,6 +360,50 @@ const CHECKS = [
       return eq(e.code, 'ERR_UNAVAILABLE');
     }
   }],
+  // a <Video> that goes away while it loads doesn't disturb the next (audio files: a Beanjar VM
+  // plays one video a boot)
+  ['drop-video', async () => {
+    const beep = await Asset.fromModule(require('./assets/beep.m4a')).downloadAsync();
+    const first = parseInt(Device.osVersion, 10) >= 4 ? SONG : Asset.fromModule(require('./assets/beep.mp3')).uri;
+    for (const ms of [50, 300, 1000]) {
+      const strays = [];
+      setDropVideo({key: `first${ms}`, source: {uri: first}, muted: true, onLoad: () => strays.push('first loaded')});
+      await new Promise(r => setTimeout(r, ms));
+      const dropped = Date.now();
+      const why = await new Promise(resolve => {
+        const timer = setTimeout(() => resolve('no end in 40 s'), 40000);
+        const done = r => { clearTimeout(timer); resolve(r); };
+        let duration = null;
+        setDropVideo({key: `next${ms}`, source: {uri: beep.localUri ?? beep.uri},
+          onLoad: e => {
+            duration = e.duration;
+            console.log(`EXPO drop-video after ${ms} ms: next loaded ${duration} s, ${Date.now() - dropped} ms later (${strays})`);
+            if (!(duration > 1.8 && duration < 2.3)) done(`next's duration ${duration}: not its own media`);
+          },
+          onError: e => done(`next: ${JSON.stringify(e.error)}`),
+          onEnd: () => done(duration == null ? 'ended before it loaded' : null)});
+      });
+      setDropVideo(null);
+      await new Promise(r => setTimeout(r, 1500));
+      if (why) return `dropped after ${ms} ms: ${why}`;
+    }
+    // with no next one, the dropped media doesn't stay loaded
+    let mediaId = null, gone = false;
+    const sub = DeviceEventEmitter.addListener('webosMediaEvent', ({event}) => {
+      if (event?.loadCompleted) mediaId = event.loadCompleted.mediaId;
+    });
+    setDropVideo({key: 'last', source: {uri: first}, muted: true});
+    await new Promise(r => setTimeout(r, 300));
+    setDropVideo(null);
+    // the media server refuses a call for a player it no longer has (webOS 26 sends no unloadCompleted)
+    for (let i = 0; i < 30 && !gone; i++) {
+      await new Promise(r => setTimeout(r, 1000));
+      if (mediaId) gone = await Luna.call('luna://com.webos.media/setVolume', {mediaId, volume: 0}).then(() => false, () => true);
+    }
+    sub.remove();
+    console.log(`EXPO drop-video alone: loaded ${!!mediaId} gone ${gone}`);
+    if (mediaId && !gone) return 'dropped media stayed loaded';
+  }],
   ['video', async () => {
     const player = videoPlayer;
     const when = (event, test = () => true, ms = 30000) => new Promise((resolve, reject) => {
@@ -405,6 +450,7 @@ const CHECKS = [
 // remote audio: Apple's bipbop audio-only HLS rendition (AAC, 30 min)
 const SONG = 'https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_4x3/gear0/prog_index.m3u8';
 const VIDEO = 'https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4';
+let setDropVideo = null; // shows the 'drop-video' check's <Video>
 let videoPlayer = null; // the 'video' check's, made by useVideoPlayer below
 
 // launch with {"only": "audio"} to run only the checks whose name contains that text
@@ -413,6 +459,8 @@ export default function App({launchParams}) {
   const checks = CHECKS.filter(([name]) => name.includes(only));
   const [results, setResults] = useState({});
   // its media loads once a VideoView shows it: after the audio check, as TVs before webOS 5 have one player
+  const [dropVideo, setDrop] = useState(null);
+  setDropVideo = setDrop;
   const [showVideo, setShowVideo] = useState(false);
   videoPlayer = useVideoPlayer('video'.includes(only) ? VIDEO : null, player => {
     player.muted = true;
@@ -455,7 +503,7 @@ export default function App({launchParams}) {
             <Image source={require('./assets/icon.png')} style={StyleSheet.absoluteFill} contentFit="cover" />
             <BlurView intensity={60} tint="dark" style={styles.blur}><Text style={styles.blurText}>BlurView</Text></BlurView>
           </View>
-          {showVideo ? <VideoView player={videoPlayer} style={styles.video} contentFit="cover" /> : <View style={styles.video} />}
+          {showVideo ? <VideoView player={videoPlayer} style={styles.video} contentFit="cover" /> : <View style={styles.video}>{dropVideo && <Video {...dropVideo} key={dropVideo.key} style={styles.video} />}</View>}
         </View>
       </View>
       <ScrollView style={styles.list}>

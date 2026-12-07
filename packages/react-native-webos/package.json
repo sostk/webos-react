@@ -48,6 +48,8 @@
     "sdk",
     "README.md",
     "luna.js",
+    "mediaAudio.js",
+    "mediaSlots.js",
     "intl.js",
     "Video.js",
     "keepAwake.js",
