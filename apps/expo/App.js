@@ -3,6 +3,7 @@
 // checked by eye on the screenshot.
 import {MaterialIcons, Ionicons} from '@expo/vector-icons';
 import * as Application from 'expo-application';
+import {AudioModule, createAudioPlayer, createAudioPlaylist, setAudioModeAsync} from 'expo-audio';
 import {Asset} from 'expo-asset';
 import {BlurView} from 'expo-blur';
 import Constants, {ExecutionEnvironment} from 'expo-constants';
@@ -261,6 +262,103 @@ const CHECKS = [
     return eq(await Storage.getItem('greeting'), 'hi') ?? eq(Storage.getItemSync('n'), '1') ??
       eq((await Storage.getAllKeys()).sort().join(','), 'greeting,n');
   }],
+  ['audio', async () => {
+    // the next status of `player` that passes `test` (playbackStatusUpdate / playlistStatusUpdate)
+    const until = (player, test, what, ms = 30000, event = 'playbackStatusUpdate') => new Promise((resolve, reject) => {
+      const now = player.currentStatus;
+      if (test(now)) return resolve(now);
+      const timer = setTimeout(() => { sub.remove(); reject(new Error(`no ${what} in ${ms / 1000} s`)); }, ms);
+      const sub = player.addListener(event, s => {
+        if (s.error) { clearTimeout(timer); sub.remove(); return reject(new Error(`${what}: ${s.error}`)); }
+        if (!test(s)) return;
+        clearTimeout(timer);
+        sub.remove();
+        resolve(s);
+      });
+    });
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const t0 = Date.now();
+    const mark = what => console.log(`EXPO audio ${what} at ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+    await setAudioModeAsync({playsInSilentMode: true, shouldPlayInBackground: false});
+    // which formats the TV's player loads (logged)
+    const webos = parseInt(Device.osVersion, 10);
+    const formats = {mp3: require('./assets/beep.mp3'), m4a: require('./assets/beep.m4a'),
+      ...(webos >= 4 ? {wav: require('./assets/beep.wav')} : {})}; // a WAV hangs webOS 3's player
+    for (const [name, source] of Object.entries(formats)) {
+      const p = createAudioPlayer(source);
+      const ok = await until(p, s => s.isLoaded, name, 8000).then(() => 'loaded', e => e.message);
+      console.log(`EXPO audio format ${name}: ${ok} duration ${p.duration}`);
+      p.remove();
+    }
+    // a bundled asset, played to its end
+    const beep = createAudioPlayer(require('./assets/beep.m4a'), {updateInterval: 200});
+    try {
+      await until(beep, s => s.isLoaded, 'beep loaded');
+      if (!(beep.duration > 1.8 && beep.duration < 2.3)) return `beep duration ${beep.duration}`;
+      beep.play();
+      await until(beep, s => s.playing, 'beep playing', 10000);
+      const end = await until(beep, s => s.didJustFinish, 'beep end', 10000);
+      const why = eq(end.playing, false) ?? eq(beep.playing, false);
+      if (why) return `beep end: ${why}`;
+    } finally {
+      beep.remove();
+    }
+    // a remote stream (audio-only HLS stalls on webOS 3, webOS 1 has no HLS over https): volume, play, seek, pause
+    const song = createAudioPlayer(webos >= 4 ? SONG : null, {updateInterval: 250});
+    if (webos >= 4) try {
+      mark('song load');
+      await until(song, s => s.isLoaded && s.duration > 0, 'song loaded');
+      mark('song loaded');
+      if (!(song.duration > 1000)) return `song duration ${song.duration}`;
+      song.volume = 0.5;
+      song.play();
+      await until(song, s => s.playing, 'song playing', 15000);
+      await wait(3000);
+      if (!(song.currentTime > 1.5)) return `song currentTime ${song.currentTime} after 3 s`;
+      await song.seekTo(60);
+      await wait(2000);
+      if (!(song.playing && song.currentTime > 60.5 && song.currentTime < 66)) return `after seekTo(60): ${song.currentTime} playing ${song.playing}`;
+      song.pause();
+      const why = eq(song.playing, false) ?? eq(song.volume, 0.5);
+      if (why) return `song: ${why}`;
+      console.log(`EXPO audio song ${song.duration.toFixed(1)} s, at ${song.currentTime.toFixed(1)} s`);
+    } finally {
+      song.remove();
+    }
+    // a player dropped while it loads doesn't hold up the next
+    createAudioPlayer(webos >= 4 ? SONG : require('./assets/beep.mp3')).remove();
+    const after = createAudioPlayer(require('./assets/beep.m4a'));
+    try {
+      await until(after, s => s.isLoaded, 'loaded after a dropped player', 60000);
+      mark('loaded after a dropped player');
+    } finally {
+      after.remove();
+    }
+    // a playlist of two beeps (AAC): moves on, then finishes
+    const list = createAudioPlaylist({sources: [require('./assets/beep.m4a'), require('./assets/beep.m4a')], updateInterval: 200});
+    try {
+      const moved = new Promise(r => { const sub = list.addListener('trackChanged', e => { sub.remove(); r(e); }); });
+      await until(list, s => s.isLoaded, 'playlist loaded', 30000, 'playlistStatusUpdate');
+      list.play();
+      const changed = await Promise.race([moved, wait(10000).then(() => null)]);
+      if (!changed) return 'playlist: no trackChanged in 10 s';
+      const why = eq(changed.previousIndex, 0) ?? eq(changed.currentIndex, 1) ?? eq(list.trackCount, 2);
+      if (why) return `playlist: ${why}`;
+      await until(list, s => s.didJustFinish, 'playlist end', 15000, 'playlistStatusUpdate');
+      if (list.playing) return 'playlist still playing at its end';
+    } finally {
+      list.destroy();
+    }
+    // no microphone
+    const permission = await AudioModule.getRecordingPermissionsAsync();
+    if (permission.granted) return 'recording permission granted';
+    try {
+      await new AudioModule.AudioRecorder({}).prepareToRecordAsync();
+      return 'recorder prepared';
+    } catch (e) {
+      return eq(e.code, 'ERR_UNAVAILABLE');
+    }
+  }],
   ['video', async () => {
     const player = videoPlayer;
     const when = (event, test = () => true, ms = 30000) => new Promise((resolve, reject) => {
@@ -304,19 +402,27 @@ const CHECKS = [
   }],
 ];
 
+// remote audio: Apple's bipbop audio-only HLS rendition (AAC, 30 min)
+const SONG = 'https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_4x3/gear0/prog_index.m3u8';
 const VIDEO = 'https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4';
 let videoPlayer = null; // the 'video' check's, made by useVideoPlayer below
 
-export default function App() {
+// launch with {"only": "audio"} to run only the checks whose name contains that text
+export default function App({launchParams}) {
+  const only = typeof launchParams?.only === 'string' ? launchParams.only : '';
+  const checks = CHECKS.filter(([name]) => name.includes(only));
   const [results, setResults] = useState({});
-  videoPlayer = useVideoPlayer(VIDEO, player => {
+  // its media loads once a VideoView shows it: after the audio check, as TVs before webOS 5 have one player
+  const [showVideo, setShowVideo] = useState(false);
+  videoPlayer = useVideoPlayer('video'.includes(only) ? VIDEO : null, player => {
     player.muted = true;
     player.addListener('statusChange', e => e.error && console.log(`EXPO video error: ${e.error.message}`));
   });
   useEffect(() => {
     let pass = 0;
     (async () => {
-      for (const [name, check] of CHECKS) {
+      for (const [name, check] of checks) {
+        if (name === 'video') setShowVideo(true);
         let why;
         try {
           why = await check();
@@ -328,7 +434,7 @@ export default function App() {
         console.log(`EXPO ${name} ${why ? 'FAIL' : 'PASS'} ${why ?? ''}`);
         setResults(r => ({...r, [name]: why ?? 'ok'}));
       }
-      console.log(`EXPO SUMMARY ${pass}/${CHECKS.length} pass`);
+      console.log(`EXPO SUMMARY ${pass}/${checks.length} pass`);
     })();
   }, []);
   return (
@@ -349,11 +455,11 @@ export default function App() {
             <Image source={require('./assets/icon.png')} style={StyleSheet.absoluteFill} contentFit="cover" />
             <BlurView intensity={60} tint="dark" style={styles.blur}><Text style={styles.blurText}>BlurView</Text></BlurView>
           </View>
-          <VideoView player={videoPlayer} style={styles.video} contentFit="cover" />
+          {showVideo ? <VideoView player={videoPlayer} style={styles.video} contentFit="cover" /> : <View style={styles.video} />}
         </View>
       </View>
       <ScrollView style={styles.list}>
-        {CHECKS.map(([name]) => (
+        {checks.map(([name]) => (
           <Text key={name} style={[styles.row, results[name] && (results[name] === 'ok' ? styles.pass : styles.fail)]}>
             {results[name] === 'ok' ? '✓' : results[name] ? '✗' : '…'} {name}{results[name] && results[name] !== 'ok' ? `: ${results[name]}` : ''}
           </Text>

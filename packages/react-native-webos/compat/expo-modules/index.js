@@ -1,6 +1,7 @@
 // The Expo modules react-native-webos answers, by the native module names Expo's packages ask
 // requireNativeModule() for. Each is made on first use. A name not here is missing, as it would
 // be in an app built without that package: Expo's JS reports it.
+import ExpoAudio from './ExpoAudio';
 import ExponentFileSystem from './ExponentFileSystem';
 import ExpoSQLite from './ExpoSQLite';
 import ExpoVideo from './ExpoVideo';
@@ -25,6 +26,7 @@ const MODULES = {
   FileSystem,
   ExponentFileSystem,
   ExpoVideo,
+  ExpoAudio,
   ExpoCrypto,
   ExpoCryptoAES,
   ExpoSecureStore,

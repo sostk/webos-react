@@ -4,6 +4,11 @@
     "slug": "expo-webos-test",
     "version": "0.1.0",
     "orientation": "landscape",
-    "extra": {"answer": 42}
+    "extra": {
+      "answer": 42
+    },
+    "plugins": [
+      "expo-audio"
+    ]
   }
 }
