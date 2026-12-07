@@ -14,7 +14,7 @@
   ],
   "scripts": {
     "build:runtime": "scripts/build-runtime.sh",
-    "hello": "npm run webos --workspace apps/hello",
+    "tests": "npm run webos --workspace apps/tests",
     "test": "node --test packages/react-native-webos/Libraries/Components/Video/__tests__/subtitles.test.mjs packages/react-native-webos/Libraries/Network/__tests__/utf8.test.mjs"
   }
 }

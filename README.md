@@ -12,7 +12,7 @@
 </p>
 
 <p align="center"><img src="docs/images/showcase.png" width="720" alt="An app built with react-native-webos running on an LG OLED TV"></p>
-<p align="center"><sub>apps/showcase on an LG OLED C1 (webOS 6.5). Still from <i>Tears of Steel</i> (CC BY 3.0, Blender Foundation, mango.blender.org); photos from Unsplash via Picsum.</sub></p>
+<p align="center"><sub>The Showcase page of apps/tests on an LG OLED C1 (webOS 6.5). Still from <i>Tears of Steel</i> (CC BY 3.0, Blender Foundation, mango.blender.org); photos from Unsplash via Picsum.</sub></p>
 
 `react-native-webos` adds **`webos`** as a React Native platform, next to `ios` and `android`. Your
 app compiles to Hermes bytecode and ships as a native LG app (`.ipk`). On the TV it runs on React

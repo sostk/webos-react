@@ -7,10 +7,10 @@ It is tested on a real TV (LG OLED65C1, webOS 6.5.3) and on emulated LG firmware
 
 ## Results (2026-12-05, Beanjar 0.9.0)
 
-Each VM: install the three test apps; **catalogue**: `apps/hello` draws and is still running 45 s
+Each VM: install the test app (`apps/tests`; then still separate apps); **catalogue**: its catalogue page draws and is still running 45 s
 later (images, Luna, native-driver animation); **video**: a playback of the Sintel trailer (HTTPS
 MP4) reaches `playing`; **keyboard**: a focused `TextInput` brings up the TV's on-screen keyboard;
-**compat**: the library suite (`apps/compat`, 30 checks); **showcase**: `apps/showcase` draws and
+**compat**: the library suite (30 checks); **showcase**: the showcase page draws and
 keeps running.
 
 | webOS | Firmware (board) | Catalogue | Video | Keyboard | Compat | Showcase |

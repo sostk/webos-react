@@ -40,7 +40,7 @@ the published runtime is enough.
 
 ```sh
 npm install
-cd apps/hello && echo <TV> > .webos-device && npx react-native run-webos
+cd apps/tests && echo <TV> > .webos-device && npx react-native run-webos
 npm test                       # unit tests (from the root)
 ```
 
@@ -72,7 +72,7 @@ The runtime must keep running on **every webOS release**: link only what all of 
 - **On a TV**: `scripts/tv.sh` drives a rooted TV over SSH (install, launch, logs, screenshots,
   remote key presses). Developer builds of the runtime also read remote keys from
   `/tmp/rnwebos-dev/keys` for scripted tests.
-- **The library suite**: `apps/compat` runs every library check by itself and logs
+- **The library suite**: `apps/tests` ("All libraries") runs every library check by itself and logs
   `COMPAT SUMMARY n/m pass`; launch it with `{"only": "<name>"}` to run one.
 - **Every webOS release**: [Beanjar](https://github.com/webosbrew/beanjar) emulates real LG
   firmware from webOS 1 to 26. The matrix scripts and how to run them are in

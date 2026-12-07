@@ -1,9 +1,9 @@
 #!/bin/sh
 # Memory soak on the TV, through the dev key FIFO (dev builds), with the app already running:
 #   scp scripts/soak-tv.sh root@TV:/tmp/ && ssh root@TV "setsid sh /tmp/soak-tv.sh MIN OUTDIR [APP] </dev/null >/dev/null 2>&1 &"
-# APP hello (default; launched with {"mem":true}): sweeps the home grid (every row across and
+# APP hello (default; apps/tests launched with {"test":"catalogue","mem":true}): sweeps the home grid (every row across and
 #   back, a card opened in each, so the image cache evicts and refetches).
-# APP showcase (apps/showcase): each cycle picks the next movie through the hero, plays it ~90 s
+# APP showcase (launched with {"test":"showcase"}): each cycle picks the next movie through the hero, plays it ~90 s
 #   (seeks, a pause), then browses every photo row and opens a photo.
 # Writes OUTDIR/samples (rss, anon, [heap], mappings, threads per cycle) and OUTDIR/smaps.N
 # (Rss per mapping every 3 cycles). BusyBox: no fractional sleep (usleep), and detach with setsid.
