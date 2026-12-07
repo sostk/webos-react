@@ -208,6 +208,10 @@ MediaPlayerModule::MediaPlayerModule(std::shared_ptr<react::CallInvoker> jsInvok
   methodMap_["unload"] = MethodMetadata{1, [](jsi::Runtime&, TurboModule&, const jsi::Value* a, size_t c) -> jsi::Value {
     return jsi::Value(onSlot(int(numArg(a, c, 0)), [] { return ndl().unload ? ndl().unload() : ndl().stop(); }));
   }};
+  // serveText(text, 'm3u8' | 'mpd'): a URL the player can load that playlist from, or ''
+  methodMap_["serveText"] = MethodMetadata{2, [](jsi::Runtime& rt, TurboModule&, const jsi::Value* a, size_t c) -> jsi::Value {
+    return jsi::String::createFromUtf8(rt, HttpsBridge::textUrl(strArg(rt, a, c, 0), strArg(rt, a, c, 1)));
+  }};
   // selectTrack(slot, type, index): "audio" or "subtitle" track of the loaded media
   methodMap_["selectTrack"] = MethodMetadata{3, [](jsi::Runtime& rt, TurboModule&, const jsi::Value* a, size_t c) -> jsi::Value {
     std::string type = strArg(rt, a, c, 1);

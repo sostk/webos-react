@@ -176,7 +176,7 @@ Verified on the real webOS 6.5 TV and on Beanjar webOS 1–26 unless noted (deta
 | CLI (run/dev/log/bundle/package/install, --release, init + template), Metro, Fast Refresh | ✅ |
 | `<Video>` (LG NDL URL player) | ✅ picture seen on the TV (webOS 6.5). Plays on VMs webOS 1, 2, 3, 3.5, 4 (LK), 4.5 (UM7500), 5, 6-k7lp, 22–26 |
 | `<Video>`: `resizeMode` contain/cover/stretch, `volume`/`muted`, `rate`, seek, repeat, HLS | ✅ on webOS 24 VM; resizeMode and rate checked on the TV with vtgrab (volume heard: **untested**) |
-| `<Video>`: `loadTimeout` → onError, `onSeek` (seekDone), audio tracks (`onLoad.audioTracks`, `selectedAudioTrack`) | ✅ on the TV. Track switching: progressive media only (HLS/DASH skipped with a warning, see §8) |
+| `<Video>`: `loadTimeout` → onError, `onSeek` (seekDone), audio tracks (`onLoad.audioTracks`, `selectedAudioTrack`) | ✅ on the TV. Track switching: progressive media; HLS/DASH on VMs only so far (§7) |
 | `<Video>` subtitles: `textTracks` (WebVTT, SRT), an HLS stream's WebVTT renditions, `selectedTextTrack` ('system' follows the TV's caption setting), `onTextTracks`, `onTextTrackDataChanged`, `subtitleStyle` | ✅ on the TV (sidecar SRT; Apple's bipbop HLS: cue matches the player's position and the paused frame). Beanjar webOS 1 and 26: a sidecar WebVTT over HTTPS fetched, cues shown in order (webOS 1 skipped one in the first seconds while its position reports settled). The VMs can't reach this PC's LAN: serve test files from the internet |
 | `<Video>` reopen after close | ✅ on the TV: BACK, open again, plays in the pooled window (Beanjar can't test it, limit 2) |
 | HTTPS video on webOS 1 (NDL is http-only there) | ✅ loopback bridge `platform/HttpsBridge` |
@@ -319,12 +319,13 @@ native approach on the TV's Qt5):**
      colours; only on/off and language are read), live HLS subtitle playlists (fetched once, so
      a live stream's new segments are missed), CEA-608/708 captions inside the video stream, and
      subtitle tracks muxed into MP4/MKV.
-   - Audio track switching for HLS/DASH (see §8). LG's Flutter `video_player_drm` (NDL URL player,
-     `~/Desktop/flutter-webos/repos/plugins/packages`) makes the same bare `NDL_MediaSelectTrack`
-     call and was only tested on MKV, so it doesn't solve this. `webos_native_player` demuxes with
-     FFmpeg and, when it can't switch with an internal seek, reloads the pipeline at the same
-     position. Plan for us: unload, then load a master playlist rewritten to offer only the chosen
-     audio rendition (served by the loopback `HttpsBridge`), and seek back to the position.
+   - Audio track switching for HLS and on-demand DASH: done 2026-12-08 (`audioStreams.js`): the
+     stream is loaded again at the same position, from a copy of its playlist with the chosen track
+     only, served by the loopback `HttpsBridge`. VMs: started in German, HLS and DASH play it (webOS
+     24); switched while playing, HLS does on webOS 24, other second loads stall after the playlist
+     (HLS on 6, DASH on 24 and 26: see the VMs' one video per boot). **Untested on the TV.** Test:
+     `{"test":"play","video":"https://storage.googleapis.com/shaka-demo-assets/angel-one-hls/hls.m3u8",
+     "audioLanguageLater":"de"}` (or `audioLanguage`; DASH: `angel-one/dash.mpd`). Live DASH: not done.
      Progressive media switches; listen on the TV to confirm the switched track is heard
      (`{"video": <two-track mp4>, "audioLanguage": "de"}`).
    - `NDL_MediaSelectTrack` on webOS < 5 and on the VMs: looked up optionally, only tried on the TV.
@@ -464,7 +465,7 @@ native approach on the TV's Qt5):**
 - `NDL_MediaSelectTrack("audio", i)` on an HLS stream returns ok, then the TV's pipeline usually
   stalls (buffering forever, or "playing" with a frozen frame). Tried on webOS 6.5: before play,
   while playing, paused around it, with a seek to un-stick it. Works for MP4 embedded tracks.
-  `Video.js` skips it for HLS/DASH with a warning.
+  `Video.js` reloads an HLS/DASH stream with the chosen track instead.
 - The runtime logs only every 20th `currentTime` event: count them accordingly.
 - TV keyboard: our own client of webOS's Wayland `text_model` (`platform/TextModel.cpp`), not
   LG's SDL. SDL_StartTextInput died about 1 launch in 5 with SIGSEGV in

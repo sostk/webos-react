@@ -10,4 +10,8 @@ namespace rnwebos::HttpsBridge {
 // http URL the player can load for `httpsUrl`, or "" when the bridge cannot start
 std::string localUrl(const std::string& httpsUrl);
 
+// http URL that serves `text`, a playlist of the kind `ext` ("m3u8", "mpd"): a stream with one of
+// its audio tracks (Video.js). "" when the bridge cannot start.
+std::string textUrl(const std::string& text, const std::string& ext);
+
 } // namespace rnwebos::HttpsBridge

@@ -66,7 +66,7 @@ ref.current.seek(30);
 | `source` | `{uri}` |
 | `paused`, `repeat`, `rate`, `volume` (0–1), `muted` | Playback |
 | `resizeMode` | `contain` (default), `cover`, `stretch` |
-| `selectedAudioTrack` | `{type: 'index' \| 'language' \| 'title', value}` (progressive media) |
+| `selectedAudioTrack` | `{type: 'index' \| 'language' \| 'title', value}` (progressive media, HLS, on-demand DASH; a stream is reloaded at the same position, with a short gap) |
 | `textTracks` | Sidecar WebVTT or SRT files; an HLS stream's WebVTT renditions are added after them (a live stream's are refreshed as it grows). WebVTT cue settings (`line`, `position`, `size`, `align`) and SRT `{\anN}` place cues |
 | `selectedTextTrack` | `{type: 'system'}` (default: the TV's caption setting), `'disabled'`, `'index'`, `'language'`, `'title'` |
 | `subtitleStyle` | Font size, colours, position of the subtitles; over the TV's own caption style (size, text and background colour, edges), when the user set one; `textShadowColor`/`Offset`/`Radius` replace its edge |

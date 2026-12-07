@@ -196,7 +196,7 @@ export function resolveUrl(base, ref) {
   return origin + out.join('/') + q;
 }
 
-function attributes(line) {
+export function attributes(line) {
   const attrs = {};
   const re = /([A-Z0-9-]+)=("([^"]*)"|[^,]*)/g;
   let m;

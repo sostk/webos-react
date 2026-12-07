@@ -11,6 +11,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 namespace rnwebos::HttpsBridge {
@@ -18,6 +19,7 @@ namespace {
 
 std::mutex g_mutex;
 std::vector<std::string> g_urls; // /m/<index>
+std::vector<std::pair<std::string, std::string>> g_texts; // /t/<index>.<ext>: text, ext
 int g_port = 0;
 
 bool sendAll(int fd, const char* p, size_t n) {
@@ -105,6 +107,24 @@ void serve(int fd) {
     std::lock_guard lock(g_mutex);
     if (i < g_urls.size()) url = g_urls[i];
   }
+  if (path.rfind("/t/", 0) == 0 && (method == "GET" || method == "HEAD")) {
+    size_t i = std::strtoul(path.c_str() + 3, nullptr, 10);
+    std::string text, ext;
+    bool found = false;
+    {
+      std::lock_guard lock(g_mutex);
+      if ((found = i < g_texts.size())) std::tie(text, ext) = g_texts[i];
+    }
+    if (found) {
+      std::string h = "HTTP/1.1 200 OK\r\nContent-Type: " +
+                      std::string(ext == "mpd" ? "application/dash+xml" : "application/vnd.apple.mpegurl") +
+                      "\r\nContent-Length: " + std::to_string(text.size()) + "\r\nConnection: close\r\n\r\n";
+      if (sendAll(fd, h.data(), h.size()) && method == "GET") sendAll(fd, text.data(), text.size());
+      std::printf("[https-bridge] %s %s: %zu bytes\n", method.c_str(), path.c_str(), text.size());
+      ::close(fd);
+      return;
+    }
+  }
   const CurlApi& api = CurlApi::get();
   if (url.empty() || !api.ok || (method != "GET" && method != "HEAD")) {
     const char* e = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
@@ -168,14 +188,28 @@ bool start() {
 
 } // namespace
 
+static bool started() {
+  static bool ok = start();
+  return ok;
+}
+
 std::string localUrl(const std::string& httpsUrl) {
-  static bool started = start();
-  if (!started) return {};
+  if (!started()) return {};
   std::lock_guard lock(g_mutex);
   size_t i = 0;
   while (i < g_urls.size() && g_urls[i] != httpsUrl) ++i;
   if (i == g_urls.size()) g_urls.push_back(httpsUrl);
   return "http://127.0.0.1:" + std::to_string(g_port) + "/m/" + std::to_string(i);
+}
+
+std::string textUrl(const std::string& text, const std::string& ext) {
+  if (!started()) return {};
+  std::lock_guard lock(g_mutex);
+  std::pair<std::string, std::string> entry{text, ext == "mpd" ? "mpd" : "m3u8"};
+  size_t i = 0;
+  while (i < g_texts.size() && g_texts[i] != entry) ++i;
+  if (i == g_texts.size()) g_texts.push_back(entry);
+  return "http://127.0.0.1:" + std::to_string(g_port) + "/t/" + std::to_string(i) + "." + entry.second;
 }
 
 } // namespace rnwebos::HttpsBridge

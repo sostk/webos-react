@@ -27,7 +27,8 @@
 // kept. A live stream's subtitle playlist is fetched again as it grows.
 //
 // onLoad also lists the media's audio tracks: audioTracks [{index, language, title, codec, channels}].
-// selectedAudioTrack switches tracks of progressive media (MP4, ...); not yet of HLS/DASH streams.
+// selectedAudioTrack switches tracks of progressive media (MP4, ...), HLS and on-demand DASH streams. A
+// stream is loaded again with that track (audioStreams.js), at the same position: a short gap.
 // loadTimeout (ms, 0 = none): if the media server neither loads the source nor reports an error in
 // that time, the player is unloaded and onError gets {error: {errorCode: 'timeout', errorText}}.
 //
@@ -43,6 +44,7 @@ import {forgetMediaAudio, setMediaAudio} from './mediaAudio';
 import {acquireSlot, releaseSlot} from './mediaSlots';
 import {activateKeepAwake, deactivateKeepAwake} from './keepAwake';
 import {activeCues, CAPTION_KEYS, captionEdge, captionStyle, createCueLoader, cueBox, hlsSubtitleRenditions, subtitleFormat, textTrackIndex, verticalColumns, verticalCueBox} from './Libraries/Components/Video/subtitles';
+import {streamAudioTracks, streamWithAudio} from './Libraries/Components/Video/audioStreams';
 import VideoSurface from './Libraries/Components/Video/WebOSVideoSurfaceNativeComponent.webos.js';
 
 const Media = TurboModuleRegistry.get('WebOSMediaPlayer');
@@ -78,6 +80,21 @@ function transportType(uri) {
 }
 
 const NO_TRACKS = [];
+const isStream = uri => ['HLS', 'MPEG-DASH'].includes(transportType(uri ?? ''));
+
+// A stream's playlist: {uri, url (after redirects), text, tracks (audio)}; text '' if it can't be had
+const PLAYLIST_TIMEOUT = 10000;
+function fetchPlaylist(uri) {
+  let timer;
+  return Promise.race([
+    fetch(uri).then(async r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const text = await r.text();
+      return {uri, url: r.url || uri, text, tracks: streamAudioTracks(text)};
+    }),
+    new Promise((resolve, reject) => { timer = setTimeout(() => reject(new Error('timed out')), PLAYLIST_TIMEOUT); }),
+  ]).catch(error => ({uri, url: uri, text: '', tracks: NO_TRACKS, error})).finally(() => clearTimeout(timer));
+}
 let nextVideoId = 0;
 
 // The TV's caption setting, read once: {enabled, language (ISO 639-2, e.g. "eng"), style (its
@@ -235,6 +252,11 @@ const Video = forwardRef(function Video(props, ref) {
   useImperativeHandle(ref, () => ({
     seek: seconds => {
       if (player.current.slot < 0) return;
+      if (player.current.resumeAt != null && !player.current.loaded) { // loading again: from there instead
+        player.current.resumeAt = seconds;
+        return;
+      }
+      player.current.resumeAt = null;
       player.current.seekTarget = seconds;
       setClock(seconds);
       Media?.seek(player.current.slot, Math.round(seconds * 1000));
@@ -243,8 +265,38 @@ const Video = forwardRef(function Video(props, ref) {
     pause: () => Media?.pause(player.current.slot),
   }), []);
 
+  // A stream's playlist, for its audio tracks and subtitle renditions
+  const [fetched, setPlaylist] = useState(null);
+  const playlist = fetched?.uri === uri ? fetched : null;
+  const playlistRequest = useRef(null);
   useEffect(() => {
-    if (windowId == null || !uri) return undefined;
+    playlistRequest.current = null;
+    if (!isStream(uri)) return undefined;
+    let cancelled = false;
+    playlistRequest.current = fetchPlaylist(uri).then(p => {
+      if (cancelled) return p;
+      if (p.error) latest.current.onMediaEvent?.({warning: {errorText: `playlist: ${p.error.message}`}});
+      setPlaylist(p);
+      return p;
+    });
+    return () => { cancelled = true; };
+  }, [uri]);
+  // What the player loads: the source, or for a stream's chosen audio track a copy of its playlist
+  // with that track alone (null until the playlist is there, if nothing plays yet)
+  const wantsTrack = isStream(uri) && selectedAudioTrack?.value != null;
+  const streamIndex = wantsTrack && playlist ? audioTrackIndex(playlist.tracks, selectedAudioTrack) : -1;
+  const trackUri = useMemo(() => {
+    if (streamIndex < 0 || playlist.tracks.length < 2) return null;
+    const {text, url, tracks} = playlist;
+    return Media?.serveText?.(streamWithAudio(text, url, tracks[streamIndex]), /<MPD\b/.test(text) ? 'mpd' : 'm3u8') || null;
+  }, [playlist, streamIndex]);
+  const lastPlay = useRef({});
+  const playUri = wantsTrack && !playlist ? (lastPlay.current.uri === uri ? lastPlay.current.playUri : null) : trackUri ?? uri;
+  lastPlay.current = {uri, playUri};
+  const resume = useRef(null); // where playback was, when the same source is loaded with another audio track
+
+  useEffect(() => {
+    if (windowId == null || !playUri) return undefined;
     if (!Media) {
       latest.current.onError?.({error: {errorText: 'video playback is not available'}});
       return undefined;
@@ -255,9 +307,14 @@ const Video = forwardRef(function Video(props, ref) {
       return undefined;
     }
     let settled = false; // its media has loaded, failed or been unloaded
-    player.current = {slot, loaded: false, duration: 0, currentTime: 0, seekTarget: null};
+    const from = resume.current?.uri === uri && resume.current.playUri !== playUri ? resume.current : null;
+    resume.current = null;
+    player.current = {slot, loaded: false, duration: 0, currentTime: from?.time ?? 0, seekTarget: null, resumeAt: from?.time || null,
+      reported: from?.reported ?? false};
     setMediaSlot(slot);
     let timer = null;
+    let resumeTimer = null;
+    let cancelled = false;
     const settle = () => { if (timer) { clearTimeout(timer); timer = null; } };
     const timeout = latest.current.loadTimeout ?? 30000;
     if (timeout > 0) {
@@ -281,6 +338,11 @@ const Video = forwardRef(function Video(props, ref) {
         if (id) setMediaId(id);
         player.current.loaded = true;
         setPlaying(true);
+        if (player.current.resumeAt != null) {
+          const ok = Media.seek(slot, Math.round(player.current.resumeAt * 1000));
+          if (!ok) player.current.resumeAt = null;
+          else resumeTimer = setTimeout(() => { player.current.resumeAt = null; }, 10000); // its seekDone may not come
+        }
         if (!p.paused && activeRef.current) Media.play(slot);
       } else if (event.sourceInfo) {
         const program = event.sourceInfo.programInfo?.[0] ?? {};
@@ -289,17 +351,30 @@ const Video = forwardRef(function Video(props, ref) {
         if (v.width && v.height) setSourceSize({width: v.width, height: v.height});
         const tracks = audioTracksOf(program);
         setAudioTracks(tracks);
-        p.onLoad?.({duration: player.current.duration, naturalSize: {width: v.width ?? 0, height: v.height ?? 0},
-          audioTracks: tracks});
+        if (player.current.reported) return; // the same source, with another audio track
+        player.current.reported = true;
+        const load = audio => latest.current.onLoad?.({duration: player.current.duration,
+          naturalSize: {width: v.width ?? 0, height: v.height ?? 0}, audioTracks: audio});
+        // a stream's tracks as its playlist lists them: those selectedAudioTrack chooses from
+        if (!playlistRequest.current) load(tracks);
+        else playlistRequest.current.then(list => {
+          if (!cancelled) load(list.tracks.length ? list.tracks.map(({key, ...t}) => t) : tracks);
+        });
       } else if (event.videoInfo?.width && event.videoInfo?.height) {
         setSourceSize({width: event.videoInfo.width, height: event.videoInfo.height});
       } else if (event.currentTime) {
+        if (player.current.resumeAt != null) return; // not back where it was yet
         player.current.currentTime = (event.currentTime.currentTime ?? 0) / 1000;
         setClock(player.current.currentTime, at);
         p.onProgress?.({currentTime: player.current.currentTime, duration: player.current.duration});
       } else if (event.seekDone) {
         const target = player.current.seekTarget;
         player.current.seekTarget = null;
+        if (player.current.resumeAt != null) { // our own seek
+          setClock(player.current.resumeAt);
+          player.current.resumeAt = null;
+          return;
+        }
         p.onSeek?.({currentTime: target ?? player.current.currentTime, seekTime: target ?? player.current.currentTime});
       } else if (event.bufferingStart) {
         player.current.buffering = true;
@@ -328,12 +403,17 @@ const Video = forwardRef(function Video(props, ref) {
       ...(transport ? {mediaTransportType: transport} : {}),
       option: {appId: Platform.constants.appId, ...(windowId ? {windowId} : {})},
     };
-    if (!Media.load(slot, uri, JSON.stringify(payload))) {
+    if (!Media.load(slot, playUri, JSON.stringify(payload))) {
       settled = true;
       latest.current.onError?.({error: {errorText: 'load failed'}});
     }
     return () => {
       settle();
+      cancelled = true;
+      clearTimeout(resumeTimer);
+      const {loaded, duration, seekTarget, resumeAt, reported} = player.current;
+      // (a live stream has no duration: it goes on live)
+      resume.current = {uri, playUri, reported, time: resumeAt ?? (loaded && duration > 0 ? seekTarget ?? position() : 0)};
       sub.remove();
       releaseSlot(slot, windowId, settled);
       player.current = {slot: -1, loaded: false, duration: 0};
@@ -342,7 +422,7 @@ const Video = forwardRef(function Video(props, ref) {
       setPlaying(false);
       setAudioTracks([]);
     };
-  }, [windowId, uri]);
+  }, [windowId, playUri]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (player.current.loaded) (paused || !active ? Media.pause : Media.play)(player.current.slot);
@@ -361,19 +441,13 @@ const Video = forwardRef(function Video(props, ref) {
   }
   const position = () => {
     const p = latest.current, c = clock.current;
-    const running = player.current.loaded && !p.paused && !player.current.buffering;
+    const running = player.current.loaded && player.current.resumeAt == null && !p.paused && !player.current.buffering;
     return c.time + (running ? (Date.now() - c.at) / 1000 * (p.rate ?? 1) : 0);
   };
-  const [hlsTracks, setHlsTracks] = useState(NO_TRACKS);
-  useEffect(() => { // an HLS stream's subtitle renditions, from its master playlist
-    setHlsTracks(NO_TRACKS);
-    if (!uri || transportType(uri) !== 'HLS') return undefined;
-    let cancelled = false;
-    fetch(uri).then(r => r.text()).then(text => {
-      if (!cancelled) setHlsTracks(hlsSubtitleRenditions(text, uri).map(t => ({...t, type: 'application/x-mpegURL', format: 'hls'})));
-    }).catch(e => latest.current.onMediaEvent?.({warning: {errorText: `subtitles: ${e.message}`}}));
-    return () => { cancelled = true; };
-  }, [uri]);
+  // an HLS stream's subtitle renditions, from its master playlist
+  const hlsTracks = useMemo(() => (playlist && transportType(uri) === 'HLS'
+    ? hlsSubtitleRenditions(playlist.text, playlist.url).map(t => ({...t, type: 'application/x-mpegURL', format: 'hls'}))
+    : NO_TRACKS), [playlist, uri]);
   const [system, setSystem] = useState(null);
   // (its track choice for selectedTextTrack 'system', its caption style for every track)
   useEffect(() => { readSystemCaptions().then(setSystem); }, []);
@@ -445,14 +519,10 @@ const Video = forwardRef(function Video(props, ref) {
 
   const audioIndex = audioTrackIndex(audioTracks, selectedAudioTrack);
   useEffect(() => {
-    if (!mediaId || audioIndex < 0 || audioIndex === player.current.audioIndex) return;
+    // A stream's audio: NDL_MediaSelectTrack returns ok but the TV's adaptive pipeline then stalls
+    // (webOS 6.5: before play, while playing, or paused). It is loaded with the track (playUri).
+    if (!mediaId || isStream(uri) || audioIndex < 0 || audioIndex === player.current.audioIndex) return;
     player.current.audioIndex = audioIndex;
-    // An HLS/DASH stream's alternate audio: NDL_MediaSelectTrack returns ok but the TV's adaptive
-    // pipeline then stalls (webOS 6.5: before play, while playing, or paused). Left alone there.
-    if (transportType(uri)) {
-      latest.current.onMediaEvent?.({warning: {errorText: 'audio track selection is not supported for HLS/DASH yet'}});
-      return;
-    }
     if (!Media.selectTrack?.(player.current.slot, 'audio', audioIndex))
       latest.current.onMediaEvent?.({warning: {errorText: `audio track ${audioIndex} could not be selected`}});
   }, [mediaId, audioIndex, uri]);
