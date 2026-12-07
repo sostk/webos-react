@@ -19,8 +19,8 @@ scripts/tv.sh sh 'cat /proc/meminfo'                                     # any s
 `/tmp/rnwebos-dev/keys` (`echo ok > /tmp/rnwebos-dev/keys` on the TV), which reach only the app.
 
 The example apps take launch parameters for their test screens: `apps/hello` has `{"screen":
-"input" | "effects" | ...}`, `apps/compat` `{"screen": "stack" | "layout" | "lottie" | "svg"}` and
-`{"only": "<check name part>"}`.
+"input" | "effects" | ...}`, `apps/compat` `{"screen": "stack" | "layout" | "lottie" | "svg" | "controls"}` and
+`{"only": "<check name part>"}`, which `apps/expo` takes too.
 
 ## The library suite
 

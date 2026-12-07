@@ -44,6 +44,8 @@ const COMPAT = {
   'expo-blur': 'blur.js',
   '@react-native-community/blur': 'blur.js',
   'react-native-video': 'react-native-video.js',
+  '@react-native-picker/picker': 'picker.js',
+  '@react-native-community/slider': 'slider.js',
   'react-native-svg': 'react-native-svg.js',
   'react-native-gesture-handler': 'react-native-gesture-handler.js',
   'react-native-gesture-handler/ReanimatedSwipeable': 'ReanimatedSwipeable.js',

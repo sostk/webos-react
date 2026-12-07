@@ -281,6 +281,19 @@ export const RENDER_CHECKS = [
     return <Video source={{uri: 'https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4'}} muted paused={false}
                   style={{flex: 1}} onLoad={e => ok(`onLoad ${Math.round(e.duration)} s`)} onError={e => fail(new Error(JSON.stringify(e)))} />;
   }},
+  // by remote: {"screen": "controls"}
+  {name: '@react-native-picker/picker', Component: ({ok}) => {
+    const {Picker} = require('@react-native-picker/picker');
+    return (
+      <Laid ok={ok} detail="laid out (keys: the controls screen)">
+        <Picker selectedValue="b"><Picker.Item label="One" value="a" /><Picker.Item label="Two" value="b" /></Picker>
+      </Laid>
+    );
+  }},
+  {name: '@react-native-community/slider', Component: ({ok}) => {
+    const Slider = require('@react-native-community/slider').default;
+    return <Laid ok={ok} detail="laid out (keys: the controls screen)"><Slider value={0.4} /></Laid>;
+  }},
   {name: '@shopify/flash-list', Component: ({ok}) => {
     const {FlashList} = require('@shopify/flash-list');
     const [n, setN] = useState(0);
