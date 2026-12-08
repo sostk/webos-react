@@ -99,11 +99,11 @@ jobs:
         run: |
           V=${GITHUB_REF_NAME#v}
           for name in @react-native-webos/template @react-native-webos/cli react-native-webos; do
-            file=packs/$(echo "$name" | sed 's|^@||; s|/|-|')-$V.tgz
+            file=./packs/$(echo "$name" | sed 's|^@||; s|/|-|')-$V.tgz
             if [ "$(npm view "$name@$V" version 2>/dev/null)" = "$V" ]; then
               echo "$name@$V is on npm already"; continue
             fi
-            npm publish "$file" --access public
+            npm publish "$file" --access public # (./: npm reads a/b.tgz as a GitHub repository)
           done
       - name: GitHub release
         env:
