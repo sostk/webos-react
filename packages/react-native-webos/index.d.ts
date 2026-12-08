@@ -101,7 +101,14 @@ export interface VideoDrm {
   customData?: string;
 }
 export interface VideoProps extends ViewProps {
-  source: {uri: string; drm?: VideoDrm};
+  source: {
+    uri: string;
+    drm?: VideoDrm;
+    /** ms: where playback starts */
+    startPosition?: number;
+    /** sent with the media's requests: its playlists, segments and keys */
+    headers?: Record<string, string>;
+  };
   /** as source.drm */
   drm?: VideoDrm;
   paused?: boolean;

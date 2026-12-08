@@ -151,6 +151,13 @@ bool onSlot(int slot, const std::function<int()>& op, const char* what = "call")
   return r == 0;
 }
 
+std::vector<std::string> listArg(jsi::Runtime& rt, const jsi::Value* a, size_t c, size_t i) {
+  std::vector<std::string> out;
+  if (i >= c || !a[i].isObject() || !a[i].getObject(rt).isArray(rt)) return out;
+  jsi::Array list = a[i].getObject(rt).getArray(rt);
+  for (size_t k = 0, n = list.size(rt); k < n; ++k) out.push_back(list.getValueAtIndex(rt, k).toString(rt).utf8(rt));
+  return out;
+}
 std::string strArg(jsi::Runtime& rt, const jsi::Value* a, size_t c, size_t i) {
   return c > i && a[i].isString() ? a[i].getString(rt).utf8(rt) : std::string();
 }
@@ -214,12 +221,11 @@ MediaPlayerModule::MediaPlayerModule(std::shared_ptr<react::CallInvoker> jsInvok
   }};
   // relayUrl(url, ["Name: value"]): a local URL that passes POSTs on to url with those headers, or ''
   methodMap_["relayUrl"] = MethodMetadata{2, [](jsi::Runtime& rt, TurboModule&, const jsi::Value* a, size_t c) -> jsi::Value {
-    std::vector<std::string> headers;
-    if (c > 1 && a[1].isObject() && a[1].getObject(rt).isArray(rt)) {
-      jsi::Array list = a[1].getObject(rt).getArray(rt);
-      for (size_t i = 0, n = list.size(rt); i < n; ++i) headers.push_back(list.getValueAtIndex(rt, i).toString(rt).utf8(rt));
-    }
-    return jsi::String::createFromUtf8(rt, HttpsBridge::relayUrl(strArg(rt, a, c, 0), headers));
+    return jsi::String::createFromUtf8(rt, HttpsBridge::relayUrl(strArg(rt, a, c, 0), listArg(rt, a, c, 1)));
+  }};
+  // proxyUrl(url, ["Name: value"]): a local URL of the media at url, requested with those headers, or ''
+  methodMap_["proxyUrl"] = MethodMetadata{2, [](jsi::Runtime& rt, TurboModule&, const jsi::Value* a, size_t c) -> jsi::Value {
+    return jsi::String::createFromUtf8(rt, HttpsBridge::proxyUrl(strArg(rt, a, c, 0), listArg(rt, a, c, 1)));
   }};
   // selectTrack(slot, type, index): "audio" or "subtitle" track of the loaded media
   methodMap_["selectTrack"] = MethodMetadata{3, [](jsi::Runtime& rt, TurboModule&, const jsi::Value* a, size_t c) -> jsi::Value {

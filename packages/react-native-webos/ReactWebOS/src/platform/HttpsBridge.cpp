@@ -1,4 +1,5 @@
 #include "HttpsBridge.h"
+#include "StreamUrls.h"
 #include "../CurlApi.h"
 
 #include <arpa/inet.h>
@@ -27,6 +28,7 @@ struct Relay {
   std::vector<std::string> headers;
 };
 std::map<std::string, Relay> g_relays; // /l/<token>
+std::map<std::string, std::vector<std::string>> g_headers; // /p/<token>/<scheme>/<host>/<path>: headers to add
 int g_port = 0;
 
 bool sendAll(int fd, const char* p, size_t n) {
@@ -50,6 +52,14 @@ struct Exchange {
   std::vector<std::string> keep; // response headers passed to the player
   bool headSent = false;
   bool clientGone = false;
+  // proxied: an HLS or DASH manifest is held back whole (its URLs are rewritten)
+  bool proxy = false, manifest = false, looked = false;
+  std::string held;
+
+  int code() const {
+    size_t space = status.find(' ');
+    return space == std::string::npos ? 0 : std::atoi(status.c_str() + space);
+  }
 
   bool sendHead() {
     if (headSent) return true;
@@ -62,6 +72,19 @@ struct Exchange {
     for (auto& k : keep) h += k + "\r\n";
     h += "Connection: close\r\n\r\n";
     return sendAll(fd, h.data(), h.size());
+  }
+
+  size_t length() const { // Content-Length, or "more"
+    for (auto& k : keep)
+      if (startsWithNoCase(k, "content-length:")) return std::strtoul(k.c_str() + 15, nullptr, 10);
+    return size_t(-1);
+  }
+
+  bool flushHeld() {
+    bool ok = sendHead() && sendAll(fd, held.data(), held.size());
+    held.clear();
+    if (!ok) clientGone = true;
+    return ok;
   }
 
   static size_t onHeader(char* data, size_t size, size_t n, void* user) {
@@ -81,6 +104,19 @@ struct Exchange {
 
   static size_t onData(char* data, size_t size, size_t n, void* user) {
     auto* x = static_cast<Exchange*>(user);
+    if (x->proxy && !x->looked) { // enough of it to tell?
+      x->held.append(data, size * n);
+      if (x->held.size() < 1024 && x->held.size() < x->length()) return size * n;
+      x->looked = true;
+      x->manifest = x->code() / 100 == 2 && (StreamUrls::isHls(x->held) || StreamUrls::isDash(x->held));
+      return x->manifest || x->flushHeld() ? size * n : 0;
+    }
+    if (x->manifest) {
+      constexpr size_t kMaxManifest = 32 << 20;
+      if (x->held.size() > kMaxManifest) return 0;
+      x->held.append(data, size * n);
+      return size * n;
+    }
     if (!x->sendHead() || !sendAll(x->fd, data, size * n)) {
       x->clientGone = true; // the player closed the connection (e.g. it seeks): stop the transfer
       return 0;
@@ -175,6 +211,24 @@ void serve(int fd) {
     std::lock_guard lock(g_mutex);
     if (i < g_urls.size()) url = g_urls[i];
   }
+  std::vector<std::string> headers;
+  std::string prefix; // of proxied URLs
+  bool manifestName = false;
+  if (path.rfind("/p/", 0) == 0) {
+    size_t end = path.find('/', 3);
+    std::string token = path.substr(3, end == std::string::npos ? std::string::npos : end - 3);
+    std::lock_guard lock(g_mutex);
+    auto it = g_headers.find(token);
+    if (it != g_headers.end() && end != std::string::npos) {
+      url = StreamUrls::unproxied(path.substr(end + 1));
+      headers = it->second;
+      prefix = "http://127.0.0.1:" + std::to_string(g_port) + "/p/" + token + "/";
+      std::string file = url.substr(0, url.find_first_of("?#"));
+      for (const char* ext : {".m3u8", ".mpd"}) // a manifest is served whole
+        if (file.size() > std::strlen(ext) && file.compare(file.size() - std::strlen(ext), std::string::npos, ext) == 0) manifestName = true;
+      if (manifestName) range.clear();
+    }
+  }
   if (path.rfind("/l/", 0) == 0 && method == "POST" && req.find("\r\n\r\n") != std::string::npos) {
     Relay to;
     {
@@ -216,6 +270,7 @@ void serve(int fd) {
   Exchange x;
   x.fd = fd;
   x.head = method == "HEAD";
+  x.proxy = !prefix.empty() && !x.head;
   CURL* e = api.easy_init();
   api.easy_setopt(e, CURLOPT_URL, url.c_str());
   api.easy_setopt(e, CURLOPT_FOLLOWLOCATION, 1L);
@@ -224,6 +279,9 @@ void serve(int fd) {
   api.easy_setopt(e, CURLOPT_LOW_SPEED_LIMIT, 1L); // give up on a stalled server
   api.easy_setopt(e, CURLOPT_LOW_SPEED_TIME, 60L);
   if (!range.empty()) api.easy_setopt(e, CURLOPT_RANGE, range.c_str());
+  curl_slist* list = nullptr;
+  for (auto& h : headers) list = api.slist_append(list, h.c_str());
+  if (list) api.easy_setopt(e, CURLOPT_HTTPHEADER, list);
   if (x.head) api.easy_setopt(e, CURLOPT_NOBODY, 1L);
   api.easy_setopt(e, CURLOPT_HEADERFUNCTION, &Exchange::onHeader);
   api.easy_setopt(e, CURLOPT_HEADERDATA, &x);
@@ -235,7 +293,36 @@ void serve(int fd) {
     x.status = "HTTP/1.1 502";
     x.keep = {"Content-Length: 0"};
   }
+  if (rc != CURLE_OK && x.manifest) {
+    x.status = "HTTP/1.1 502";
+    x.keep = {"Content-Length: 0"};
+  } else if (!x.looked && !x.held.empty()) { // a short one
+    x.manifest = x.code() / 100 == 2 && (StreamUrls::isHls(x.held) || StreamUrls::isDash(x.held));
+    if (!x.manifest) x.flushHeld();
+  }
+  if (x.manifest && rc == CURLE_OK) {
+    char* at = nullptr; // where it came from, after redirects
+    api.easy_getinfo(e, CURLINFO_EFFECTIVE_URL, &at);
+    std::string base = at && *at ? at : url;
+    x.held = StreamUrls::isHls(x.held) ? StreamUrls::rewriteHls(x.held, base, prefix) : StreamUrls::rewriteDash(x.held, base, prefix);
+    x.status = "HTTP/1.1 200";
+    std::vector<std::string> keep;
+    for (auto& k : x.keep)
+      if (startsWithNoCase(k, "content-type:")) keep.push_back(k);
+    keep.push_back("Content-Length: " + std::to_string(x.held.size()));
+    x.keep = keep;
+    x.flushHeld();
+  }
+  if (x.head && manifestName) { // the length it will have isn't known
+    std::vector<std::string> keep;
+    for (auto& k : x.keep)
+      if (!startsWithNoCase(k, "content-length:")) keep.push_back(k);
+    x.keep = keep;
+  }
   x.sendHead(); // HEAD requests and empty bodies
+  api.slist_free_all(list);
+  if (x.proxy && x.code() >= 400) // (not the URL: it may hold a token)
+    std::printf("[https-bridge] proxied request: HTTP %d\n", x.code());
   api.easy_cleanup(e);
   ::close(fd);
 }
@@ -293,23 +380,40 @@ std::string textUrl(const std::string& text, const std::string& ext) {
   return "http://127.0.0.1:" + std::to_string(g_port) + "/t/" + std::to_string(i) + "." + entry.second;
 }
 
-std::string relayUrl(const std::string& url, const std::vector<std::string>& headers) {
-  if (!started()) return {};
+static std::string newToken() {
+  std::random_device random;
+  std::string token;
+  char hex[9];
+  for (int i = 0; i < 4; ++i) {
+    std::snprintf(hex, sizeof hex, "%08x", unsigned(random()));
+    token += hex;
+  }
+  return token;
+}
+
+static bool oneLineEach(const std::vector<std::string>& headers) {
   for (auto& h : headers)
-    if (h.find_first_of("\r\n") != std::string::npos) return {};
+    if (h.find_first_of("\r\n") != std::string::npos) return false;
+  return true;
+}
+
+std::string proxyUrl(const std::string& url, const std::vector<std::string>& headers) {
+  if (!oneLineEach(headers) || StreamUrls::proxied("/", url) == url || !started()) return {};
+  std::lock_guard lock(g_mutex);
+  std::string token;
+  for (auto& [t, h] : g_headers)
+    if (h == headers) token = t;
+  if (token.empty()) g_headers[token = newToken()] = headers;
+  return StreamUrls::proxied("http://127.0.0.1:" + std::to_string(g_port) + "/p/" + token + "/", url.substr(0, url.find('#')));
+}
+
+std::string relayUrl(const std::string& url, const std::vector<std::string>& headers) {
+  if (!oneLineEach(headers) || !started()) return {};
   std::lock_guard lock(g_mutex);
   std::string token;
   for (auto& [t, r] : g_relays)
     if (r.url == url && r.headers == headers) token = t;
-  if (token.empty()) {
-    std::random_device random;
-    char hex[9];
-    for (int i = 0; i < 4; ++i) {
-      std::snprintf(hex, sizeof hex, "%08x", unsigned(random()));
-      token += hex;
-    }
-    g_relays[token] = {url, headers};
-  }
+  if (token.empty()) g_relays[token = newToken()] = {url, headers};
   return "http://127.0.0.1:" + std::to_string(g_port) + "/l/" + token;
 }
 

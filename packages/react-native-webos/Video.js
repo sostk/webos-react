@@ -18,6 +18,7 @@
 //   (the TV's own caption style, when the user set one, applies under subtitleStyle)
 //   ref.current.seek(seconds)
 //
+// source.startPosition (ms): where playback starts. source.headers: sent with the media's requests.
 // Protected video: source.drm (or the drm prop): {type: 'playready' | 'widevine', licenseServer, headers,
 // customData} (Libraries/Components/Video/drm.js).
 //
@@ -226,7 +227,16 @@ const Video = forwardRef(function Video(props, ref) {
     textTracks, selectedTextTrack, onTextTracks, onTextTrackDataChanged, subtitleStyle, onLayout, children,
     ...rest} = props;
   const [mediaId, setMediaId] = useState(null); // the media server's id, once the player has loaded
-  const uri = source?.uri;
+  // With headers, the media comes through the runtime's proxy, which sends them (HttpsBridge): the
+  // TV's player can't. Everything below, the playlist's fetch included, uses the proxy's URL.
+  const headers = Object.entries(source?.headers ?? {}).filter(([, v]) => v != null).map(([k, v]) => `${k}: ${v}`);
+  const headersKey = headers.join('\n');
+  const proxyUri = useMemo(() => (headers.length && /^https?:/i.test(source?.uri ?? '')
+    ? Media?.proxyUrl?.(source.uri, headers) || '' : null), [source?.uri, headersKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const uri = proxyUri ?? source?.uri;
+  useEffect(() => {
+    if (proxyUri === '') latest.current.onError?.({error: {errorText: 'source.headers could not be used'}});
+  }, [proxyUri]);
   const drm = source?.drm?.type ? source.drm : drmProp?.type ? drmProp : null;
   const drmRef = useRef(drm);
   drmRef.current = drm;
@@ -318,7 +328,9 @@ const Video = forwardRef(function Video(props, ref) {
     let settled = false; // its media has loaded, failed or been unloaded
     const from = resume.current?.uri === uri && resume.current.playUri !== playUri ? resume.current : null;
     resume.current = null;
-    player.current = {slot, loaded: false, duration: 0, currentTime: from?.time ?? 0, seekTarget: null, resumeAt: from?.time || null,
+    const startMs = Number(latest.current.source?.startPosition);
+    const startAt = (from ? from.time : startMs > 0 && Number.isFinite(startMs) ? startMs / 1000 : 0) || null;
+    player.current = {slot, loaded: false, duration: 0, currentTime: startAt ?? 0, seekTarget: null, resumeAt: startAt,
       reported: from?.reported ?? false};
     setMediaSlot(slot);
     let timer = null;

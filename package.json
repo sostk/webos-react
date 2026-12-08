@@ -15,6 +15,7 @@
   "scripts": {
     "build:runtime": "scripts/build-runtime.sh",
     "tests": "npm run webos --workspace apps/tests",
+    "test:native": "mkdir -p build && g++ -std=c++20 -Wall packages/react-native-webos/ReactWebOS/tests/stream_urls_test.cpp packages/react-native-webos/ReactWebOS/src/platform/StreamUrls.cpp -o build/stream_urls_test && build/stream_urls_test",
     "test": "node --test packages/react-native-webos/Libraries/Components/Video/__tests__/subtitles.test.mjs packages/react-native-webos/Libraries/Components/Video/__tests__/audioStreams.test.mjs packages/react-native-webos/Libraries/Components/Video/__tests__/playready.test.mjs packages/react-native-webos/Libraries/Network/__tests__/utf8.test.mjs"
   }
 }

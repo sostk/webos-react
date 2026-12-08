@@ -340,6 +340,12 @@ native approach on the TV's Qt5):**
      TV's CDM called from the app) is research only, by its own README: not used here. Widevine is left
      for now (2026-12-08).
      Add a header to `drm` and each licence request is logged as `[https-bridge] licence request`).
+   - `source.startPosition` and `source.headers` (2026-12-08): built, **not yet run on a VM or TV**. Start
+     position is a seek once loaded (as an audio switch's); LG's Flutter plugin instead loads with
+     `option.transmission.playTime.start` (ms): to try on the TV, it may save the seek. Headers: the media
+     comes through `HttpsBridge`'s `/p/<token>/` proxy, which rewrites manifests' URLs (`StreamUrls.cpp`,
+     `npm run test:native`); HLS, DASH and MP4 checked on a PC with ffmpeg. One connection per request: watch 4K.
+     Test: `{"test":"play","startPosition":60000,"headers":{"X-Test":"1"}}`.
    - Multiple simultaneous `<Video>` on webOS 5+ (slots exist; untested).
 3. **TextInput follow-ups** (multiline, `Alert.prompt`, caret and selection are done; demo:
    `{"screen":"input"}`):

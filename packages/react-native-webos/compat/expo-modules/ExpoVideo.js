@@ -192,6 +192,7 @@ export default function create() {
       return {
         uri: this._source?.uri ?? null,
         drm: this._source?.drm,
+        headers: this._source?.headers,
         paused: !this._wantsPlay,
         muted: this._muted,
         volume: this._volume,

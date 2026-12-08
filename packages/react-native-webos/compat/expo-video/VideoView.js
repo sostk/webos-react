@@ -56,7 +56,7 @@ const PlayerView = forwardRef(function PlayerView(props, ref) {
         <Video
           ref={video}
           style={StyleSheet.absoluteFill}
-          source={{uri: p.uri, drm: p.drm}}
+          source={{uri: p.uri, drm: p.drm, headers: p.headers}}
           paused={p.paused}
           muted={p.muted}
           volume={p.volume}

@@ -19,4 +19,9 @@ std::string textUrl(const std::string& text, const std::string& ext);
 // server's, which the TV's players can't send. Its path can't be guessed. "" when the bridge cannot start.
 std::string relayUrl(const std::string& url, const std::vector<std::string>& headers);
 
+// http URL of `url` (http or https) through a proxy that adds these headers to its requests, and to
+// those of what an HLS or DASH manifest there leads to: playlists, segments, keys. Its path can't be
+// guessed. "" when the bridge cannot start, or for another kind of URL.
+std::string proxyUrl(const std::string& url, const std::vector<std::string>& headers);
+
 } // namespace rnwebos::HttpsBridge

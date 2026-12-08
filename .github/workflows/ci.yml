@@ -14,6 +14,7 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npm test
+      - run: npm run test:native
       - name: Package manifests
         run: |
           for p in packages/react-native-webos packages/@react-native-webos/cli packages/@react-native-webos/template; do
