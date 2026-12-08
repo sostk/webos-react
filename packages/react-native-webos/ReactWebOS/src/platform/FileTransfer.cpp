@@ -209,6 +209,7 @@ struct Job {
     api.easy_setopt(curl, CURLOPT_URL, req.url.c_str());
     api.easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
     api.easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    api.easy_setopt(curl, CURLOPT_USERAGENT, kUserAgent);
     api.easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 30L);
     api.easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L); // give up on a stalled server
     api.easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, req.upload ? 300L : 60L);

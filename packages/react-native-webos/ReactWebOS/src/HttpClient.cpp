@@ -158,6 +158,7 @@ class CurlHttpClient : public IHttpClient {
       api.easy_setopt(e, CURLOPT_URL, url.c_str());
       api.easy_setopt(e, CURLOPT_FOLLOWLOCATION, 1L);
       api.easy_setopt(e, CURLOPT_NOSIGNAL, 1L);
+      api.easy_setopt(e, CURLOPT_USERAGENT, rnwebos::kUserAgent);
       api.easy_setopt(e, CURLOPT_ACCEPT_ENCODING, ""); // whatever the TV's curl supports
       api.easy_setopt(e, CURLOPT_CONNECTTIMEOUT, 30L);
       if (timeout > 0) api.easy_setopt(e, CURLOPT_TIMEOUT_MS, long(timeout));

@@ -5,6 +5,10 @@
 
 namespace rnwebos {
 
+// Every request's User-Agent, unless the app sets its own: some servers refuse one without.
+// (react-native-device-info's getUserAgent says the same, with the TV's version and model)
+inline constexpr const char* kUserAgent = "Mozilla/5.0 (Web0S; Linux/SmartTV) react-native-webos";
+
 struct CurlApi {
   decltype(&curl_global_init) global_init{};
   decltype(&curl_easy_init) easy_init{};

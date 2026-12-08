@@ -167,6 +167,7 @@ void relay(int fd, const Relay& to, std::string& req) {
   api.easy_setopt(e, CURLOPT_POSTFIELDSIZE, long(body.size()));
   api.easy_setopt(e, CURLOPT_HTTPHEADER, list);
   api.easy_setopt(e, CURLOPT_NOSIGNAL, 1L);
+  api.easy_setopt(e, CURLOPT_USERAGENT, kUserAgent);
   api.easy_setopt(e, CURLOPT_CONNECTTIMEOUT, 30L);
   api.easy_setopt(e, CURLOPT_TIMEOUT, 60L);
   api.easy_setopt(e, CURLOPT_HEADERFUNCTION, &Exchange::onHeader);
@@ -275,6 +276,7 @@ void serve(int fd) {
   api.easy_setopt(e, CURLOPT_URL, url.c_str());
   api.easy_setopt(e, CURLOPT_FOLLOWLOCATION, 1L);
   api.easy_setopt(e, CURLOPT_NOSIGNAL, 1L);
+  api.easy_setopt(e, CURLOPT_USERAGENT, kUserAgent);
   api.easy_setopt(e, CURLOPT_CONNECTTIMEOUT, 30L);
   api.easy_setopt(e, CURLOPT_LOW_SPEED_LIMIT, 1L); // give up on a stalled server
   api.easy_setopt(e, CURLOPT_LOW_SPEED_TIME, 60L);

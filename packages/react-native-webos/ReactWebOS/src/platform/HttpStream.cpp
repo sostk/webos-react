@@ -126,6 +126,7 @@ struct Job {
     api.easy_setopt(curl, CURLOPT_FOLLOWLOCATION, req.redirect == "manual" || req.redirect == "error" ? 0L : 1L);
     api.easy_setopt(curl, CURLOPT_MAXREDIRS, 20L);
     api.easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    api.easy_setopt(curl, CURLOPT_USERAGENT, kUserAgent);
     api.easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
     api.easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 30L);
     api.easy_setopt(curl, CURLOPT_TCP_KEEPALIVE, 1L);

@@ -118,6 +118,16 @@ const CHECKS = [
     const events = text.match(/^data:/gm)?.length ?? 0, spread = at[at.length - 1] - at[0];
     return events === 5 && spread > 1000 ? null : `${events} events in ${at.length} parts over ${spread} ms`;
   }],
+  ['upload', async () => { // a file as the body, and in a form
+    const file = new File(Paths.cache, 'upload.txt');
+    file.write('héllo upload');
+    const raw = await file.upload('https://httpbingo.org/put', {httpMethod: 'PUT', headers: {'Content-Type': 'text/plain'}});
+    const form = await LegacyFS.uploadAsync('https://httpbingo.org/post', file.uri,
+      {uploadType: LegacyFS.FileSystemUploadType.MULTIPART, fieldName: 'doc', parameters: {a: '1'}});
+    file.delete();
+    const sent = JSON.parse(form.body);
+    return eq(raw.status, 200) ?? eq(JSON.parse(raw.body).data, 'héllo upload') ?? eq(String(sent.form?.a), '1') ?? eq(String(sent.files?.doc), 'héllo upload');
+  }],
   ['download-pause', async () => { // paused part-way, resumed, with progress
     const target = new File(Paths.cache, 'sintel.mp4');
     if (target.exists) target.delete();
