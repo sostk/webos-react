@@ -311,7 +311,22 @@ std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, 
                   ("at", double(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()))));
           });
         if (name == rnwebos::FileSystemModule::kModuleName)
-          return std::make_shared<rnwebos::FileSystemModule>(jsInvoker, exeDir());
+          return std::make_shared<rnwebos::FileSystemModule>(jsInvoker, exeDir(), [](const rnwebos::FileTransfer::Event& e) {
+            folly::dynamic o = folly::dynamic::object("id", e.id)("done", e.done)("bytes", double(e.bytes))("total", double(e.total));
+            if (e.done) {
+              folly::dynamic headers = folly::dynamic::array();
+              for (auto& [k, v] : e.headers) {
+                headers.push_back(k);
+                headers.push_back(v);
+              }
+              o["error"] = e.error;
+              o["cancelled"] = e.cancelled;
+              o["status"] = e.status;
+              o["headers"] = std::move(headers);
+              o["body"] = e.body;
+            }
+            if (g_host && *g_host) (*g_host)->emitDeviceEvent(folly::dynamic::array("webosFileTransfer", std::move(o)));
+          });
         if (name == rnwebos::AsyncStorageModule::kModuleName)
           return std::make_shared<rnwebos::AsyncStorageModule>(jsInvoker);
         if (name == rnwebos::LegacyAsyncStorageModule::kModuleName)

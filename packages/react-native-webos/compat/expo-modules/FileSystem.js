@@ -1,8 +1,8 @@
 // expo-file-system's native module ('FileSystem': File, Directory, Paths) on webOS, over the
 // runtime's WebOSFileSystem. Expo's own JS (File, Directory, Paths, the tasks) runs on top.
-// Not on a TV: picking files or folders, previews, watching, digests; downloads can't pause.
-import {basename, bufferOf, decodeBase64, directories, dirname, download, downloadName, encodeBase64, fs, mimeType,
-  readBytes, toPath, toUri, unavailable} from './common';
+// Not on a TV: picking files or folders, previews, watching, digests.
+import {basename, bufferOf, decodeBase64, directories, dirname, downloadName, encodeBase64, fs, mimeType,
+  readBytes, startDownload, startUpload, toPath, toUri, unavailable} from './common';
 
 export default function create() {
   const {NativeModule, SharedObject} = globalThis.expo;
@@ -167,39 +167,42 @@ export default function create() {
 
   // a download's destination: a File as it is, a Directory gets the name the server gives
   function downloadTarget(url, to, idempotent) {
-    return headers => {
+    if (!isDirectoryTarget(to) && !idempotent && fs().info(pathOf(to)).exists) throw new Error(`Destination '${pathOf(to)}' already exists`);
+    return (headers, status) => {
+      if (status < 200 || status >= 300) return null;
       const path = isDirectoryTarget(to) ? `${pathOf(to)}/${downloadName(url, headers)}` : pathOf(to);
       if (fs().info(path).exists && !idempotent) throw new Error(`Destination '${path}' already exists`);
       return path;
     };
   }
 
+  const finished = r => { // a download's URI
+    if (!r) return null;
+    if (!r.path) throw new Error(`Download failed with status ${r.status}`);
+    return toUri(r.path);
+  };
+
   class FileSystemDownloadTask extends SharedObject {
-    async start(url, to, options = {}) {
-      this._cancelled = false;
-      const r = await download(url, downloadTarget(url, to, options.idempotent ?? true), {headers: options.headers});
-      if (this._cancelled) { fs().remove(r.path); return null; }
-      if (r.status < 200 || r.status >= 300) { fs().remove(r.path); throw new Error(`Download failed with status ${r.status}`); }
-      this.emit('progress', {bytesWritten: r.size, totalBytes: r.size});
-      return toUri(r.path);
+    async start(url, to, options) { return this._run(url, to, options); }
+    async resume(url, to, resumeData, options) { return this._run(url, to, options, resumeData); }
+    async _run(url, to, options = {}, resumeData) {
+      this._task = startDownload(url, downloadTarget(url, to, true), {headers: options.headers, resumeData,
+        onProgress: (bytesWritten, totalBytes) => this.emit('progress', {bytesWritten, totalBytes})});
+      return finished(await this._task.done);
     }
-    pause() { throw unavailable('FileSystem', 'DownloadTask.pause'); }
-    async resume() { throw unavailable('FileSystem', 'DownloadTask.resume'); }
+    async pause() { return this._task?.pause() ?? null; }
     async acknowledgeBackgroundCompletionAsync() {}
-    cancel() { this._cancelled = true; }
+    cancel() { this._task?.cancel(); }
   }
 
   class FileSystemUploadTask extends SharedObject {
     async start(url, file, options = {}) {
-      if (options.uploadType === 1 || options.uploadType === 'multipart') throw unavailable('FileSystem', 'multipart upload');
-      const body = readBytes(pathOf(file));
-      const res = await fetch(url, {method: options.httpMethod ?? 'POST', headers: options.headers, body: bufferOf(body)});
-      const headers = {};
-      res.headers?.forEach?.((v, k) => { headers[k] = v; });
-      this.emit('progress', {bytesSent: body.length, totalBytes: body.length});
-      return {body: await res.text(), status: res.status, headers};
+      this._task = startUpload(url, pathOf(file), {...options,
+        onProgress: (bytesSent, totalBytes) => this.emit('progress', {bytesSent, totalBytes})});
+      const {body, status, headers} = await this._task.done;
+      return {body, status, headers};
     }
-    cancel() {}
+    cancel() { this._task?.cancel(); }
   }
 
   class FileSystemWatcher extends SharedObject {
@@ -223,16 +226,18 @@ export default function create() {
       const i = fs().info(toPath(uri));
       return {exists: i.exists, isDirectory: i.exists ? i.isDirectory : null};
     }
+    _downloads = new Map(); // uuid -> download
     async downloadFileAsync(url, to, options = {}, uuid) {
-      const r = await download(url, downloadTarget(url, to, options.idempotent), {headers: options.headers});
-      if (r.status < 200 || r.status >= 300) {
-        fs().remove(r.path);
-        throw new Error(`Download failed with status ${r.status}`);
+      const task = startDownload(url, downloadTarget(url, to, options?.idempotent), {headers: options?.headers,
+        onProgress: uuid ? (bytesWritten, totalBytes) => this.emit('downloadProgress', {uuid, data: {bytesWritten, totalBytes}}) : undefined});
+      if (uuid) this._downloads.set(uuid, task);
+      try {
+        return finished(await task.done);
+      } finally {
+        this._downloads.delete(uuid);
       }
-      if (uuid) this.emit('downloadProgress', {uuid, data: {bytesWritten: r.size, totalBytes: r.size}});
-      return toUri(r.path);
     }
-    cancelDownloadAsync() {}
+    cancelDownloadAsync(uuid) { this._downloads.get(uuid)?.cancel(); }
     async pickFileAsync() { throw unavailable('FileSystem', 'pickFileAsync'); }
     async pickDirectoryAsync() { throw unavailable('FileSystem', 'pickDirectoryAsync'); }
     async canPreview() { return false; }

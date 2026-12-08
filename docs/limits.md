@@ -81,8 +81,7 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
 - Nitro views are not supported (they need Fabric's C++); Nitro modules are.
 - Expo: only the packages listed in [libraries](libraries.md#expo) have a webOS side (there is no
   general Expo module system); `expo/fetch` and Expo's dev tools (Expo Go, the dev client,
-  `expo start`) are not available. In expo-file-system, downloads and uploads hold the whole
-  body in memory (no streaming or progress until done). expo-video plays only in a `VideoView`
+  `expo start`) are not available. expo-video plays only in a `VideoView`
 (no audio-only playback: use expo-audio; a player shown by several views plays in the first), without thumbnails,
 caching, on-screen controls, fullscreen or picture in picture. expo-audio plays but doesn't record; each loaded player takes one
   of the TV's media players (five from webOS 5, one before, shared with video). On webOS 3 (seen on

@@ -347,6 +347,9 @@ native approach on the TV's Qt5):**
      `npm run test:native`); HLS, DASH and MP4 checked on a PC with ffmpeg. One connection per request: watch 4K.
      Test: `{"test":"play","startPosition":60000,"headers":{"X-Test":"1"}}`.
    - Multiple simultaneous `<Video>` on webOS 5+ (slots exist; untested).
+   - expo-file-system transfers (2026-12-08, `platform/FileTransfer.cpp`): streamed to and from files,
+     progress, cancel, pause/resume (a `.part` in the cache, `If-Range`), multipart. Checked on a PC, **not yet
+     on a VM or TV** (the Expo page's `download` and `download-pause`).
 3. **TextInput follow-ups** (multiline, `Alert.prompt`, caret and selection are done; demo:
    `{"screen":"input"}`):
    - The panel's ◁ ▷ buttons reach the app as 37/39 (checked); a USB keyboard is untested.

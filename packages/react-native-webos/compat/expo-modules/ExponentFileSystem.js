@@ -1,7 +1,6 @@
 // expo-file-system/legacy's native module ('ExponentFileSystem') on webOS, over the runtime's
-// WebOSFileSystem. Not on a TV: Android's Storage Access Framework, content URIs, pausing a
-// download (resumable downloads restart).
-import {bufferOf, decodeBase64, directories, download, encodeBase64, fs, readBytes, toPath, unavailable} from './common';
+// WebOSFileSystem. Not on a TV: Android's Storage Access Framework, content URIs.
+import {bufferOf, decodeBase64, directories, encodeBase64, fs, readBytes, startDownload, startUpload, toPath, unavailable} from './common';
 import {decodeUtf8} from '../../Libraries/Network/utf8';
 
 export default function create() {
@@ -59,26 +58,38 @@ export default function create() {
     async getTotalDiskCapacityAsync() { return fs().diskSpace(toPath(directories.document)).total; }
     async getContentUriAsync() { throw unavailable('ExponentFileSystem', 'getContentUriAsync'); }
 
-    async downloadAsync(url, uri, options = {}) {
-      const r = await download(url, toPath(uri), {headers: options.headers, method: options.httpMethod});
-      return {uri, status: r.status, headers: r.headers, mimeType: r.mimeType, ...(options.md5 ? {md5: null} : {})};
+    _tasks = new Map(); // uuid -> download or upload
+    // what a task came to; null or undefined when it was cancelled or paused, as on Android
+    async _run(uuid, task, result) {
+      if (uuid) this._tasks.set(uuid, task);
+      try {
+        const r = await task.done;
+        return r ? result(r) : undefined;
+      } catch (e) {
+        if (uuid && e.code === 'ERR_CANCELLED') return undefined;
+        throw e;
+      } finally {
+        if (uuid) this._tasks.delete(uuid);
+      }
     }
-    async downloadResumableStartAsync(url, uri, uuid, options = {}) {
-      const r = await this.downloadAsync(url, uri, options);
-      this.emit('expo-file-system.downloadProgress', {uuid, data: {totalBytesWritten: 0, totalBytesExpectedToWrite: 0}});
-      return r;
+    _download(url, uri, options, uuid, resumeData) {
+      const task = startDownload(url, toPath(uri), {headers: options?.headers, resumeData,
+        onProgress: uuid ? (written, total) => this.emit('expo-file-system.downloadProgress',
+          {uuid, data: {totalBytesWritten: written, totalBytesExpectedToWrite: total}}) : undefined});
+      return this._run(uuid, task, r => ({uri, status: r.status, headers: r.headers, mimeType: r.mimeType, ...(options?.md5 ? {md5: null} : {})}));
     }
-    async downloadResumablePauseAsync() { throw unavailable('ExponentFileSystem', 'downloadResumablePauseAsync'); }
-    async networkTaskCancelAsync() {}
-
-    async uploadAsync(url, uri, options = {}) {
-      if (options.uploadType === 1) throw unavailable('ExponentFileSystem', 'multipart upload');
-      const res = await fetch(url, {method: options.httpMethod ?? 'POST', headers: options.headers, body: bufferOf(readBytes(toPath(uri)))});
-      const headers = {};
-      res.headers?.forEach?.((v, k) => { headers[k] = v; });
-      return {body: await res.text(), status: res.status, headers, mimeType: headers['content-type']?.split(';')[0] ?? null};
+    _upload(url, uri, options, uuid) {
+      const task = startUpload(url, toPath(uri), {...options,
+        onProgress: uuid ? (sent, total) => this.emit('expo-file-system.uploadProgress',
+          {uuid, data: {totalBytesSent: sent, totalBytesExpectedToSend: total}}) : undefined});
+      return this._run(uuid, task, r => r);
     }
-    async uploadTaskStartAsync(url, uri, uuid, options) { return this.uploadAsync(url, uri, options); }
+    async downloadAsync(url, uri, options) { return this._download(url, uri, options); }
+    async downloadResumableStartAsync(url, uri, uuid, options, resumeData) { return this._download(url, uri, options, uuid, resumeData); }
+    async downloadResumablePauseAsync(uuid) { return (await this._tasks.get(uuid)?.pause?.()) ?? null; }
+    async networkTaskCancelAsync(uuid) { this._tasks.get(uuid)?.cancel(); }
+    async uploadAsync(url, uri, options) { return this._upload(url, uri, options); }
+    async uploadTaskStartAsync(url, uri, uuid, options) { return this._upload(url, uri, options, uuid); }
 
     async requestDirectoryPermissionsAsync() { return {granted: false}; }
     async readSAFDirectoryAsync() { throw unavailable('ExponentFileSystem', 'StorageAccessFramework'); }

@@ -48,7 +48,7 @@ asks for, and each package's own JS runs unchanged. Tested on webOS 1, 3 and 6 b
 | expo-constants | 58 | `expoConfig` is the app's `app.json` (or `app.config.js`), packaged by the CLI; `executionEnvironment` is `bare` |
 | expo-font, @expo/vector-icons | 58, 15 | Fonts load at run time (`useFonts`, `loadAsync`) |
 | expo-asset | 58 | |
-| expo-file-system (and `/legacy`) | 58 | `File`, `Directory`, `Paths`, file handles, downloads, binary uploads. Documents and cache are in the app's data directory (they survive restarts and reinstalls). Not on a TV: file and folder pickers, previews, watching, digests, pausing downloads, multipart uploads |
+| expo-file-system (and `/legacy`) | 58 | `File`, `Directory`, `Paths`, file handles, downloads (progress, cancel, pause and resume) and uploads (binary, multipart). Documents and cache are in the app's data directory (they survive restarts and reinstalls). Not on a TV: file and folder pickers, previews, watching, digests, transfers that go on after the app closes |
 | expo-localization | 58 | The TV's language, region, formats, time zone |
 | expo-device | 58 | `deviceType` is `DeviceType.TV` |
 | expo-application | 58 | From `appinfo.json` |

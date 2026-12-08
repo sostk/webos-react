@@ -103,6 +103,23 @@ const CHECKS = [
     file.delete();
     return text.includes('Example Domain') ? null : `got ${text.slice(0, 60)}`;
   }],
+  ['download-pause', async () => { // paused part-way, resumed, with progress
+    const target = new File(Paths.cache, 'sintel.mp4');
+    if (target.exists) target.delete();
+    let reports = 0, pause;
+    const half = new Promise(resolve => { pause = resolve; });
+    const task = File.createDownloadTask(VIDEO, target, {onProgress: ({bytesWritten}) => { reports++; if (bytesWritten > 0) pause(); }});
+    const first = task.downloadAsync();
+    await Promise.race([half, first]);
+    let file;
+    if (task.state === 'active') {
+      await task.pauseAsync();
+      file = task.state === 'paused' ? await task.resumeAsync() : await first;
+    } else file = await first;
+    const size = file?.size;
+    file?.delete();
+    return size === 4372373 && reports > 0 ? null : `size ${size}, ${reports} progress reports, ${task.state}`;
+  }],
   ['keep-awake', async () => {
     await activateKeepAwakeAsync('expo-test');
     deactivateKeepAwake('expo-test');

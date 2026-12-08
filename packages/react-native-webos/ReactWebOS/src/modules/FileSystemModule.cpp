@@ -129,8 +129,51 @@ std::string dataDirectory() {
 
 } // namespace
 
-FileSystemModule::FileSystemModule(std::shared_ptr<CallInvoker> jsInvoker, std::string appDir)
-    : TurboModule(kModuleName, std::move(jsInvoker)), appDir_(std::move(appDir)) {
+FileSystemModule::FileSystemModule(std::shared_ptr<CallInvoker> jsInvoker, std::string appDir, EmitTransfer emit)
+    : TurboModule(kModuleName, std::move(jsInvoker)), appDir_(std::move(appDir)), emit_(std::move(emit)) {
+  methodMap_["transfer"] = MethodMetadata{2, [](jsi::Runtime& rt, TurboModule& tm, const jsi::Value* args, size_t n) -> jsi::Value {
+    if (n < 2 || !args[0].isNumber() || !args[1].isObject()) throw jsi::JSError(rt, "transfer(id, options)");
+    jsi::Object o = args[1].getObject(rt);
+    auto str = [&](const char* name) {
+      jsi::Value v = o.getProperty(rt, name);
+      return v.isString() ? v.getString(rt).utf8(rt) : std::string();
+    };
+    auto flag = [&](const char* name) {
+      jsi::Value v = o.getProperty(rt, name);
+      return v.isBool() && v.getBool();
+    };
+    auto list = [&](const char* name) {
+      std::vector<std::string> out;
+      jsi::Value v = o.getProperty(rt, name);
+      if (!v.isObject() || !v.getObject(rt).isArray(rt)) return out;
+      jsi::Array a = v.getObject(rt).getArray(rt);
+      for (size_t i = 0, size = a.size(rt); i < size; ++i) out.push_back(a.getValueAtIndex(rt, i).toString(rt).utf8(rt));
+      return out;
+    };
+    FileTransfer::Request r;
+    r.id = int(args[0].getNumber());
+    r.upload = flag("upload");
+    r.url = str("url");
+    r.method = str("method");
+    jsi::Value path = o.getProperty(rt, "path");
+    r.path = pathArg(rt, &path, 1, 0, "transfer");
+    r.headers = list("headers");
+    r.resume = flag("resume");
+    r.validator = str("validator");
+    r.multipart = flag("multipart");
+    r.fieldName = str("fieldName");
+    r.mimeType = str("mimeType");
+    auto fields = list("fields");
+    for (size_t i = 0; i + 1 < fields.size(); i += 2) r.fields.emplace_back(fields[i], fields[i + 1]);
+    FileTransfer::start(std::move(r), static_cast<FileSystemModule&>(tm).emit_);
+    return jsi::Value::undefined();
+  }};
+
+  methodMap_["cancelTransfer"] = MethodMetadata{1, [](jsi::Runtime&, TurboModule&, const jsi::Value* args, size_t n) -> jsi::Value {
+    if (n > 0 && args[0].isNumber()) FileTransfer::cancel(int(args[0].getNumber()));
+    return jsi::Value::undefined();
+  }};
+
   methodMap_["getConstants"] = MethodMetadata{0, [](jsi::Runtime& rt, TurboModule& tm, const jsi::Value*, size_t) -> jsi::Value {
     auto& self = static_cast<FileSystemModule&>(tm);
     const std::string data = dataDirectory();
