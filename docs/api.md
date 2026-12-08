@@ -63,7 +63,7 @@ ref.current.seek(30);
 
 | Prop | |
 |---|---|
-| `source` | `{uri, startPosition, headers, drm}`. `startPosition`: ms, where playback starts. `headers`: sent with the media's requests (its playlists, segments and keys; also to other hosts a playlist names). `drm`: protected video, `{type: 'playready' \| 'widevine', licenseServer, headers, customData}` (not yet confirmed on a TV; needs `"drm.operation"` in `requiredPermissions`) |
+| `source` | `{uri, startPosition, headers, drm}`. `startPosition`: ms, where playback starts. `headers`: sent with the media's requests (its playlists, segments and keys; also to other hosts a playlist names). `drm`: protected video, `{type: 'playready' \| 'widevine', licenseServer, headers, customData}` (PlayReady plays on webOS 6.5; Widevine is untested, and doesn't work on older TVs; needs `"drm.operation"` in `requiredPermissions`) |
 | `paused`, `repeat`, `rate`, `volume` (0–1), `muted` | Playback |
 | `resizeMode` | `contain` (default), `cover`, `stretch` |
 | `selectedAudioTrack` | `{type: 'index' \| 'language' \| 'title', value}` (progressive media, HLS, on-demand DASH; a stream is reloaded at the same position, with a short gap) |

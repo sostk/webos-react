@@ -64,6 +64,11 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
 - Subtitles: `vertical:` cues stand their characters upright (CJK's way; Latin is not turned
   sideways), without ruby; a placed cue's
   height is estimated from its line count (long lines that wrap may overlap the next cue).
+- `startPosition` starts at a point the stream can start from: up to about 3 s before the one asked.
+- DASH: a TV's player may refuse a stream that has VP9, Opus or WebVTT in MP4 (seen on webOS 4.5 to 6.5).
+  An on-demand one is then loaded again without them, a few seconds later and without those
+  subtitles; a live one fails. A stream whose `indexRange` is longer than its index (`sidx`) fails.
+- Widevine is untested. PlayReady is confirmed on one TV (webOS 6.5).
 - No CEA-608/708 captions inside the video stream, and no subtitle tracks muxed into MP4/MKV.
 
 ## Audio Guidance
@@ -77,13 +82,13 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
 ## Libraries
 
 - react-native-webview: no embeddable browser engine in a native webOS app (the one failing
-  compat check, 28/29).
+  compat check, 31/32).
 - Nitro views are not supported (they need Fabric's C++); Nitro modules are.
 - Expo: only the packages listed in [libraries](libraries.md#expo) have a webOS side (there is no
   general Expo module system); Expo's dev tools (Expo Go, the dev client,
   `expo start`) are not available. `expo/fetch` has no cookies, and sends a streamed request body whole. expo-video plays only in a `VideoView`
-(no audio-only playback: use expo-audio; a player shown by several views plays in the first), without thumbnails,
-caching, on-screen controls, fullscreen or picture in picture. expo-audio plays but doesn't record; each loaded player takes one
+  (no audio-only playback: use expo-audio; a player shown by several views plays in the first), without thumbnails,
+  caching, on-screen controls, fullscreen or picture in picture. expo-audio plays but doesn't record; each loaded player takes one
   of the TV's media players (five from webOS 5, one before, shared with video). On webOS 3 (seen on
   Beanjar) a WAV never loads and stops later media from loading for a while, and audio-only HLS
   stalls: use AAC or MP3 files. webOS 1 plays no HLS over

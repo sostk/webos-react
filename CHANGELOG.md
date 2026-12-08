@@ -16,10 +16,15 @@ The first public release.
   remote key events, `BackHandler`, the TV's on-screen keyboard, `Alert` and `Alert.prompt`, app
   lifecycle and deep links, screensaver control, memory pressure; Audio Guidance (the focused view,
   alerts and live regions spoken by the TV).
-- **Video**: the TV's media player (HLS, MP4, MOV), subtitles (WebVTT, SRT, HLS renditions; the TV's
-  caption style), audio tracks.
+- **Video**: the TV's media player (HLS, DASH, Smooth Streaming, MP4, MOV), subtitles (WebVTT, SRT, HLS
+  renditions; the TV's caption style), audio tracks and languages, a start position, request headers,
+  PlayReady (Widevine: untested).
+- **Networking**: `fetch`, `WebSocket`, streamed responses (`expo/fetch`), downloads and uploads with
+  progress, cancel and pause (expo-file-system).
+- **Expo**: apps made with `create-expo-app`, Expo Router, and 20+ Expo packages, among them
+  expo-video, expo-audio, expo-sqlite, expo-file-system, expo-image, expo-crypto, expo-secure-store.
 - **Libraries**: React Navigation (native-stack, stack, bottom-tabs), Reanimated 4, Gesture
   Handler, react-native-svg, Lottie, react-native-video, MMKV, FlashList, AsyncStorage, NetInfo,
-  device-info, localize, safe-area-context, linear gradients; third-party native modules (SDK).
+  device-info, localize, safe-area-context, linear gradients, picker, slider; third-party native modules (SDK).
 - **CLI**: `init`, `run-webos`, `dev-webos` (Fast Refresh), `log-webos`, `bundle-webos`,
   `package-webos`, `install-webos`; Developer Mode and rooted TVs.

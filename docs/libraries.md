@@ -39,8 +39,8 @@ setup added (its code unchanged).
 `registerRootComponent`, `babel-preset-expo`, `app.json` and `.env`
 files (`EXPO_PUBLIC_*`) work as they do on iOS and Android. Expo's native module system is not
 there: `react-native-webos` provides the native side of the packages below under the names Expo
-asks for, and each package's own JS runs unchanged. Tested on webOS 1, 3 and 6 by
-[`apps/tests`](../apps/tests).
+asks for, and each package's own JS runs unchanged. Tested on every webOS release
+by [`apps/tests`](../apps/tests).
 
 | Package | Tested version | Notes |
 |---|---|---|

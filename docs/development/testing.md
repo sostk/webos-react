@@ -40,7 +40,7 @@ check and a summary:
 
 ```
 COMPAT react-native-mmkv PASS get -> v · launch #1 · encrypted 1234 · bytes 1,2,3
-COMPAT SUMMARY 29/30 pass
+COMPAT SUMMARY 31/32 pass
 ```
 
 `react-native-webview` is expected to fail (not supported).
@@ -66,7 +66,7 @@ runs the keyboard check, the library suite and the showcase page. Each VM's logs
 to `$RESULTS/<vm>/` (default `~/rnall`) and one line per VM to `summary.tsv`:
 
 ```
-webos5  install=+  catalogue=frame=yes,alive  keyboard=panel-up,alive  compat=28/30 FAIL:...  showcase=...  video=events=17,playing=yes,alive
+webos5  install=+  catalogue=frame=yes,alive  keyboard=panel-up,alive  compat=31/32 FAIL:webview  showcase=...  video=events=17,playing=yes,alive
 ```
 
 Run one VM at a time, or a few on a machine with plenty of cores and memory: the VMs emulate the

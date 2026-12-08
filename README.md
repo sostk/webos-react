@@ -25,10 +25,10 @@ Native's own C++ core (Fabric, Yoga, TurboModules), drawn with OpenGL ES. There 
   Refresh, LogBox.
 - **Made for the remote**: D-pad spatial focus, Magic Remote pointer, `TVFocusGuideView`,
   `useTVEventHandler` and `BackHandler`, with react-native-tvos's API.
-- **TV features**: video with subtitles and audio tracks, the TV's on-screen keyboard, the Luna
+- **TV features**: video with subtitles, audio tracks and PlayReady, the TV's on-screen keyboard, the Luna
   service bus, app lifecycle and deep links, screensaver control.
 - **Community libraries work**: React Navigation, Reanimated, Gesture Handler, react-native-svg,
-  Lottie, MMKV, FlashList, AsyncStorage, NetInfo, and more ([list](docs/libraries.md)).
+  Lottie, MMKV, FlashList, AsyncStorage, NetInfo, Expo packages, and more ([list](docs/libraries.md)).
 
 ## Quick start
 
@@ -107,8 +107,7 @@ a static C++ runtime, and finds the TV's libraries at run time. The
 | [`@react-native-webos/cli`](packages/@react-native-webos/cli) | `run-webos`, `dev-webos`, `log-webos`, `package-webos`, … and `init` |
 | [`@react-native-webos/template`](packages/@react-native-webos/template) | The new-app template |
 
-`apps/` has example apps: `showcase` (a complete TV app), `hello` (feature demos), `compat` (the
-community-library test suite) and `player` (video).
+[`apps/tests`](apps/tests) is the example and test app: demo apps, video, every feature and library.
 
 ## Status
 

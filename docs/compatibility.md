@@ -5,43 +5,48 @@ It is tested on a real TV (LG OLED65C1, webOS 6.5.3) and on emulated LG firmware
 ([Beanjar](https://github.com/webosbrew/beanjar)), with the tests in
 [docs/development/testing.md](development/testing.md).
 
-## Results (2026-12-05, Beanjar 0.9.0)
+## Results (2026-12-08, Beanjar 0.9.0)
 
-Each VM: install the test app (`apps/tests`; then still separate apps); **catalogue**: its catalogue page draws and is still running 45 s
-later (images, Luna, native-driver animation); **video**: a playback of the Sintel trailer (HTTPS
-MP4) reaches `playing`; **keyboard**: a focused `TextInput` brings up the TV's on-screen keyboard;
-**compat**: the library suite (30 checks); **showcase**: the showcase page draws and
-keeps running.
+Each VM, with the x86-64 guest: install the test app (`apps/tests`); **catalogue**: its catalogue page
+draws and is still running 45 s later (images, Luna, native-driver animation); **video**: a playback
+of the Sintel trailer (HTTPS MP4) reaches `playing`; **keyboard**: a focused `TextInput` brings up the
+TV's on-screen keyboard; **compat**: the library suite (32 checks); **Expo**: the Expo suite (26
+checks, with downloads, uploads and `expo/fetch`); **showcase**: the showcase page draws and keeps
+running.
 
-| webOS | Firmware (board) | Catalogue | Video | Keyboard | Compat | Showcase |
-|---|---|---|---|---|---|---|
-| 1 | 05.06.10 (WT1H) | ✅ | ✅ | ✅ LG SDL's¹ | 28/30² | ✅ |
-| 2 | 04.06.75 (W15M) | ✅ | ✅ | ✅ | 28/30² | ✅ |
-| 3 | 05.70.50 (W16R) | ✅ | ✅ | ✅ | 29/30 | ✅ |
-| 3.5 | 06.10.65 (W17H) | ✅ | ✅ | ✅ | 28/30² | ✅ |
-| 4 | 05.50.70 (W18R, LK) | ✅ | ✅ | ✅ | 27/30² | ✅ |
-| 4 | 05.50.70 (W18H, SK8000) | ✅ | ✅ | ✅ | 29/30 | ✅ |
-| 4.5 | 05.40.97 (W19P, UM7500) | ✅ | ✅ | ✅ | 28/30² | ✅ |
-| 4.5 | 05.50.00 (W19O, OLED C9) | ✅ | Beanjar³ | ✅ | 28/30³ | ✅ |
-| 5 | 04.64.00 (W20H) | ✅ | ✅ | ✅ | 28/30² | ✅ |
-| 6 | 03.53.45 (W21O) | ✅ | ✅ | ✅ | 29/30 | ✅ |
-| 6 | 03.53.46 (W21P, K7LP) | ✅ | ✅ | ✅ | 28/30² | ✅ |
-| **6.5.3** | **real TV**, OLED65C1, Mali-G51 | ✅ | ✅ picture | ✅ | 29/30 | ✅ |
-| 22 | 04.40.93 (W22O) | ✅ | ✅ | ✅ | 29/30 | ✅ |
-| 23 | 13.30.85 | ✅ | ✅ | ✅ | 29/30 | ✅ |
-| 24 | 23.23.30 (W24G) | ✅ | ✅ | ✅ | 29/30 | ✅ |
-| 25 | 33.31.68 | ✅ | ✅ | ✅ | 29/30 | ✅ |
-| 26 | 43.21.94 | ✅ | ✅ | ✅ | 29/30 | ✅ |
+| webOS | Firmware (board) | Catalogue | Video | Keyboard | Compat | Expo | Showcase |
+|---|---|---|---|---|---|---|---|
+| 1 | 05.06.10 (WT1H) | ✅ | ✅ | ✅ LG SDL's¹ | 31/32 | 26/26 | ✅ |
+| 2 | 04.06.75 (W15M) | ✅ | ✅ | ✅ | 31/32 | 26/26 | ✅ |
+| 3 | 05.70.50 (W16R) | ✅ | ✅ | ✅ | 31/32 | 26/26 | ✅ |
+| 3.5 | 06.10.65 (W17H) | ✅ | ✅ | ✅ | 31/32 | 26/26 | ✅ |
+| 4 | 05.50.70 (W18R, LK) | ✅ | ✅ | ✅ | 31/32 | 26/26 | ✅ |
+| 4 | 05.50.70 (W18H, SK8000) | ✅ | ✅ | ✅ | 31/32³ | 26/26 | ✅ |
+| 4.5 | 05.40.97 (W19P, UM7500) | ✅ | ✅ | ✅ | 31/32 | 26/26 | ✅ |
+| 4.5 | 05.50.00 (W19O, OLED C9) | ✅ | Beanjar⁴ | ✅ | 30/32⁴ | 25/26⁴ | ✅ |
+| 5 | 04.64.00 (W20H) | ✅ | ✅ | ✅ | 31/32 | 26/26 | ✅ |
+| 6 | 03.53.45 (W21O) | ✅ | ✅ | ✅ | 31/32 | 26/26 | ✅ |
+| 6 | 03.53.46 (W21P, K7LP) | ✅ | ✅ | ✅ | 31/32² | 26/26 | ✅ |
+| 22 | 04.40.93 (W22O) | ✅ | ✅ | ✅ | 31/32² | 26/26 | ✅ |
+| 23 | 13.30.85 | ✅ | ✅ | ✅ | 31/32 | 26/26 | ✅ |
+| 24 | 23.23.30 (W24G) | ✅ | ✅ | ✅ | 31/32 | 26/26 | ✅ |
+| 25 | 33.31.68 | ✅ | ✅ | ✅ | 31/32 | 26/26 | ✅ |
+| 26 | 43.21.94 | ✅ | ✅ | ✅ | 31/32 | 26/26 | ✅ |
 
 The one check that fails everywhere is `react-native-webview`, which isn't supported.
 
+The real TV (OLED65C1, webOS 6.5.3, Mali-G51) passed this matrix on 2026-12-05 (29 of the 30 library
+checks there were then). On 2026-12-08, checked on it: PlayReady, audio languages, volume and mute
+(seen and heard), 4K DASH with request headers, start position, expo-sqlite, downloads, uploads and `expo/fetch`.
+
 1. webOS 1's SDL 2.0.0 doesn't expose the app's Wayland surface, so the runtime uses LG SDL's own
    keyboard there instead of its `text_model` client.
-2. `requestAnimationFrame` (and once Reanimated, which animates on it) timed out while the suite
-   ran all its checks at once on the VM's emulated CPU. Run alone (`scripts/beanjar/only.sh`) they
-   pass on these VMs: 56–61 frames a second, frames at least 14.4 ms apart.
-3. Beanjar limit: this image has no emulated video decoder (NDL "Playing error"), so video and the
-   suite's react-native-video check fail.
+2. `requestAnimationFrame` failed while two VMs ran at once. Run alone (`scripts/beanjar/only.sh`) it
+   passes: 57-62 frames a second.
+3. On some boots of this VM LG's `tvservice` crashes, and no app gets its window; run on one where
+   it doesn't.
+4. Beanjar limit: this image has no emulated video decoder (NDL "Playing error"), so video and the
+   suites' react-native-video and expo-video checks fail.
 
 Earlier rounds of this matrix found and fixed:
 - webOS 1: LG's SDL 2.0.0 has no `SDL_GL_GetDrawableSize` (resolved at runtime now).
