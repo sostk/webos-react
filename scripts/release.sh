@@ -89,7 +89,9 @@ for t in react-native-webos-template react-native-webos-cli react-native-webos-c
   npm publish --userconfig "$OUT/registry/npmrc" "$OUT/$t-$V.tgz" >/dev/null
 done
 APP=$OUT/SmokeApp
-(cd "$OUT" && npm_config_userconfig="$OUT/registry/npmrc" npx --yes react-native-webos-core init SmokeApp --id org.reactnative.webos.smoke >/dev/null)
+# (its own npm cache: npx would run an earlier version it has cached)
+(cd "$OUT" && npm_config_cache="$OUT/npm-cache" npm_config_userconfig="$OUT/registry/npmrc" npx --yes "react-native-webos-core@$V" init SmokeApp --id org.reactnative.webos.smoke >/dev/null)
+grep -q "\"react-native-webos-core\": \"^$V\"" "$APP/package.json" || fail "the new app isn't from the $V template"
 (cd "$APP" && npm_config_userconfig="$OUT/registry/npmrc" npm install --no-audit --no-fund >/dev/null && npx react-native package-webos --release | tail -1)
 IPK=$APP/build/webos/org.reactnative.webos.smoke_0.1.0_arm.ipk
 [ -f "$IPK" ] || fail "the new app didn't package"

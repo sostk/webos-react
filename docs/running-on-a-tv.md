@@ -94,6 +94,7 @@ rooted TV (`/media/developer`), never for apps installed from the store.
 | `title`, `icon` (80×80), `largeIcon` (130×130), `iconColor` | How the app looks in the launcher |
 | `type: "native"`, `main: "rnwebos"`, `nativeLifeCycleInterfaceVersion: 2` | Keep as the template has them |
 | `handlesRelaunch: true` | The app gets relaunches (deep links) while running, through `addRelaunchListener` and `Linking` |
+| `transparent: true` | Needed for video, which plays under the UI |
 | `requiredPermissions` | The Luna services the app may call (`media.play` for video, `database.operation` for AsyncStorage, …) |
 
 Fonts in `webos/fonts/` (or a library's `react-native.config.js` assets) are packaged with the

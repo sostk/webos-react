@@ -91,7 +91,8 @@ npm install react-native-webos-core
 
 2. Copy `webos/` from the
    [template](../packages/@react-native-webos/template/template/webos) and set your app's id,
-   title and icons in `webos/appinfo.json`. Keep `"type": "native"` and `"main": "rnwebos"`.
+   title and icons in `webos/appinfo.json`. Keep `"type": "native"` and `"main": "rnwebos"`
+   (and `"transparent": true`, for video).
 
 3. Register your root component under the name `App`, as the template's `index.js` does:
    `AppRegistry.registerComponent('App', () => App)`.

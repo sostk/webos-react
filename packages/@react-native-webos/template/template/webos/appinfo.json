@@ -10,6 +10,7 @@
   "iconColor": "#0b1016",
   "nativeLifeCycleInterfaceVersion": 2,
   "handlesRelaunch": true,
+  "transparent": true,
   "requiredMemory": 120,
   "requiredPermissions": [
     "media.play",

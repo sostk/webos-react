@@ -74,7 +74,8 @@ ref.current.seek(30);
 | `onLoad`, `onProgress`, `onSeek`, `onEnd`, `onError`, `onBuffer`, `onTextTracks`, `onTextTrackDataChanged` | Events |
 | Ref: `seek(seconds)`, `play()`, `pause()` | |
 
-The TV's screensaver is held off while a video plays.
+The app's `appinfo.json` needs `"transparent": true`: the video plays under the UI. The TV's screensaver
+is held off while a video plays.
 
 ### TVFocusGuideView
 

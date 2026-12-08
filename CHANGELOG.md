@@ -4,6 +4,12 @@ All notable changes to the published packages (`react-native-webos-core`, `@reac
 `@react-native-webos/template`). The project follows [semantic versioning](https://semver.org);
 before 1.0, a minor version may change APIs.
 
+## 0.1.2
+
+- New apps: video shows (`"transparent": true` in the template's `appinfo.json`). In an app made with 0.1.1,
+  add it to `webos/appinfo.json`.
+- A full README for each package.
+
 ## 0.1.1
 
 The first public release. (0.1.0 was not: npm refused the main package's first name, `react-native-webos`.)
