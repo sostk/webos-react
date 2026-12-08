@@ -347,8 +347,12 @@ native approach on the TV's Qt5):**
      comes through `HttpsBridge`'s `/p/<token>/` proxy, which rewrites manifests' URLs (`StreamUrls.cpp`,
      `npm run test:native`); HLS, DASH and MP4 checked on a PC with ffmpeg. One connection per request: watch 4K.
      Test: `{"test":"play","startPosition":60000,"headers":{"X-Test":"1"}}`.
-   - `angel-one/dash.mpd` (H.264 and VP9, AAC and Opus) doesn't load on the webOS 6 VM, with or without
-     headers (104); an H.264/AAC DASH does. The Flutter port saw the same of VP9/Opus on the C1.
+   - DASH on the webOS 6 VM: the player fails a whole stream that (1) offers VP9/Opus next to H.264/AAC (104),
+     (2) has WebVTT in MP4 (`wvtt`: no GStreamer parser, 100; `angel-one/dash.mpd` has both), or (3) has an
+     `indexRange` longer than its sidx (it adds the sidx's first_offset to the range's end: 204, 100;
+     `exMPD_BIP_TC1.mpd`). For 1 and 2, Video.js loads an on-demand stream again without them
+     (`streamWithoutUnsupported`). 3 plays with the range corrected by hand: not handled, rare.
+     SegmentBase itself is fine. **Try these on the TV.**
    - Multiple simultaneous `<Video>` on webOS 5+ (slots exist; untested).
    - expo-file-system transfers (2026-12-08, `platform/FileTransfer.cpp`): streamed to and from files,
      progress, cancel, pause/resume (a `.part` in the cache, `If-Range`), multipart. Pass on a PC and the

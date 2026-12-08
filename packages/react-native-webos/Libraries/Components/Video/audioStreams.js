@@ -68,7 +68,7 @@ const dashAudio = set => {
 function dashWithAudio(text, baseUrl, key) {
   let out = text.replace(ADAPTATION_SET, set => {
     const t = dashAudio(set);
-    return t && t.key !== key ? '' : set;
+    return t && key != null && t.key !== key ? '' : set;
   });
   // relative URLs: from where the MPD is. Its own BaseURLs come before its first Period.
   const at = out.search(/<Period\b/);
@@ -90,7 +90,41 @@ export function streamAudioTracks(text) {
   return unique((text.replace(/<!--[\s\S]*?-->/g, '').match(ADAPTATION_SET) ?? []).map(dashAudio).filter(Boolean));
 }
 
-/** The playlist at baseUrl with that one of its audio tracks only, and absolute URLs. */
+/** The playlist at baseUrl with that one of its audio tracks only (null: all; DASH), and absolute URLs. */
 export function streamWithAudio(text, baseUrl, track) {
-  return /<MPD\b/.test(text) ? dashWithAudio(text.replace(/<!--[\s\S]*?-->/g, ''), baseUrl, track.key) : hlsWithAudio(text, baseUrl, track.key);
+  return /<MPD\b/.test(text) ? dashWithAudio(text.replace(/<!--[\s\S]*?-->/g, ''), baseUrl, track?.key) : hlsWithAudio(text, baseUrl, track.key);
+}
+
+// What the player of some TVs doesn't take in a DASH stream: VP9, VP8, Opus, Vorbis and WebM, and
+// WebVTT in MP4 (webOS 6 has no GStreamer parser for it: the whole stream fails)
+const tagsOf = set => set.match(/<(?:AdaptationSet|Representation)\b[^>]*>/g).map(tagAttributes);
+const codecsOf = tags => tags.map(t => t.codecs).filter(Boolean);
+const isWvtt = set => {
+  const codecs = codecsOf(tagsOf(set));
+  return codecs.length > 0 && codecs.every(c => /^wvtt/i.test(c));
+};
+const isWeb = set => {
+  const tags = tagsOf(set);
+  const codecs = codecsOf(tags);
+  return tags.some(t => /webm/i.test(t.mimeType ?? '')) || (codecs.length > 0 && codecs.every(c => /^(vp0?[89]|opus|vorbis)/i.test(c)));
+};
+const dashKind = set => {
+  const [a, rep = {}] = tagsOf(set);
+  const type = a.contentType ?? (a.mimeType ?? rep.mimeType ?? '').split('/')[0];
+  return `${type} ${type === 'audio' ? a.lang ?? '' : ''}`;
+};
+
+/**
+ * An on-demand MPD without its WebVTT-in-MP4 subtitles, and without its VP9 and Opus versions where it
+ * has the same in other codecs; null when that leaves nothing out. Some TVs (webOS 6) refuse a whole
+ * stream that has them.
+ */
+export function streamWithoutUnsupported(text) {
+  if (!/<MPD\b/.test(text) || /<MPD\b[^>]*\btype\s*=\s*["']dynamic/.test(text)) return null;
+  const plain = text.replace(/<!--[\s\S]*?-->/g, '');
+  const out = plain.replace(/<Period\b[\s\S]*?<\/Period>/g, period => {
+    const kept = new Set((period.match(ADAPTATION_SET) ?? []).filter(s => !isWeb(s)).map(dashKind));
+    return period.replace(ADAPTATION_SET, s => (isWvtt(s) || (isWeb(s) && kept.has(dashKind(s))) ? '' : s));
+  });
+  return out === plain ? null : out;
 }

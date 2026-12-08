@@ -49,7 +49,7 @@ import {acquireSlot, releaseSlot} from './mediaSlots';
 import {activateKeepAwake, deactivateKeepAwake} from './keepAwake';
 import {activeCues, CAPTION_KEYS, captionEdge, captionStyle, createCueLoader, cueBox, hlsSubtitleRenditions, subtitleFormat, textTrackIndex, verticalColumns, verticalCueBox} from './Libraries/Components/Video/subtitles';
 import {prepareDrm} from './Libraries/Components/Video/drm';
-import {streamAudioTracks, streamWithAudio} from './Libraries/Components/Video/audioStreams';
+import {streamAudioTracks, streamWithAudio, streamWithoutUnsupported} from './Libraries/Components/Video/audioStreams';
 import VideoSurface from './Libraries/Components/Video/WebOSVideoSurfaceNativeComponent.webos.js';
 
 const Media = TurboModuleRegistry.get('WebOSMediaPlayer');
@@ -304,11 +304,18 @@ const Video = forwardRef(function Video(props, ref) {
   // with that track alone (null until the playlist is there, if nothing plays yet)
   const wantsTrack = isStream(uri) && selectedAudioTrack?.value != null;
   const streamIndex = wantsTrack && playlist ? audioTrackIndex(playlist.tracks, selectedAudioTrack) : -1;
+  // a DASH stream the player refused as it is: loaded again, once, without what it may not
+  // take (VP9, Opus, WebVTT in MP4)
+  const [refused, setRefused] = useState(null); // its uri
   const trackUri = useMemo(() => {
-    if (streamIndex < 0 || playlist.tracks.length < 2) return null;
-    const {text, url, tracks} = playlist;
-    return Media?.serveText?.(streamWithAudio(text, url, tracks[streamIndex]), /<MPD\b/.test(text) ? 'mpd' : 'm3u8') || null;
-  }, [playlist, streamIndex]);
+    const text = playlist && refused === uri ? streamWithoutUnsupported(playlist.text) : null;
+    const track = streamIndex >= 0 && playlist.tracks.length > 1 ? playlist.tracks[streamIndex] : null;
+    if (!track && !text) return null;
+    return Media?.serveText?.(streamWithAudio(text ?? playlist.text, playlist.url, track), /<MPD\b/.test(playlist.text) ? 'mpd' : 'm3u8') || null;
+  }, [playlist, streamIndex, refused, uri]);
+  const refusedRef = useRef(null);
+  refusedRef.current = refused;
+  const refusedId = useRef(null); // that load's media id: its errors come several at a time
   const lastPlay = useRef({});
   const playUri = wantsTrack && !playlist ? (lastPlay.current.uri === uri ? lastPlay.current.playUri : null) : trackUri ?? uri;
   lastPlay.current = {uri, playUri};
@@ -349,11 +356,12 @@ const Video = forwardRef(function Video(props, ref) {
     }
     const sub = DeviceEventEmitter.addListener('webosMediaEvent', ({slot: s, event, at}) => {
       if (s !== slot || typeof event !== 'object' || event == null) return;
+      const id = Object.values(event)[0]?.mediaId ?? event.mediaId;
+      if (event.error && id && id === refusedId.current) return;
       if (event.loadCompleted || event.error) settled = true;
       if (player.current.timedOut) return;
       const p = latest.current;
       p.onMediaEvent?.(event);
-      const id = Object.values(event)[0]?.mediaId ?? event.mediaId;
       if (event.loadCompleted) {
         settle();
         if (id) setMediaId(id);
@@ -416,7 +424,17 @@ const Video = forwardRef(function Video(props, ref) {
       } else if (event.error) {
         settle();
         setPlaying(false);
-        p.onError?.({error: event.error});
+        const failed = () => latest.current.onError?.({error: event.error});
+        // 104 "Failed To Load", 100 "Playing error" (also after it has loaded)
+        if (![100, 104].includes(event.error.errorCode) || refusedRef.current === uri ||
+            transportType(uri) !== 'MPEG-DASH' || !playlistRequest.current) return failed();
+        playlistRequest.current.then(list => {
+          if (cancelled) return;
+          if (streamWithoutUnsupported(list.text)) {
+            refusedId.current = id;
+            setRefused(uri);
+          } else failed();
+        });
       }
     });
     const transport = transportType(uri);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {streamAudioTracks, streamWithAudio} from '../audioStreams.js';
+import {streamAudioTracks, streamWithAudio, streamWithoutUnsupported} from '../audioStreams.js';
 
 const HLS = `#EXTM3U
 #EXT-X-MEDIA:TYPE=AUDIO,URI="en.m3u8",GROUP-ID="aac",LANGUAGE="en",NAME="English",DEFAULT=YES,AUTOSELECT=YES,CHANNELS="2"
@@ -48,4 +48,17 @@ test('DASH: the MPD\'s own BaseURL; live is left alone', () => {
   const based = DASH.replace('<Period>', '<BaseURL>media/?a=1&amp;b=2</BaseURL><Period>');
   assert.match(streamWithAudio(based, 'https://a.b/c/x.mpd', streamAudioTracks(based)[0]), /<BaseURL>https:\/\/a\.b\/c\/media\/\?a=1&amp;b=2<\/BaseURL>/);
   assert.deepEqual(streamAudioTracks(DASH.replace('static', 'dynamic')), []);
+});
+
+test('DASH: VP9 and Opus versions are left out where there are others, and WebVTT in MP4', () => {
+  const set = (type, lang, codecs) => `<AdaptationSet contentType="${type}"${lang ? ` lang="${lang}"` : ''}><Representation codecs="${codecs}"/></AdaptationSet>`;
+  const mpd = (...sets) => `<MPD type="static"><Period>${sets.join('')}</Period></MPD>`;
+  const avc = set('video', '', 'avc1.4d400c'), vp9 = set('video', '', 'vp09.00.10.08'), aac = set('audio', 'en', 'mp4a.40.2');
+  const opus = set('audio', 'en', 'opus'), opusDe = set('audio', 'de', 'opus'), text = set('text', 'en', 'wvtt');
+  assert.equal(streamWithoutUnsupported(mpd(avc, vp9, aac, opus, opusDe, text)), mpd(avc, aac, opusDe));
+  assert.equal(streamWithoutUnsupported(mpd(avc, aac, text)), mpd(avc, aac));
+  assert.equal(streamWithoutUnsupported(mpd(avc, aac)), null);
+  assert.equal(streamWithoutUnsupported(mpd(vp9, opus)), null);
+  assert.equal(streamWithoutUnsupported(mpd(avc, vp9).replace('static', 'dynamic')), null);
+  assert.match(streamWithAudio(mpd(avc, aac), 'https://a.com/d/m.mpd?x', null), /<BaseURL>https:\/\/a\.com\/d\/<\/BaseURL>.*avc1.*mp4a/);
 });
