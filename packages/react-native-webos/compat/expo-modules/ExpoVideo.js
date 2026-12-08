@@ -191,6 +191,7 @@ export default function create() {
       const subtitle = this._subtitle;
       return {
         uri: this._source?.uri ?? null,
+        drm: this._source?.drm,
         paused: !this._wantsPlay,
         muted: this._muted,
         volume: this._volume,

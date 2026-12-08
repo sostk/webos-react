@@ -13,7 +13,8 @@
   "requiredMemory": 120,
   "requiredPermissions": [
     "media.play",
-    "database.operation"
+    "database.operation",
+    "drm.operation"
   ],
   "transparent": true
 }

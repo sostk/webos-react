@@ -8,7 +8,9 @@
 
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <mutex>
+#include <random>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -20,6 +22,11 @@ namespace {
 std::mutex g_mutex;
 std::vector<std::string> g_urls; // /m/<index>
 std::vector<std::pair<std::string, std::string>> g_texts; // /t/<index>.<ext>: text, ext
+struct Relay {
+  std::string url;
+  std::vector<std::string> headers;
+};
+std::map<std::string, Relay> g_relays; // /l/<token>
 int g_port = 0;
 
 bool sendAll(int fd, const char* p, size_t n) {
@@ -48,7 +55,9 @@ struct Exchange {
     if (headSent) return true;
     headSent = true;
     int code = 502;
-    if (status.size() > 9) code = std::atoi(status.c_str() + 9);
+    size_t space = status.find(' '); // "HTTP/1.1 200 OK", "HTTP/2 200"
+    if (space != std::string::npos) code = std::atoi(status.c_str() + space);
+    if (code < 100 || code > 599) code = 502;
     std::string h = "HTTP/1.1 " + std::to_string(code) + (code < 300 ? " OK" : " Error") + "\r\n";
     for (auto& k : keep) h += k + "\r\n";
     h += "Connection: close\r\n\r\n";
@@ -80,6 +89,65 @@ struct Exchange {
   }
 };
 
+// A licence request: the POST passed on with the relay's headers, the answer passed back.
+void relay(int fd, const Relay& to, std::string& req) {
+  size_t headEnd = req.find("\r\n\r\n");
+  std::string head = req.substr(0, headEnd), body = req.substr(headEnd + 4);
+  size_t length = 0;
+  std::vector<std::string> pass = to.headers;
+  auto given = [&](const std::string& line) {
+    std::string name = line.substr(0, line.find(':') + 1);
+    for (auto& h : to.headers)
+      if (startsWithNoCase(h, name.c_str())) return true;
+    return false;
+  };
+  bool expects = false;
+  for (size_t at = head.find("\r\n"); at != std::string::npos; at = head.find("\r\n", at + 2)) {
+    size_t end = head.find("\r\n", at + 2);
+    std::string line = head.substr(at + 2, end == std::string::npos ? std::string::npos : end - at - 2);
+    if (startsWithNoCase(line, "content-length:")) length = std::strtoul(line.c_str() + 15, nullptr, 10);
+    else if (startsWithNoCase(line, "expect:")) expects = true;
+    else if ((startsWithNoCase(line, "content-type:") || startsWithNoCase(line, "soapaction:")) && !given(line)) pass.push_back(line);
+  }
+  constexpr size_t kMaxBody = 4 << 20;
+  if (length > kMaxBody) length = kMaxBody;
+  if (expects) sendAll(fd, "HTTP/1.1 100 Continue\r\n\r\n", 25);
+  char buf[4096];
+  while (body.size() < length) {
+    ssize_t r = ::recv(fd, buf, sizeof buf, 0);
+    if (r <= 0) break;
+    body.append(buf, size_t(r));
+  }
+  const CurlApi& api = CurlApi::get();
+  if (!api.ok) return;
+  Exchange x;
+  x.fd = fd;
+  CURL* e = api.easy_init();
+  curl_slist* list = api.slist_append(nullptr, "Expect:");
+  for (auto& h : pass) list = api.slist_append(list, h.c_str());
+  api.easy_setopt(e, CURLOPT_URL, to.url.c_str());
+  api.easy_setopt(e, CURLOPT_POST, 1L);
+  api.easy_setopt(e, CURLOPT_POSTFIELDS, body.data());
+  api.easy_setopt(e, CURLOPT_POSTFIELDSIZE, long(body.size()));
+  api.easy_setopt(e, CURLOPT_HTTPHEADER, list);
+  api.easy_setopt(e, CURLOPT_NOSIGNAL, 1L);
+  api.easy_setopt(e, CURLOPT_CONNECTTIMEOUT, 30L);
+  api.easy_setopt(e, CURLOPT_TIMEOUT, 60L);
+  api.easy_setopt(e, CURLOPT_HEADERFUNCTION, &Exchange::onHeader);
+  api.easy_setopt(e, CURLOPT_HEADERDATA, &x);
+  api.easy_setopt(e, CURLOPT_WRITEFUNCTION, &Exchange::onData);
+  api.easy_setopt(e, CURLOPT_WRITEDATA, &x);
+  CURLcode rc = api.easy_perform(e);
+  if (rc != CURLE_OK && !x.headSent) {
+    x.status = "HTTP/1.1 502";
+    x.keep = {"Content-Length: 0"};
+  }
+  x.sendHead();
+  std::printf("[https-bridge] licence request, %zu bytes: %s\n", body.size(), rc == CURLE_OK ? x.status.c_str() : api.easy_strerror(rc));
+  api.slist_free_all(list);
+  api.easy_cleanup(e);
+}
+
 void serve(int fd) {
   // read the request head
   std::string req;
@@ -106,6 +174,19 @@ void serve(int fd) {
     size_t i = std::strtoul(path.c_str() + 3, nullptr, 10);
     std::lock_guard lock(g_mutex);
     if (i < g_urls.size()) url = g_urls[i];
+  }
+  if (path.rfind("/l/", 0) == 0 && method == "POST" && req.find("\r\n\r\n") != std::string::npos) {
+    Relay to;
+    {
+      std::lock_guard lock(g_mutex);
+      auto it = g_relays.find(path.substr(3));
+      if (it != g_relays.end()) to = it->second;
+    }
+    if (!to.url.empty()) {
+      relay(fd, to, req);
+      ::close(fd);
+      return;
+    }
   }
   if (path.rfind("/t/", 0) == 0 && (method == "GET" || method == "HEAD")) {
     size_t i = std::strtoul(path.c_str() + 3, nullptr, 10);
@@ -210,6 +291,26 @@ std::string textUrl(const std::string& text, const std::string& ext) {
   while (i < g_texts.size() && g_texts[i] != entry) ++i;
   if (i == g_texts.size()) g_texts.push_back(entry);
   return "http://127.0.0.1:" + std::to_string(g_port) + "/t/" + std::to_string(i) + "." + entry.second;
+}
+
+std::string relayUrl(const std::string& url, const std::vector<std::string>& headers) {
+  if (!started()) return {};
+  for (auto& h : headers)
+    if (h.find_first_of("\r\n") != std::string::npos) return {};
+  std::lock_guard lock(g_mutex);
+  std::string token;
+  for (auto& [t, r] : g_relays)
+    if (r.url == url && r.headers == headers) token = t;
+  if (token.empty()) {
+    std::random_device random;
+    char hex[9];
+    for (int i = 0; i < 4; ++i) {
+      std::snprintf(hex, sizeof hex, "%08x", unsigned(random()));
+      token += hex;
+    }
+    g_relays[token] = {url, headers};
+  }
+  return "http://127.0.0.1:" + std::to_string(g_port) + "/l/" + token;
 }
 
 } // namespace rnwebos::HttpsBridge

@@ -18,6 +18,9 @@
 //   (the TV's own caption style, when the user set one, applies under subtitleStyle)
 //   ref.current.seek(seconds)
 //
+// Protected video: source.drm (or the drm prop): {type: 'playready' | 'widevine', licenseServer, headers,
+// customData} (Libraries/Components/Video/drm.js).
+//
 // Subtitles: sidecar WebVTT/SRT files (textTracks), and an HLS stream's WebVTT subtitle renditions
 // (listed after the sidecar tracks). The TV's player shows none: they are drawn by the app as
 // text, at the bottom of the picture unless a cue is placed elsewhere. selectedTextTrack 'system'
@@ -44,6 +47,7 @@ import {forgetMediaAudio, setMediaAudio} from './mediaAudio';
 import {acquireSlot, releaseSlot} from './mediaSlots';
 import {activateKeepAwake, deactivateKeepAwake} from './keepAwake';
 import {activeCues, CAPTION_KEYS, captionEdge, captionStyle, createCueLoader, cueBox, hlsSubtitleRenditions, subtitleFormat, textTrackIndex, verticalColumns, verticalCueBox} from './Libraries/Components/Video/subtitles';
+import {prepareDrm} from './Libraries/Components/Video/drm';
 import {streamAudioTracks, streamWithAudio} from './Libraries/Components/Video/audioStreams';
 import VideoSurface from './Libraries/Components/Video/WebOSVideoSurfaceNativeComponent.webos.js';
 
@@ -74,8 +78,9 @@ function transportType(uri) {
   if (/^udp:\/\//.test(uri)) return 'UDP';
   if (/^rtp:\/\//.test(uri)) return 'RTP';
   if (/^rtsp:\/\//.test(uri)) return 'RTSP';
-  if (/\.mpd(\?|$)/i.test(uri)) return 'MPEG-DASH';
+  if (/\.mpd(\?|$)|format=mpd/i.test(uri)) return 'MPEG-DASH';
   if (/m3u8/i.test(uri)) return 'HLS';
+  if (/\.isml?\/manifest(\?|$)/i.test(uri)) return 'MSIIS'; // Smooth Streaming
   return null;
 }
 
@@ -217,11 +222,15 @@ function Subtitles({cues, view, picture, style = {}}) {
 
 const Video = forwardRef(function Video(props, ref) {
   const {source, paused = false, repeat = false, resizeMode = 'contain', volume = 1, muted = false, rate = 1,
-    selectedAudioTrack, loadTimeout = 30000, onLoad, onProgress, onEnd, onError, onBuffer, onSeek, onMediaEvent,
+    selectedAudioTrack, drm: drmProp, loadTimeout = 30000, onLoad, onProgress, onEnd, onError, onBuffer, onSeek, onMediaEvent,
     textTracks, selectedTextTrack, onTextTracks, onTextTrackDataChanged, subtitleStyle, onLayout, children,
     ...rest} = props;
   const [mediaId, setMediaId] = useState(null); // the media server's id, once the player has loaded
   const uri = source?.uri;
+  const drm = source?.drm?.type ? source.drm : drmProp?.type ? drmProp : null;
+  const drmRef = useRef(drm);
+  drmRef.current = drm;
+  const drmKey = drm ? JSON.stringify([drm.type, drm.licenseServer, drm.headers, drm.customData]) : '';
   const [windowId, setWindowId] = useState(null);
   const [sourceSize, setSourceSize] = useState({width: 0, height: 0}); // the window is placed once known
   const [mediaSlot, setMediaSlot] = useState(-1);
@@ -403,9 +412,29 @@ const Video = forwardRef(function Video(props, ref) {
       ...(transport ? {mediaTransportType: transport} : {}),
       option: {appId: Platform.constants.appId, ...(windowId ? {windowId} : {})},
     };
-    if (!Media.load(slot, playUri, JSON.stringify(payload))) {
+    const load = () => {
+      if (Media.load(slot, playUri, JSON.stringify(payload))) return;
       settled = true;
+      settle();
       latest.current.onError?.({error: {errorText: 'load failed'}});
+    };
+    let stopDrm = null;
+    if (!drmRef.current) load();
+    else {
+      settled = true; // nothing is loading yet
+      const failed = e => {
+        if (cancelled || player.current.timedOut) return;
+        settle();
+        setPlaying(false);
+        latest.current.onError?.({error: {errorCode: 'drm', errorText: e.message}});
+      };
+      prepareDrm(drmRef.current, failed).then(({option, stop}) => {
+        if (cancelled || player.current.timedOut) return stop();
+        stopDrm = stop;
+        payload.option.drm = option;
+        settled = false;
+        return load();
+      }).catch(failed);
     }
     return () => {
       settle();
@@ -416,13 +445,14 @@ const Video = forwardRef(function Video(props, ref) {
       resume.current = {uri, playUri, reported, time: resumeAt ?? (loaded && duration > 0 ? seekTarget ?? position() : 0)};
       sub.remove();
       releaseSlot(slot, windowId, settled);
+      stopDrm?.();
       player.current = {slot: -1, loaded: false, duration: 0};
       setMediaSlot(-1);
       setMediaId(null);
       setPlaying(false);
       setAudioTracks([]);
     };
-  }, [windowId, playUri]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [windowId, playUri, drmKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (player.current.loaded) (paused || !active ? Media.pause : Media.play)(player.current.slot);

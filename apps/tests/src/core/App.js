@@ -732,7 +732,7 @@ export default function App({launchParams = {}}) {
             volume={videoStep.volume ?? launchParams.volume}
             muted={videoStep.muted ?? launchParams.muted}
             rate={videoStep.rate ?? launchParams.rate}
-            source={{uri: videoUri}}
+            source={{uri: videoUri, drm: launchParams.drm}} // {"drm": {"type": "playready", "licenseServer": URL}}
             // {"subtitles": URL of a .vtt/.srt}; {"textTrack": "en"} (language), "index:N" or "off"; default: the TV's caption setting
             textTracks={launchParams.subtitles ? [{title: 'Sidecar', language: launchParams.subtitlesLanguage ?? 'en', uri: launchParams.subtitles}] : undefined}
             selectedTextTrack={launchParams.textTrack === 'off' ? {type: 'disabled'}

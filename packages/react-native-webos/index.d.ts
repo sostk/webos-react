@@ -92,8 +92,18 @@ export interface VideoSubtitleStyle {
   color?: string;
   backgroundColor?: string;
 }
+export interface VideoDrm {
+  type?: 'playready' | 'widevine' | (string & {});
+  licenseServer?: string;
+  /** sent with the licence requests */
+  headers?: Record<string, string>;
+  /** PlayReady */
+  customData?: string;
+}
 export interface VideoProps extends ViewProps {
-  source: {uri: string};
+  source: {uri: string; drm?: VideoDrm};
+  /** as source.drm */
+  drm?: VideoDrm;
   paused?: boolean;
   /** contain (default): whole picture, letterboxed; cover: fills the view, cropped (contain before webOS 5); stretch */
   resizeMode?: 'contain' | 'cover' | 'stretch';
@@ -103,7 +113,7 @@ export interface VideoProps extends ViewProps {
   /** playback rate (default 1) */
   rate?: number;
   repeat?: boolean;
-  /** audio track to play, by index in onLoad's audioTracks, language or title (progressive media; not HLS/DASH yet) */
+  /** audio track to play, by index in onLoad's audioTracks, language or title (progressive media, HLS, on-demand DASH) */
   selectedAudioTrack?: {type: 'index'; value: number} | {type: 'language' | 'title'; value: string};
   /** sidecar subtitle files (WebVTT, SRT); an HLS stream's WebVTT renditions are listed after them */
   textTracks?: VideoTextTrack[];

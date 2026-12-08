@@ -4,6 +4,7 @@
 // are served, and only on the loopback interface.
 #pragma once
 #include <string>
+#include <vector>
 
 namespace rnwebos::HttpsBridge {
 
@@ -13,5 +14,9 @@ std::string localUrl(const std::string& httpsUrl);
 // http URL that serves `text`, a playlist of the kind `ext` ("m3u8", "mpd"): a stream with one of
 // its audio tracks (Video.js). "" when the bridge cannot start.
 std::string textUrl(const std::string& text, const std::string& ext);
+
+// http URL that passes POSTs on to `url` with these headers ("Name: value") added: a DRM licence
+// server's, which the TV's players can't send. Its path can't be guessed. "" when the bridge cannot start.
+std::string relayUrl(const std::string& url, const std::vector<std::string>& headers);
 
 } // namespace rnwebos::HttpsBridge

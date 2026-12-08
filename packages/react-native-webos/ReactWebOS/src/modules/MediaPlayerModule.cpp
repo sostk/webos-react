@@ -212,6 +212,15 @@ MediaPlayerModule::MediaPlayerModule(std::shared_ptr<react::CallInvoker> jsInvok
   methodMap_["serveText"] = MethodMetadata{2, [](jsi::Runtime& rt, TurboModule&, const jsi::Value* a, size_t c) -> jsi::Value {
     return jsi::String::createFromUtf8(rt, HttpsBridge::textUrl(strArg(rt, a, c, 0), strArg(rt, a, c, 1)));
   }};
+  // relayUrl(url, ["Name: value"]): a local URL that passes POSTs on to url with those headers, or ''
+  methodMap_["relayUrl"] = MethodMetadata{2, [](jsi::Runtime& rt, TurboModule&, const jsi::Value* a, size_t c) -> jsi::Value {
+    std::vector<std::string> headers;
+    if (c > 1 && a[1].isObject() && a[1].getObject(rt).isArray(rt)) {
+      jsi::Array list = a[1].getObject(rt).getArray(rt);
+      for (size_t i = 0, n = list.size(rt); i < n; ++i) headers.push_back(list.getValueAtIndex(rt, i).toString(rt).utf8(rt));
+    }
+    return jsi::String::createFromUtf8(rt, HttpsBridge::relayUrl(strArg(rt, a, c, 0), headers));
+  }};
   // selectTrack(slot, type, index): "audio" or "subtitle" track of the loaded media
   methodMap_["selectTrack"] = MethodMetadata{3, [](jsi::Runtime& rt, TurboModule&, const jsi::Value* a, size_t c) -> jsi::Value {
     std::string type = strArg(rt, a, c, 1);

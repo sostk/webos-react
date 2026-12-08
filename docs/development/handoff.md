@@ -329,7 +329,17 @@ native approach on the TV's Qt5):**
      Progressive media switches; listen on the TV to confirm the switched track is heard
      (`{"video": <two-track mp4>, "audioLanguage": "de"}`).
    - `NDL_MediaSelectTrack` on webOS < 5 and on the VMs: looked up optionally, only tried on the TV.
-   - DRM is out of scope for now.
+   - DRM (started 2026-12-08, `Libraries/Components/Video/drm.js`): `source.drm`. PlayReady through
+     `com.webos.service.drm` (client id in the load's `option.drm`), Widevine as LG's Flutter plugin
+     (`option.drm` with the licence server). Licence headers go through `HttpsBridge`'s relay. VMs
+     never ask for a licence (no keys): PlayReady's messages are accepted on webOS 6, both types end in
+     "drm rights error" on 26, Widevine in 552 "Encrypted Content" on 6 (its player ignores the
+     option). **Playback untested: needs the TV** (`{"test":"drm-playready"}`, `{"test":"drm-widevine"}`;
+     `{"test":"drm-playready"}` is the Flutter port's PlayReady test stream (`~/Desktop/flutter-webos`, the same
+     DRM client calls; its README says PlayReady plays). That port's Widevine route for old webOS (the
+     TV's CDM called from the app) is research only, by its own README: not used here. Widevine is left
+     for now (2026-12-08).
+     Add a header to `drm` and each licence request is logged as `[https-bridge] licence request`).
    - Multiple simultaneous `<Video>` on webOS 5+ (slots exist; untested).
 3. **TextInput follow-ups** (multiline, `Alert.prompt`, caret and selection are done; demo:
    `{"screen":"input"}`):
