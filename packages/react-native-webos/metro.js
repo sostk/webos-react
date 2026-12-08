@@ -3,7 +3,7 @@
  *
  *   // metro.config.js
  *   const {getDefaultConfig, mergeConfig} = require('@react-native/metro-config');
- *   const {withWebOS} = require('react-native-webos/metro');
+ *   const {withWebOS} = require('react-native-webos-core/metro');
  *   module.exports = withWebOS(mergeConfig(getDefaultConfig(__dirname), {}));
  *
  * React Native splits a few modules per platform (Foo.android.js / Foo.ios.js, with a type-only

@@ -30,7 +30,7 @@ import {useVideoPlayer, VideoView} from 'expo-video';
 import * as WebBrowser from 'expo-web-browser';
 import React, {useEffect, useState} from 'react';
 import {DeviceEventEmitter, ScrollView, StyleSheet, Text, TurboModuleRegistry, View} from 'react-native';
-import {Luna, Video} from 'react-native-webos';
+import {Luna, Video} from 'react-native-webos-core';
 
 const eq = (a, b) => (a === b ? null : `expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`);
 

@@ -1,4 +1,4 @@
-# react-native-webos
+# react-native-webos-core
 
 **React Native for LG webOS TVs.** Adds `webos` as a React Native platform: your app compiles to
 Hermes bytecode and runs natively on the TV, on React Native's own C++ core (Fabric, Yoga,
@@ -10,14 +10,14 @@ TurboModules) with an OpenGL ES renderer. No WebView. One app runs on every LG T
 ## Start
 
 ```sh
-npx react-native-webos init MyTVApp --id com.example.mytvapp
+npx react-native-webos-core init MyTVApp --id com.example.mytvapp
 cd MyTVApp && npm install
 echo ares:mytv > .webos-device     # a TV in Developer Mode (or a rooted TV's IP)
 npm run webos
 ```
 
-To add webOS to an existing React Native 0.88 app: `npm install react-native-webos`, wrap your
-Metro config with `withWebOS` (`require('react-native-webos/metro')`), and add a `webos/` folder
+To add webOS to an existing React Native 0.88 app: `npm install react-native-webos-core`, wrap your
+Metro config with `withWebOS` (`require('react-native-webos-core/metro')`), and add a `webos/` folder
 ([guide](https://github.com/sostk/webos-react/blob/main/docs/getting-started.md#add-webos-to-an-existing-react-native-app)).
 
 ## What's in this package
@@ -32,7 +32,7 @@ Metro config with `withWebOS` (`require('react-native-webos/metro')`), and add a
     useTVEventHandler,           // remote keys: play, pause, colours, channel, …
     Luna, useLunaSubscription,   // webOS system services
     getLaunchParams, addRelaunchListener, launchApp, useKeepAwake,
-  } from 'react-native-webos';
+  } from 'react-native-webos-core';
   ```
 
 - webOS sides for community libraries (React Navigation, Reanimated, Gesture Handler, SVG, Lottie,

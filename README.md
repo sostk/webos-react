@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/react-native-webos"><img alt="npm" src="https://img.shields.io/npm/v/react-native-webos?color=cb3837"></a>
+  <a href="https://www.npmjs.com/package/react-native-webos-core"><img alt="npm" src="https://img.shields.io/npm/v/react-native-webos-core?color=cb3837"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
   <img alt="webOS 1 to 26" src="https://img.shields.io/badge/webOS-1%20%E2%80%93%2026-a50034">
   <img alt="React Native 0.88" src="https://img.shields.io/badge/React%20Native-0.88-61dafb">
@@ -14,7 +14,7 @@
 <p align="center"><img src="docs/images/showcase.png" width="720" alt="An app built with react-native-webos running on an LG OLED TV"></p>
 <p align="center"><sub>The Showcase page of apps/tests on an LG OLED C1 (webOS 6.5). Still from <i>Tears of Steel</i> (CC BY 3.0, Blender Foundation, mango.blender.org); photos from Unsplash via Picsum.</sub></p>
 
-`react-native-webos` adds **`webos`** as a React Native platform, next to `ios` and `android`. Your
+`react-native-webos-core` adds **`webos`** as a React Native platform, next to `ios` and `android`. Your
 app compiles to Hermes bytecode and ships as a native LG app (`.ipk`). On the TV it runs on React
 Native's own C++ core (Fabric, Yoga, TurboModules), drawn with OpenGL ES. There is no WebView.
 
@@ -36,7 +36,7 @@ You need Node 20+ and an LG TV in [Developer Mode](docs/running-on-a-tv.md#devel
 rooted one) on your network.
 
 ```sh
-npx react-native-webos init MyTVApp --id com.example.mytvapp
+npx react-native-webos-core init MyTVApp --id com.example.mytvapp
 cd MyTVApp && npm install
 echo ares:mytv > .webos-device      # the TV, as set up with LG's ares-setup-device
 npm run webos                       # build, install and launch on the TV
@@ -51,7 +51,7 @@ npm run webos:dev                   # the TV loads its JS from Metro
 
 ```jsx
 import {Pressable, Text, View} from 'react-native';
-import {useTVEventHandler, Video} from 'react-native-webos';
+import {useTVEventHandler, Video} from 'react-native-webos-core';
 
 export default function App() {
   useTVEventHandler(e => e.eventType === 'playPause' && console.log('play/pause pressed'));
@@ -77,7 +77,7 @@ export default function App() {
 |---|---|
 | [Getting started](docs/getting-started.md) | Create an app, or add webOS to an existing React Native app |
 | [Running on a TV](docs/running-on-a-tv.md) | Developer Mode, rooted TVs, live reload, logs, release builds |
-| [APIs](docs/api.md) | What React Native supports on webOS, and `react-native-webos`'s TV APIs |
+| [APIs](docs/api.md) | What React Native supports on webOS, and `react-native-webos-core`'s TV APIs |
 | [Libraries](docs/libraries.md) | Community libraries that work, and writing native modules |
 | [Compatibility](docs/compatibility.md) | Results on every webOS release |
 | [Limits](docs/limits.md) | What doesn't work yet |
@@ -103,7 +103,7 @@ a static C++ runtime, and finds the TV's libraries at run time. The
 
 | Package | |
 |---|---|
-| [`react-native-webos`](packages/react-native-webos) | The platform: JS for `webos`, Metro support, the TV APIs and the native runtime |
+| [`react-native-webos-core`](packages/react-native-webos) | The platform: JS for `webos`, Metro support, the TV APIs and the native runtime |
 | [`@react-native-webos/cli`](packages/@react-native-webos/cli) | `run-webos`, `dev-webos`, `log-webos`, `package-webos`, … and `init` |
 | [`@react-native-webos/template`](packages/@react-native-webos/template) | The new-app template |
 

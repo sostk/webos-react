@@ -1,7 +1,7 @@
 # Third-party notices
 
 react-native-webos is MIT-licensed (see [LICENSE](LICENSE)). The native runtime (`rnwebos`) and
-the prebuilt native modules shipped in the `react-native-webos` npm package contain code from the
+the prebuilt native modules shipped in the `react-native-webos-core` npm package contain code from the
 projects below, each under its own license. Their full license texts are in their source
 distributions, at the versions listed (`scripts/fetch-deps.sh` fetches exactly these).
 

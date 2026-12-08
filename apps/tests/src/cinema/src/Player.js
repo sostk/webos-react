@@ -3,7 +3,7 @@
 // The remote's media keys (Play, Pause, Stop, Rewind, Fast-forward) work at all times; BACK leaves.
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {ActivityIndicator, Animated, BackHandler, Modal, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
-import {Video, useTVEventHandler} from 'react-native-webos';
+import {Video, useTVEventHandler} from 'react-native-webos-core';
 import {byId} from './catalog';
 import {saveProgress} from './progress';
 import {Button, C, CCIcon, FILL, PauseIcon, PlayIcon, RoundButton, SkipIcon, formatTime, useFocusState} from './ui';

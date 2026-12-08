@@ -9,12 +9,12 @@
 - For Developer Mode, **LG's CLI**: `npm install -g @webos-tools/cli`.
 
 You don't need LG's SDK, a C++ toolchain or Android Studio: the native runtime comes prebuilt in
-the `react-native-webos` package.
+the `react-native-webos-core` package.
 
 ## Create an app
 
 ```sh
-npx react-native-webos init MyTVApp --id com.example.mytvapp
+npx react-native-webos-core init MyTVApp --id com.example.mytvapp
 cd MyTVApp && npm install
 ```
 
@@ -77,14 +77,14 @@ developer hooks). That file is what you submit to the LG Content Store, or insta
 ## Add webOS to an existing React Native app
 
 ```sh
-npm install react-native-webos
+npm install react-native-webos-core
 ```
 
 1. Use `withWebOS` in `metro.config.js`:
 
    ```js
    const {getDefaultConfig, mergeConfig} = require('@react-native/metro-config');
-   const {withWebOS} = require('react-native-webos/metro');
+   const {withWebOS} = require('react-native-webos-core/metro');
 
    module.exports = withWebOS(mergeConfig(getDefaultConfig(__dirname), {}));
    ```
@@ -102,7 +102,7 @@ npm install react-native-webos
 CLI, since Expo's CLI builds only for iOS, Android and the web:
 
 ```sh
-npm install react-native-webos
+npm install react-native-webos-core
 npm install --save-dev @react-native-webos/cli @react-native-community/cli @react-native/community-cli-plugin @react-native/metro-config
 ```
 
@@ -111,7 +111,7 @@ Keep Expo's Metro config and wrap it:
 ```js
 // metro.config.js
 const {getDefaultConfig} = require('expo/metro-config');
-const {withWebOS} = require('react-native-webos/metro');
+const {withWebOS} = require('react-native-webos-core/metro');
 
 module.exports = withWebOS(getDefaultConfig(__dirname));
 ```

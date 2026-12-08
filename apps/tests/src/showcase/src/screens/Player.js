@@ -4,7 +4,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {ActivityIndicator, StyleSheet, Text, View} from 'react-native';
 import Video from 'react-native-video';
-import {useTVEventHandler} from 'react-native-webos';
+import {useTVEventHandler} from 'react-native-webos-core';
 import {videoById} from '../catalog';
 import {saveProgress} from '../store';
 import {colors} from '../ui';

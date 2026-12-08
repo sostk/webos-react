@@ -2,7 +2,7 @@
 // decoded as UTF-8, as the Fetch standard does. whatwg-fetch reads a body as a Blob where the
 // platform has a native Blob module (Android, iOS); without one it takes an ArrayBuffer and turns
 // each byte into a character (Latin-1), which garbled every non-ASCII response here.
-import {decodeUtf8} from 'react-native-webos/Libraries/Network/utf8';
+import {decodeUtf8} from 'react-native-webos-core/Libraries/Network/utf8';
 import * as RNFetch from './fetch';
 
 // Plain bindings, undefined until React Native's fetch has loaded: whatwg-fetch reads

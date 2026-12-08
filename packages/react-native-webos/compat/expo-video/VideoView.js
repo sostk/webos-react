@@ -6,8 +6,8 @@
 // picture: size the view (1920×1080 is the whole screen). Swapped in by react-native-webos/metro.
 import React, {PureComponent, createRef, forwardRef, useEffect, useImperativeHandle, useReducer, useRef} from 'react';
 import {StyleSheet, View} from 'react-native';
-import Video from 'react-native-webos/Video';
-import {useTVEventHandler} from 'react-native-webos/tvEvents';
+import Video from 'react-native-webos-core/Video';
+import {useTVEventHandler} from 'react-native-webos-core/tvEvents';
 
 export function isPictureInPictureSupported() {
   return false;

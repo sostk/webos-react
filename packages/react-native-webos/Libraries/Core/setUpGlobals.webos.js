@@ -46,4 +46,4 @@ if (globalThis.crypto?.getRandomValues === undefined) {
 }
 
 // Intl.PluralRules, RelativeTimeFormat, ListFormat and Locale (Hermes has none), from the TV's ICU
-require('react-native-webos/intl').install();
+require('react-native-webos-core/intl').install();

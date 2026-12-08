@@ -54,7 +54,7 @@ function createProject(options = {}) {
   // --- the native runtime: prebuilt in the react-native-webos package, or this monorepo's build
   function runtimeBinary() {
     const release = !!options.release;
-    const pkg = packageDir(root, 'react-native-webos');
+    const pkg = packageDir(root, 'react-native-webos-core');
     const candidates = [
       release ? process.env.RNW_RUNTIME_RELEASE : process.env.RNW_RUNTIME,
       pkg && path.join(pkg, 'runtime', release ? 'rnwebos-release' : 'rnwebos'),
@@ -187,7 +187,7 @@ function createProject(options = {}) {
     // every installed package the app depends on, directly or through others (Nitro comes with
     // the libraries built on it): its own webos/modules, and react-native-webos's prebuilt
     // modules for it (scripts/build-modules.sh) when they were built from the installed version
-    const rnw = packageDir(root, 'react-native-webos');
+    const rnw = packageDir(root, 'react-native-webos-core');
     const seenPkgs = new Set();
     const queue = Object.keys(deps);
     while (queue.length) {
@@ -370,7 +370,7 @@ function init(name, options = {}) {
     const local = name => `file:${path.join(repo, 'packages', name)}`;
     const pkgFile = path.join(dest, 'package.json');
     const pkg = JSON.parse(fs.readFileSync(pkgFile, 'utf8'));
-    pkg.dependencies['react-native-webos'] = local('react-native-webos');
+    pkg.dependencies['react-native-webos-core'] = local('react-native-webos');
     pkg.overrides = {'@react-native-webos/cli': local('@react-native-webos/cli'),
       '@react-native-webos/template': local('@react-native-webos/template')};
     fs.writeFileSync(pkgFile, JSON.stringify(pkg, null, 2) + '\n');

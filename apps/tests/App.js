@@ -4,7 +4,7 @@
 //   {"test": "libraries", "only": "svg"}    the other parameters go to the page
 import React, {useEffect, useState} from 'react';
 import {BackHandler, StyleSheet, Text, View} from 'react-native';
-import {addRelaunchListener} from 'react-native-webos';
+import {addRelaunchListener} from 'react-native-webos-core';
 import Menu from './src/Menu';
 import {SECTIONS, findPage} from './src/pages';
 

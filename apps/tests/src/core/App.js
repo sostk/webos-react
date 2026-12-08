@@ -1,7 +1,7 @@
 import React, {useEffect, useState, memo} from 'react';
 import {View, Text, Image, Pressable, ScrollView, FlatList, BackHandler, Platform, Animated, Easing, TextInput, Alert, StyleSheet, TurboModuleRegistry, AppState, Linking, Modal, ActivityIndicator, Switch, Keyboard, AccessibilityInfo} from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
-import {Luna, Video, useKeepAwake, addRelaunchListener, useTVEventHandler, getPreviousCrash, launchApp, isAppInstalled} from 'react-native-webos';
+import {Luna, Video, useKeepAwake, addRelaunchListener, useTVEventHandler, getPreviousCrash, launchApp, isAppInstalled} from 'react-native-webos-core';
 import AsyncStorage, {createAsyncStorage} from '@react-native-async-storage/async-storage';
 
 import FocusScreen from './FocusScreen';

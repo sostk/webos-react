@@ -1,7 +1,7 @@
 // Pages for the checks that answer in the log: their lines, on screen as they come.
 import React, {useLayoutEffect, useState} from 'react';
 import {StyleSheet, Text, View} from 'react-native';
-import {useTVEventHandler} from 'react-native-webos';
+import {useTVEventHandler} from 'react-native-webos-core';
 import {useAccessibilityLog, useLaunchCheck, useLifecycleLog, useMemoryLog, useNetCheck, useStorageCheck} from './App';
 
 // The console.log lines whose first word(s) are `prefix`, while mounted (from before its children's

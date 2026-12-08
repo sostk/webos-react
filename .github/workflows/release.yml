@@ -2,11 +2,11 @@
 #
 #   push a tag v<version> (scripts/release.sh --tag does, after its checks)
 #     -> build: toolchain, React Native, Hermes, both runtimes, native modules, tests, the 3 packs
-#     -> publish: npm (template, cli, react-native-webos) and the GitHub release with the packs
+#     -> publish: npm (react-native-webos-core, cli, template) and the GitHub release with the packs
 #   Actions -> Release -> Run workflow: the build only (a dry run; the packs are kept as an artifact)
 #
 # Needs the repository secret NPM_TOKEN: an npm granular access token with read and write access
-# to react-native-webos and the @react-native-webos organization's packages. The publish job runs
+# to react-native-webos-core and the @react-native-webos organization's packages. The publish job runs
 # in the "npm" environment, where required reviewers can be set to approve each release.
 name: Release
 on:
@@ -98,7 +98,8 @@ jobs:
           NPM_CONFIG_PROVENANCE: ${{ github.event.repository.private == false }}
         run: |
           V=${GITHUB_REF_NAME#v}
-          for name in @react-native-webos/template @react-native-webos/cli react-native-webos; do
+          # (the main package first: if npm refuses it, none is published)
+          for name in react-native-webos-core @react-native-webos/cli @react-native-webos/template; do
             file=./packs/$(echo "$name" | sed 's|^@||; s|/|-|')-$V.tgz
             if [ "$(npm view "$name@$V" version 2>/dev/null)" = "$V" ]; then
               echo "$name@$V is on npm already"; continue

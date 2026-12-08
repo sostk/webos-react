@@ -9,7 +9,7 @@
 //            C2 (empty guide -> destination) C1 B1 Top2 (B1's nextFocusRight, not the guide)
 import React, {useEffect, useRef, useState} from 'react';
 import {Pressable, StyleSheet, Text, View, findNodeHandle} from 'react-native';
-import {TVFocusGuideView} from 'react-native-webos';
+import {TVFocusGuideView} from 'react-native-webos-core';
 
 // Pressable's ({focused}) state: logged as 'styled <name>' when the style sees the focus
 const Item = React.forwardRef(function Item({name, style, preferred, ...rest}, ref) {

@@ -1,12 +1,12 @@
 # Changelog
 
-All notable changes to the published packages (`react-native-webos`, `@react-native-webos/cli`,
+All notable changes to the published packages (`react-native-webos-core`, `@react-native-webos/cli`,
 `@react-native-webos/template`). The project follows [semantic versioning](https://semver.org);
 before 1.0, a minor version may change APIs.
 
-## 0.1.0
+## 0.1.1
 
-The first public release.
+The first public release. (0.1.0 was not: npm refused the main package's first name, `react-native-webos`.)
 
 - **Platform**: `webos` for React Native 0.88 (Metro, `Platform.OS`, `*.webos.js`), Hermes V1,
   Fabric, Yoga and TurboModules running natively on the TV; one runtime binary for webOS 1–26.

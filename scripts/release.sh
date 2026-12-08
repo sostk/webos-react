@@ -21,9 +21,9 @@ V=$(version packages/react-native-webos)
 
 step "versions ($V)"
 for p in "${PKGS[@]}"; do [ "$(version "$p")" = "$V" ] || fail "$p is $(version "$p"), not $V"; done
-[ "$(node -p "require('./packages/react-native-webos/package.json').dependencies['@react-native-webos/cli']")" = "$V" ] || fail "react-native-webos must depend on @react-native-webos/cli $V"
+[ "$(node -p "require('./packages/react-native-webos/package.json').dependencies['@react-native-webos/cli']")" = "$V" ] || fail "react-native-webos-core must depend on @react-native-webos/cli $V"
 [ "$(node -p "require('./packages/@react-native-webos/cli/package.json').dependencies['@react-native-webos/template']")" = "$V" ] || fail "the cli must depend on @react-native-webos/template $V"
-grep -q "\"react-native-webos\": \"^$V\"" packages/@react-native-webos/template/template/package.json || fail "the template must depend on react-native-webos ^$V"
+grep -q "\"react-native-webos-core\": \"^$V\"" packages/@react-native-webos/template/template/package.json || fail "the template must depend on react-native-webos-core ^$V"
 grep -q "^## $V" CHANGELOG.md || fail "CHANGELOG.md has no '## $V' section"
 
 step "working tree"
@@ -55,11 +55,11 @@ OUT=$(mktemp -d)
 for p in "${PKGS[@]}"; do (cd "$p" && npm pack --silent --pack-destination "$OUT" >/dev/null); done
 ls -la "$OUT"
 has() { grep -qx "package/$2" <<<"$(tar -tzf "$OUT/$1")"; } # (a listing read in full: pipefail)
-for t in react-native-webos-template react-native-webos-cli react-native-webos; do
+for t in react-native-webos-template react-native-webos-cli react-native-webos-core; do
   has "$t-$V.tgz" LICENSE || fail "$t-$V.tgz has no LICENSE"
 done
-has "react-native-webos-$V.tgz" runtime/rnwebos-release || fail "no release runtime in the pack"
-has "react-native-webos-$V.tgz" THIRD_PARTY_NOTICES.md || fail "no THIRD_PARTY_NOTICES.md in the pack"
+has "react-native-webos-core-$V.tgz" runtime/rnwebos-release || fail "no release runtime in the pack"
+has "react-native-webos-core-$V.tgz" THIRD_PARTY_NOTICES.md || fail "no THIRD_PARTY_NOTICES.md in the pack"
 
 step "a new app from the packs (through a local registry, as from npm)"
 # Verdaccio on 127.0.0.1 holds the packs and proxies everything else to npm; nothing is published.
@@ -71,7 +71,7 @@ storage: $OUT/registry/storage
 auth: {htpasswd: {file: $OUT/registry/htpasswd}}
 uplinks: {npmjs: {url: https://registry.npmjs.org/}}
 packages:
-  'react-native-webos': {access: \$all, publish: \$all}
+  'react-native-webos-core': {access: \$all, publish: \$all}
   '@react-native-webos/*': {access: \$all, publish: \$all}
   '**': {access: \$all, proxy: npmjs}
 listen: 127.0.0.1:4873
@@ -85,11 +85,11 @@ until curl -s "$REG/-/ping" >/dev/null; do sleep 1; done
 TOKEN=$(curl -s -X PUT -H 'content-type: application/json' -d "{\"name\":\"check$$\",\"password\":\"check-$$-$RANDOM\"}" \
   "$REG/-/user/org.couchdb.user:check$$" | node -pe 'JSON.parse(require("fs").readFileSync(0)).token')
 printf 'registry=%s/\n//127.0.0.1:4873/:_authToken=%s\n' "$REG" "$TOKEN" > "$OUT/registry/npmrc"
-for t in react-native-webos-template react-native-webos-cli react-native-webos; do
+for t in react-native-webos-template react-native-webos-cli react-native-webos-core; do
   npm publish --userconfig "$OUT/registry/npmrc" "$OUT/$t-$V.tgz" >/dev/null
 done
 APP=$OUT/SmokeApp
-(cd "$OUT" && npm_config_userconfig="$OUT/registry/npmrc" npx --yes react-native-webos init SmokeApp --id org.reactnative.webos.smoke >/dev/null)
+(cd "$OUT" && npm_config_userconfig="$OUT/registry/npmrc" npx --yes react-native-webos-core init SmokeApp --id org.reactnative.webos.smoke >/dev/null)
 (cd "$APP" && npm_config_userconfig="$OUT/registry/npmrc" npm install --no-audit --no-fund >/dev/null && npx react-native package-webos --release | tail -1)
 IPK=$APP/build/webos/org.reactnative.webos.smoke_0.1.0_arm.ipk
 [ -f "$IPK" ] || fail "the new app didn't package"

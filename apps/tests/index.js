@@ -1,6 +1,6 @@
 import {registerRootComponent} from 'expo';
 import {AppState, LogBox} from 'react-native';
-import {addMemoryLevelListener} from 'react-native-webos';
+import {addMemoryLevelListener} from 'react-native-webos-core';
 import App from './App';
 
 // memory pressure (checked by squeezing RAM on a VM): the TV's level and RN's memoryWarning

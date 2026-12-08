@@ -32,7 +32,7 @@ Not available: `WebView` (no browser engine in a native app), and Android- or iO
 ## react-native-webos
 
 ```js
-import {Video, TVFocusGuideView, useTVEventHandler, Luna} from 'react-native-webos';
+import {Video, TVFocusGuideView, useTVEventHandler, Luna} from 'react-native-webos-core';
 ```
 
 Everything below is also typed (`index.d.ts`).

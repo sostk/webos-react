@@ -1,7 +1,7 @@
 # Libraries
 
 Pure-JS libraries work as they are. Libraries with native code for iOS and Android need a webOS
-side: for the ones below, `react-native-webos` provides it, and Metro picks it automatically when
+side: for the ones below, `react-native-webos-core` provides it, and Metro picks it automatically when
 you use `withWebOS` (no change to your imports). Each is tested on every webOS release by the
 suite in [`apps/tests`](../apps/tests) ([results](compatibility.md)).
 
@@ -38,7 +38,7 @@ as `index.ts` or `expo-router/entry`, is the entry; setup in
 setup added (its code unchanged).
 `registerRootComponent`, `babel-preset-expo`, `app.json` and `.env`
 files (`EXPO_PUBLIC_*`) work as they do on iOS and Android. Expo's native module system is not
-there: `react-native-webos` provides the native side of the packages below under the names Expo
+there: `react-native-webos-core` provides the native side of the packages below under the names Expo
 asks for, and each package's own JS runs unchanged. Tested on every webOS release
 by [`apps/tests`](../apps/tests).
 

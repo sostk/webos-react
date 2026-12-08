@@ -1,7 +1,7 @@
 // The menu: the sections on the left (focusing one shows it), its pages on the right.
 import React, {useLayoutEffect, useMemo, useRef} from 'react';
 import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
-import {TVFocusGuideView, webOSVersion} from 'react-native-webos';
+import {TVFocusGuideView, webOSVersion} from 'react-native-webos-core';
 import {SECTIONS, pagesOf} from './pages';
 
 export default function Menu({at, onSection, onOpen}) {
