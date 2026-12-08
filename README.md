@@ -32,17 +32,32 @@ Native's own C++ core (Fabric, Yoga, TurboModules), drawn with OpenGL ES. There 
 
 ## Quick start
 
-You need Node 20+ and an LG TV in [Developer Mode](docs/running-on-a-tv.md#developer-mode) (or a
-rooted one) on your network.
+You need Node 20+ and an LG TV on the same network. (Just looking? Install the
+[test app](https://github.com/sostk/webos-react/releases/tag/test-app-0.1.0), an `.ipk` with every
+feature and demo, once step 1 is done: `ares-install --device mytv <file>.ipk`.)
+
+**1. Connect your TV** (once). On the TV, sign in to LG's **Developer Mode** app (from the Content
+Store; it takes a free [LG Developer](https://webostv.developer.lge.com) account) and turn on *Dev
+Mode Status* and *Key Server*. Then, on your computer:
+
+```sh
+npm install -g @webos-tools/cli
+ares-setup-device -a mytv -i "host=<TV-IP>" -i "port=9922" -i "username=prisoner"
+ares-novacom --device mytv --getkey     # asks for the passphrase the Developer Mode app shows
+```
+
+A rooted TV needs none of this: [running on a TV](docs/running-on-a-tv.md#a-rooted-tv).
+
+**2. Create an app and run it:**
 
 ```sh
 npx react-native-webos-core init MyTVApp --id com.example.mytvapp
 cd MyTVApp && npm install
-echo ares:mytv > .webos-device      # the TV, as set up with LG's ares-setup-device
+echo ares:mytv > .webos-device      # the TV (a rooted one: its IP address)
 npm run webos                       # build, install and launch on the TV
 ```
 
-Then live-reload while you edit:
+**3. Live-reload while you edit:**
 
 ```sh
 npm start                           # Metro
