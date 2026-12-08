@@ -4,6 +4,7 @@
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -39,6 +40,35 @@ bool sendAll(int fd, const char* p, size_t n) {
     n -= size_t(w);
   }
   return true;
+}
+
+// Curl handles kept for the next request, with their open connections: a new TLS connection for each
+// segment costs 0.1-0.2 s on a TV, and the player takes that for a slow network (a low quality).
+std::vector<CURL*> g_idle;
+constexpr size_t kMaxIdle = 4;
+
+CURL* takeHandle(const CurlApi& api) {
+  {
+    std::lock_guard lock(g_mutex);
+    if (!g_idle.empty()) {
+      CURL* e = g_idle.back();
+      g_idle.pop_back();
+      return e;
+    }
+  }
+  return api.easy_init();
+}
+
+void giveHandle(const CurlApi& api, CURL* e) {
+  if (api.easy_reset) {
+    api.easy_reset(e); // its options, not its connections
+    std::lock_guard lock(g_mutex);
+    if (g_idle.size() < kMaxIdle) {
+      g_idle.push_back(e);
+      return;
+    }
+  }
+  api.easy_cleanup(e);
 }
 
 bool startsWithNoCase(const std::string& s, const char* prefix) {
@@ -272,7 +302,7 @@ void serve(int fd) {
   x.fd = fd;
   x.head = method == "HEAD";
   x.proxy = !prefix.empty() && !x.head;
-  CURL* e = api.easy_init();
+  CURL* e = takeHandle(api);
   api.easy_setopt(e, CURLOPT_URL, url.c_str());
   api.easy_setopt(e, CURLOPT_FOLLOWLOCATION, 1L);
   api.easy_setopt(e, CURLOPT_NOSIGNAL, 1L);
@@ -322,11 +352,11 @@ void serve(int fd) {
     x.keep = keep;
   }
   x.sendHead(); // HEAD requests and empty bodies
-  api.slist_free_all(list);
   if (x.proxy && x.code() >= 400) // (not the URL: it may hold a token)
     std::printf("[https-bridge] proxied request: HTTP %d\n", x.code());
-  api.easy_cleanup(e);
   ::close(fd);
+  giveHandle(api, e);
+  api.slist_free_all(list);
 }
 
 bool start() {
@@ -345,10 +375,11 @@ bool start() {
     return false;
   }
   g_port = ntohs(a.sin_port);
-  std::thread([s] {
+  std::thread([s, one] {
     for (;;) {
       int c = ::accept(s, nullptr, nullptr);
       if (c < 0) continue;
+      setsockopt(c, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one); // the head and the first data at once
       std::thread(serve, c).detach(); // one per connection: the player opens a new one to seek
     }
   }).detach();

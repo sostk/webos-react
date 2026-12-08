@@ -334,31 +334,33 @@ native approach on the TV's Qt5):**
      (`option.drm` with the licence server). Licence headers go through `HttpsBridge`'s relay. VMs
      never ask for a licence (no keys): PlayReady's messages are accepted on webOS 6, both types end in
      "drm rights error" on 26, Widevine in 552 "Encrypted Content" on 6 (its player ignores the
-     option). **Playback untested: needs the TV** (`{"test":"drm-playready"}`, `{"test":"drm-widevine"}`;
+     option). **PlayReady plays on the C1** (2026-12-08, seen and heard; `{"test":"drm-playready"}`); Widevine untested
+     (`{"test":"drm-widevine"}`;
      `{"test":"drm-playready"}` is the Flutter port's PlayReady test stream (`~/Desktop/flutter-webos`, the same
      DRM client calls; its README says PlayReady plays). That port's Widevine route for old webOS (the
      TV's CDM called from the app) is research only, by its own README: not used here. Widevine is left
      for now (2026-12-08).
      Add a header to `drm` and each licence request is logged as `[https-bridge] licence request`).
-   - `source.startPosition` and `source.headers` (2026-12-08): work on the webOS 6 VM
-     (MP4, HLS, DASH), **not yet on the TV**. Start
+   - `source.startPosition` and `source.headers` (2026-12-08): work on the VMs and the C1.
+     Start
      position is a seek once loaded (as an audio switch's); LG's Flutter plugin instead loads with
      `option.transmission.playTime.start` (ms): to try on the TV, it may save the seek. Headers: the media
      comes through `HttpsBridge`'s `/p/<token>/` proxy, which rewrites manifests' URLs (`StreamUrls.cpp`,
-     `npm run test:native`); HLS, DASH and MP4 checked on a PC with ffmpeg. One connection per request: watch 4K.
+     `npm run test:native`); HLS, DASH and MP4 checked on a PC with ffmpeg. It keeps curl handles, so connections, between
+     requests: one per segment had the C1's player settle on 432p where it now reaches 4K.
      Test: `{"test":"play","startPosition":60000,"headers":{"X-Test":"1"}}`.
-   - DASH on the webOS 6 VM: the player fails a whole stream that (1) offers VP9/Opus next to H.264/AAC (104),
+   - DASH on webOS 6 (the VM and the C1 alike): the player fails a whole stream that (1) offers VP9/Opus next to H.264/AAC (104),
      (2) has WebVTT in MP4 (`wvtt`: no GStreamer parser, 100; `angel-one/dash.mpd` has both), or (3) has an
      `indexRange` longer than its sidx (it adds the sidx's first_offset to the range's end: 204, 100;
      `exMPD_BIP_TC1.mpd`). For 1 and 2, Video.js loads an on-demand stream again without them
      (`streamWithoutUnsupported`). 3 plays with the range corrected by hand: not handled, rare.
-     SegmentBase itself is fine. **Try these on the TV.**
+     SegmentBase itself is fine.
    - Multiple simultaneous `<Video>` on webOS 5+ (slots exist; untested).
    - expo-file-system transfers (2026-12-08, `platform/FileTransfer.cpp`): streamed to and from files,
-     progress, cancel, pause/resume (a `.part` in the cache, `If-Range`), multipart. Pass on a PC and the
-     webOS 6 VM, **not yet on the TV** (the Expo page's `download`, `download-pause` and `upload`).
-   - `expo/fetch` (2026-12-08, `platform/HttpStream.cpp`, `compat/expo-modules/ExpoFetch.js`): passes on a PC
-     and the webOS 6 VM, **not yet on the TV** (the Expo page's `fetch-stream`).
+     progress, cancel, pause/resume (a `.part` in the cache, `If-Range`), multipart. Pass on every VM
+     and the C1 (the Expo page's `download`, `download-pause` and `upload`).
+   - `expo/fetch` (2026-12-08, `platform/HttpStream.cpp`, `compat/expo-modules/ExpoFetch.js`): passes on every
+     VM and the C1 (the Expo page's `fetch-stream`).
 3. **TextInput follow-ups** (multiline, `Alert.prompt`, caret and selection are done; demo:
    `{"screen":"input"}`):
    - The panel's ◁ ▷ buttons reach the app as 37/39 (checked); a USB keyboard is untested.

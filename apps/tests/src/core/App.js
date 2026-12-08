@@ -33,6 +33,13 @@ function Row({row, rowIndex, onSelect}) {
   );
 }
 
+// the player's status, on its own: every progress report re-rendering the rows kept the JS thread busy (C1)
+function PlayerTitle({name, paused, setter}) {
+  const [status, setStatus] = useState('');
+  useEffect(() => { setter.current = setStatus; return () => { setter.current = null; }; }, [setter]);
+  return <Text style={styles.playerTitle}>{name} · {status || 'loading…'}{paused ? ' · paused' : ''} · ▶ ❚❚ ◀◀ ▶▶ ■ on the remote · BACK to close</Text>;
+}
+
 function LiveBadge() {
   const pulse = React.useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -665,7 +672,8 @@ export default function App({launchParams = {}}) {
   }, []);
   const [playing, setPlaying] = useState(launchParams.play ? "Launch video" : null); // {"play": true}: straight to the player
   const videoStep = useVideoSteps(!!launchParams.cycle && !!playing);
-  const [videoStatus, setVideoStatus] = useState('');
+  const statusSetter = React.useRef(null);
+  const setVideoStatus = text => statusSetter.current?.(text);
   const [videoPaused, setVideoPaused] = useState(false); // {"pauseAt": seconds}: pauses there (compare frame, time, subtitle)
   const videoRef = React.useRef(null);
   const videoTime = React.useRef(0);
@@ -756,7 +764,7 @@ export default function App({launchParams = {}}) {
             onError={e => { console.log('video error', JSON.stringify(e)); setVideoStatus('error'); }}
             onMediaEvent={e => { const k = Object.keys(e)[0]; if (k === 'warning') console.log('media warning', e.warning.errorText); else if (k !== 'currentTime' && k !== 'bufferRange') console.log('media event', k); }}
           />
-          <Text style={styles.playerTitle}>{playing} · {videoStatus || 'loading…'}{videoPaused ? ' · paused' : ''} · ▶ ❚❚ ◀◀ ▶▶ ■ on the remote · BACK to close</Text>
+          <PlayerTitle name={playing} paused={videoPaused} setter={statusSetter} />
         </View>
       )}
     </View>
