@@ -4,6 +4,7 @@
 import {MaterialIcons, Ionicons} from '@expo/vector-icons';
 import * as Application from 'expo-application';
 import {AudioModule, createAudioPlayer, createAudioPlaylist, setAudioModeAsync} from 'expo-audio';
+import {fetch as expoFetch} from 'expo/fetch';
 import {Asset} from 'expo-asset';
 import {BlurView} from 'expo-blur';
 import Constants, {ExecutionEnvironment} from 'expo-constants';
@@ -102,6 +103,20 @@ const CHECKS = [
     const text = file.textSync();
     file.delete();
     return text.includes('Example Domain') ? null : `got ${text.slice(0, 60)}`;
+  }],
+  ['fetch-stream', async () => { // the body in parts, as the server sends them (2 s)
+    const res = await expoFetch('https://httpbingo.org/sse?count=5&duration=2s&delay=0s');
+    if (res.status !== 200) return `status ${res.status}`;
+    const reader = res.body.getReader(), decoder = new TextDecoder(), at = [];
+    let text = '';
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      at.push(Date.now());
+      text += decoder.decode(value, {stream: true});
+    }
+    const events = text.match(/^data:/gm)?.length ?? 0, spread = at[at.length - 1] - at[0];
+    return events === 5 && spread > 1000 ? null : `${events} events in ${at.length} parts over ${spread} ms`;
   }],
   ['download-pause', async () => { // paused part-way, resumed, with progress
     const target = new File(Paths.cache, 'sintel.mp4');

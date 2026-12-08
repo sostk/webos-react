@@ -1,8 +1,9 @@
 // expo's winter runtime (expo/build/winter/runtime.native.js) on webOS: the same globals (URL,
 // TextDecoderStream, structuredClone, ...) except fetch, which stays React Native's (the runtime's
-// networking; Expo's expo/fetch needs its native ExpoFetchModule).
+// networking; expo/fetch is there for streamed responses).
 // Swapped in by react-native-webos/metro.
 import 'expo/build/winter/setupReactNativeEnvironment';
+import './streams';
 import {installFormDataPatch} from 'expo/build/winter/FormData';
 import {installGlobal as install} from 'expo/build/winter/installGlobal';
 

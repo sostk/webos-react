@@ -2,6 +2,7 @@
 // requireNativeModule() for. Each is made on first use. A name not here is missing, as it would
 // be in an app built without that package: Expo's JS reports it.
 import ExpoAudio from './ExpoAudio';
+import ExpoFetchModule from './ExpoFetch';
 import ExponentFileSystem from './ExponentFileSystem';
 import ExpoSQLite from './ExpoSQLite';
 import ExpoVideo from './ExpoVideo';
@@ -25,6 +26,7 @@ const MODULES = {
   ExpoSplashScreen: M.ExpoSplashScreen,
   FileSystem,
   ExponentFileSystem,
+  ExpoFetchModule,
   ExpoVideo,
   ExpoAudio,
   ExpoCrypto,

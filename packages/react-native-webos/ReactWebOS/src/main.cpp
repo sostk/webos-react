@@ -28,6 +28,7 @@
 #include "modules/LunaServiceModule.h"
 #include <csignal>
 #include "modules/WebOSModules.h"
+#include "modules/FetchModule.h"
 #include "modules/FileSystemModule.h"
 #include "modules/AsyncStorageModule.h"
 #include "render/GLMountingManager.h"
@@ -309,6 +310,27 @@ std::unique_ptr<ReactHost> makeHost(std::shared_ptr<IMountingManager> mounting, 
             if (g_host && *g_host)
               (*g_host)->emitDeviceEvent(folly::dynamic::array("webosMediaEvent", folly::dynamic::object("slot", slot)("event", event)
                   ("at", double(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()))));
+          });
+        if (name == rnwebos::FetchModule::kModuleName)
+          return std::make_shared<rnwebos::FetchModule>(jsInvoker, [](const rnwebos::HttpStream::Event& e) {
+            using Event = rnwebos::HttpStream::Event;
+            folly::dynamic o = folly::dynamic::object("id", e.id)(
+                "type", e.type == Event::Response ? "response" : e.type == Event::Data ? "data" : "end");
+            if (e.type == Event::Response) {
+              folly::dynamic headers = folly::dynamic::array();
+              for (auto& [k, v] : e.headers) {
+                headers.push_back(k);
+                headers.push_back(v);
+              }
+              o["status"] = e.status;
+              o["statusText"] = e.statusText;
+              o["url"] = e.url;
+              o["redirected"] = e.redirected;
+              o["headers"] = std::move(headers);
+            } else if (e.type == Event::End) {
+              o["error"] = e.error;
+            }
+            if (g_host && *g_host) (*g_host)->emitDeviceEvent(folly::dynamic::array("webosFetch", std::move(o)));
           });
         if (name == rnwebos::FileSystemModule::kModuleName)
           return std::make_shared<rnwebos::FileSystemModule>(jsInvoker, exeDir(), [](const rnwebos::FileTransfer::Event& e) {

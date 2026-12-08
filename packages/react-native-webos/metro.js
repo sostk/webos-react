@@ -74,7 +74,7 @@ const COMPAT_FILES = [
   [/[\\/]react-native-reanimated[\\/]lib[\\/]module[\\/]Easing\.js$/, 'react-native-reanimated/Easing.js'],
   [/[\\/]react-native-reanimated[\\/]lib[\\/]module[\\/]common[\\/]index\.js$/, 'react-native-reanimated/common.js'],
   // Expo: globalThis.expo and its modules from react-native-webos (compat/expo-modules), and React
-  // Native's fetch kept (expo/fetch needs a native module)
+  // Native's fetch kept as the global one
   [/[\\/]expo-modules-core[\\/]build[\\/]ensureNativeModulesAreInstalled(?:\.native)?\.js$/, 'expo-modules/ensureNativeModulesAreInstalled.js'],
   [/[\\/]expo[\\/]build[\\/]winter[\\/]runtime(?:\.native)?\.js$/, 'expo-modules/winter-runtime.js'],
   [/[\\/]expo[\\/]build[\\/]utils[\\/]getBundleUrl(?:\.native)?\.js$/, 'expo-modules/getBundleUrl.js'],

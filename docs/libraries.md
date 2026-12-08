@@ -44,7 +44,7 @@ asks for, and each package's own JS runs unchanged. Tested on webOS 1, 3 and 6 b
 
 | Package | Tested version | Notes |
 |---|---|---|
-| expo (`registerRootComponent`, `EventEmitter`, `requireNativeModule`, …) | 58 | `fetch` stays React Native's (`expo/fetch` is not available) |
+| expo (`registerRootComponent`, `EventEmitter`, `requireNativeModule`, …) | 58 | The global `fetch` stays React Native's; `expo/fetch` streams responses (`Response.body`), without `blob()` (unless the app has expo-blob) |
 | expo-constants | 58 | `expoConfig` is the app's `app.json` (or `app.config.js`), packaged by the CLI; `executionEnvironment` is `bare` |
 | expo-font, @expo/vector-icons | 58, 15 | Fonts load at run time (`useFonts`, `loadAsync`) |
 | expo-asset | 58 | |
