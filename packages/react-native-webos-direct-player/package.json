@@ -2,7 +2,29 @@
   "name": "react-native-webos-direct-player",
   "version": "0.1.0",
   "description": "A video player for react-native-webos that feeds the TV's hardware decoders itself",
+  "keywords": [
+    "react-native",
+    "webos",
+    "lg",
+    "smart-tv",
+    "tv",
+    "video",
+    "player",
+    "hls",
+    "dash",
+    "dolby-vision"
+  ],
+  "homepage": "https://github.com/sostk/webos-react/tree/main/packages/react-native-webos-direct-player#readme",
+  "bugs": {
+    "url": "https://github.com/sostk/webos-react/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sostk/webos-react.git",
+    "directory": "packages/react-native-webos-direct-player"
+  },
   "license": "MIT",
+  "author": "the react-native-webos contributors",
   "main": "src/index.js",
   "types": "src/index.d.ts",
   "files": [

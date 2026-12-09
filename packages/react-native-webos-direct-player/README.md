@@ -3,6 +3,10 @@
 A video player for [react-native-webos](https://github.com/sostk/webos-react) apps on LG TVs. It reads
 the file itself and feeds the TV's hardware decoders, instead of handing a URL to LG's player.
 
+```sh
+npm install react-native-webos-direct-player
+```
+
 ```jsx
 import DirectVideo from 'react-native-webos-direct-player';
 

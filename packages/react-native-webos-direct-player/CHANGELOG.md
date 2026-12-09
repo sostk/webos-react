@@ -1,0 +1,11 @@
+# Changelog
+
+## 0.1.0
+
+The first release.
+
+- **Files and streams**: MKV, MP4, MPEG-TS, HLS and DASH (live too, without DRM), on webOS 1–26.
+- **Picture**: H.264, HEVC, VP9 and AV1 where the TV decodes them; HDR10, HLG and Dolby Vision (webOS 4 and
+  later; profile 7 is played as 8.1).
+- **Sound**: what the TV's decoder doesn't take (FLAC, Opus, DTS, TrueHD, ...) is made into AC-3 or PCM.
+- Text subtitles, audio tracks, exact seeking, speeds from 0.5 to 2.
