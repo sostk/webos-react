@@ -36,7 +36,6 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
 
 ## react-native-svg
 
-- `Image` draws a GIF's first frame only (PNG, JPEG, WebP and SVG images draw as they are).
 - `ForeignObject` is not drawn.
 - Filters: `feGaussianBlur` and drop shadows (`feDropShadow`, or `feOffset` with a blur, coloured by
   `feFlood` or `feColorMatrix`, as design tools export them) are drawn; the other primitives
