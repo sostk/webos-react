@@ -15,7 +15,8 @@ code of theirs is here).
 | webOS 3 says it has Dolby Vision, but a load that declares it never starts | PlxNative |
 | Why, on 3.5: libpf drops a profile above 7, and the decoder then takes it for 4, with two layers; only 5 is one layer (webOS 4: 5, 8, 9) | firmware |
 | Profile 7: drop NAL 63 and layers above 0, rewrite NAL 62 for 8.1 (libdovi), declare profile 8 | libdovi, kit |
-| webOS 2: a seek to between key pictures fails with error 61441 or 61442 a few seconds later; to a key picture it doesn't | our emulator test |
+| webOS 1 and 2 number the events from 'loaded' on one lower: 21 loaded, 22 unloaded, 25 playing, 26 paused, 27 the end (webOS 3+: 22, 23, 26, 27, 28) | emulators |
+| Event 18 with 61441 (0xF001: its buffer is full) or 61442 (0xF002: it ran dry) is a notice, not an error | firmware (libpf, webOS 2) |
 | webOS 1: `Seek` of fed media is refused: load again | our emulator test |
 | webOS 5+: `Seek` to between key pictures shows that very picture, if fed from the key picture before | our TV test |
 | PCM needs its sound held back 400 ms on webOS 4 and later (250 on Bluetooth) | PlxNative, kit |

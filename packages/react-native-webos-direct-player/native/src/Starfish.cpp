@@ -235,15 +235,17 @@ struct Decoder::Session {
       return;
     }
     std::lock_guard lock(s.mutex);
-    if (type == 23) { // unloaded
+    const int later = lib().load4 ? 1 : 0; // webOS 1 and 2 number these one lower
+    if (type == 22 + later) { // unloaded
       s.unloaded = true;
       s.changed.notify_all();
     }
     if (s.quiet) return;
     if (type > 2 && type < 41) std::printf("[direct] event %d %lld %.200s\n", type, number, text ? text : "");
     if (type == 4 && s.block >= 0 && text) acb().setVideoData(s.block, text);
-    if (type == 18 && s.error.empty()) s.error = "the TV's decoder reported error " + std::to_string(number) + (text && *text ? std::string(": ") + text : "");
-    if (type == 28 || (text && std::strstr(text, "endOfStream"))) s.ended = true;
+    // 0xF001 (its buffer is full) and 0xF002 (it ran dry) come this way too, and are no errors
+    if (type == 18 && number != 0xF001 && number != 0xF002 && s.error.empty()) s.error = "the TV's decoder reported error " + std::to_string(number) + (text && *text ? std::string(": ") + text : "");
+    if (type == 27 + later || (text && std::strstr(text, "endOfStream"))) s.ended = true;
   }
   static void onEventWithoutContext(int type, long long number, const char* text) {
     Session* s;
