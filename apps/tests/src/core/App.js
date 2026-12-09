@@ -467,7 +467,7 @@ function GuidanceScreen() {
         <Text style={t}>{['HD', '4K', 'SD'][quality]}</Text>
       </Pressable>
       <View accessibilityLiveRegion="polite" style={{width: 300, justifyContent: 'center'}}><Text style={t}>{status}</Text></View>
-      <Text accessibilityLiveRegion="assertive" style={[t, {color: '#ff6a3d', width: 300}]}>{warning}</Text>
+      <Text aria-live="assertive" style={[t, {color: '#ff6a3d', width: 300}]}>{warning}</Text>
     </View>
   );
 }

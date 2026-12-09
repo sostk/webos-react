@@ -11,6 +11,7 @@ before 1.0, a minor version may change APIs.
 - react-native-svg: `Image` also draws WebP, GIF (the first frame) and SVG images.
 - Magic Remote: a click on a `TextInput` opens the TV's keyboard, as OK does; an arrow key hides
   the pointer, as elsewhere on the TV (webOS 3 and later).
+- `aria-live` on `Text` is followed by Audio Guidance, as on a `View`.
 
 ## 0.1.2
 
