@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- Subtitles that are pictures (PGS, DVD, DVB), ASS and SSA with all their styling, and subtitle files (`textTracks`).
+- Subtitles change on time (100 ms, was 200).
+
 ## 0.1.0
 
 The first release.

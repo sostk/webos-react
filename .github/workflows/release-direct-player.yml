@@ -2,7 +2,7 @@
 #
 #   push a tag direct-player-v<version> (packages/react-native-webos-direct-player/scripts/release.sh does)
 #     -> build: toolchain, FFmpeg, libdovi, the native module, the pack
-#     -> publish: npm, and a GitHub release with the pack and FFmpeg's source (LGPL)
+#     -> publish: npm, and a GitHub release with the pack and FFmpeg's and FriBidi's source (LGPL)
 #   Actions -> Release direct player -> Run workflow: the build only (a dry run)
 #   a pull request or push to main that changes the package: the build only
 #
@@ -59,15 +59,16 @@ jobs:
       - run: ./scripts/fetch-toolchain.sh
       - run: ./scripts/fetch-deps.sh
       - run: ./packages/react-native-webos-direct-player/scripts/build-ffmpeg.sh
+      - run: ./packages/react-native-webos-direct-player/scripts/build-ass.sh
       - run: ./packages/react-native-webos-direct-player/scripts/build.sh
       - name: Pack
         working-directory: packages/react-native-webos-direct-player
         run: |
           mkdir -p "$GITHUB_WORKSPACE/packs"
           npm pack --pack-destination "$GITHUB_WORKSPACE/packs"
-          cp build/ffmpeg/ffmpeg-*.tar.xz "$GITHUB_WORKSPACE/packs"
+          cp build/ffmpeg/ffmpeg-*.tar.xz build/ass/fribidi-*.tar.xz "$GITHUB_WORKSPACE/packs"
           files=$(tar -tzf "$GITHUB_WORKSPACE"/packs/*.tgz)
-          for f in LICENSE licenses/FFmpeg-LGPL-2.1.txt webos/modules/libdirect{player,ffmpeg,dovi}.so; do
+          for f in LICENSE licenses/FFmpeg-LGPL-2.1.txt webos/modules/libdirect{player,ffmpeg,ass,dovi}.so; do
             grep -qx "package/$f" <<<"$files" || { echo "::error::no $f in the pack"; exit 1; }
           done
           ls -la "$GITHUB_WORKSPACE/packs"

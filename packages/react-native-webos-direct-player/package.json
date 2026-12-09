@@ -1,6 +1,6 @@
 {
   "name": "@react-native-webos/direct-player",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A video player for react-native-webos that feeds the TV's hardware decoders itself",
   "keywords": [
     "react-native",
@@ -36,6 +36,7 @@
     "native/dovi/Cargo.lock",
     "native/third_party",
     "native/CMakeLists.txt",
+    "native/ass.map",
     "scripts",
     "licenses"
   ],
