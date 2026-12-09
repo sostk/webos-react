@@ -12,6 +12,7 @@
 #include <fcntl.h>
 #include <fstream>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <unistd.h>
 
@@ -111,6 +112,17 @@ const std::string& launchedAppId() { return g_appId; }
 
 namespace {
 std::atomic<const char*> g_appState{"active"};
+// the TV's OpenSSL libcrypto (its curl's), or null
+void* libcrypto() {
+  static void* h = [] {
+    void* h = nullptr;
+    for (const char* name : {"libcrypto.so.3", "libcrypto.so.1.1", "libcrypto.so.1.0.2", "libcrypto.so.1.0.0",
+                             "libcrypto.so.10", "libcrypto.so"})
+      if ((h = dlopen(name, RTLD_NOW | RTLD_LOCAL))) break;
+    return h;
+  }();
+  return h;
+}
 std::string g_launchParams = "{}";
 } // namespace
 void setAppState(const char* state) { g_appState = state; }
@@ -170,30 +182,98 @@ WebOSAppModule::WebOSAppModule(std::shared_ptr<react::CallInvoker> jsInvoker, st
       throw jsi::JSError(rt, "digest(algorithm, input, offset, length, output)");
     using MdFn = const void* (*)();
     using DigestFn = int (*)(const void*, size_t, unsigned char*, unsigned int*, const void*, void*);
-    struct Crypto { void* h = nullptr; DigestFn digest = nullptr; };
-    static const Crypto crypto = [] {
-      Crypto c;
-      for (const char* name : {"libcrypto.so.3", "libcrypto.so.1.1", "libcrypto.so.1.0.2", "libcrypto.so.1.0.0",
-                               "libcrypto.so.10", "libcrypto.so"})
-        if ((c.h = dlopen(name, RTLD_NOW | RTLD_LOCAL))) break;
-      if (c.h) c.digest = reinterpret_cast<DigestFn>(dlsym(c.h, "EVP_Digest"));
-      return c;
-    }();
-    if (!crypto.digest) throw jsi::JSError(rt, "digest: the TV's libcrypto is not available");
+    void* lib = libcrypto();
+    static const auto digest = lib ? reinterpret_cast<DigestFn>(dlsym(lib, "EVP_Digest")) : nullptr;
+    if (!digest) throw jsi::JSError(rt, "digest: the TV's libcrypto is not available");
     std::string algorithm = args[0].getString(rt).utf8(rt);
     static const std::map<std::string, const char*> kMd = {{"MD4", "EVP_md4"}, {"MD5", "EVP_md5"},
         {"SHA-1", "EVP_sha1"}, {"SHA-256", "EVP_sha256"}, {"SHA-384", "EVP_sha384"}, {"SHA-512", "EVP_sha512"}};
     auto it = kMd.find(algorithm);
-    MdFn md = it == kMd.end() ? nullptr : reinterpret_cast<MdFn>(dlsym(crypto.h, it->second));
+    MdFn md = it == kMd.end() ? nullptr : reinterpret_cast<MdFn>(dlsym(lib, it->second));
     if (!md || !md()) throw jsi::JSError(rt, "digest: " + algorithm + " is not available");
     auto input = args[1].getObject(rt).getArrayBuffer(rt);
     auto output = args[4].getObject(rt).getArrayBuffer(rt);
     size_t offset = size_t(args[2].asNumber()), length = size_t(args[3].asNumber());
     if (offset + length > input.size(rt) || output.size(rt) < 64) throw jsi::JSError(rt, "digest: out of range");
     unsigned int size = 0;
-    if (!crypto.digest(input.data(rt) + offset, length, output.data(rt), &size, md(), nullptr))
+    if (!digest(input.data(rt) + offset, length, output.data(rt), &size, md(), nullptr))
       throw jsi::JSError(rt, "digest: " + algorithm + " failed");
     return jsi::Value(int(size));
+  }};
+  // aesGcm(encrypt, key, iv, aad, input, tagLength, output) -> output length, or -1 if a decryption's
+  // tag doesn't match: AES-GCM (expo-crypto's AES) by the TV's libcrypto. All but encrypt and
+  // tagLength are ArrayBuffers; key 16, 24 or 32 bytes; aad may be null. Encrypting writes the
+  // ciphertext then the tag (output: input + tagLength bytes); decrypting takes input = ciphertext
+  // then tag and writes the plaintext (output: at least input - tagLength bytes).
+  methodMap_["aesGcm"] = MethodMetadata{7, [](jsi::Runtime& rt, TurboModule&, const jsi::Value* args, size_t n) -> jsi::Value {
+    auto buffer = [&](size_t i) -> std::optional<jsi::ArrayBuffer> {
+      if (i < n && args[i].isObject() && args[i].getObject(rt).isArrayBuffer(rt)) return args[i].getObject(rt).getArrayBuffer(rt);
+      return std::nullopt;
+    };
+    auto key = buffer(1), iv = buffer(2), aad = buffer(3), input = buffer(4), output = buffer(6);
+    if (n < 7 || !key || !iv || !input || !output || !args[5].isNumber())
+      throw jsi::JSError(rt, "aesGcm(encrypt, key, iv, aad, input, tagLength, output)");
+    bool encrypt = args[0].getBool();
+    int tagLength = int(args[5].asNumber());
+    size_t keySize = key->size(rt), ivSize = iv->size(rt), inSize = input->size(rt);
+    if (keySize != 16 && keySize != 24 && keySize != 32) throw jsi::JSError(rt, "aesGcm: the key must be 16, 24 or 32 bytes");
+    if (tagLength < 4 || tagLength > 16 || ivSize == 0) throw jsi::JSError(rt, "aesGcm: bad IV or tag length");
+    if (!encrypt && inSize < size_t(tagLength)) throw jsi::JSError(rt, "aesGcm: the data is shorter than its tag");
+    size_t textSize = encrypt ? inSize : inSize - tagLength;
+    if (output->size(rt) < (encrypt ? inSize + tagLength : textSize)) throw jsi::JSError(rt, "aesGcm: output too small");
+
+    using CipherFn = const void* (*)();
+    using NewFn = void* (*)();
+    using FreeFn = void (*)(void*);
+    using InitFn = int (*)(void*, const void*, void*, const unsigned char*, const unsigned char*, int);
+    using CtrlFn = int (*)(void*, int, int, void*);
+    using UpdateFn = int (*)(void*, unsigned char*, int*, const unsigned char*, int);
+    using FinalFn = int (*)(void*, unsigned char*, int*);
+    struct Aes { NewFn ctxNew; FreeFn ctxFree; InitFn init; CtrlFn ctrl; UpdateFn update; FinalFn final; CipherFn gcm[3]; };
+    static const Aes* aes = []() -> const Aes* {
+      void* lib = libcrypto();
+      if (!lib) return nullptr;
+      static Aes a;
+      auto sym = [&](const char* name) { return dlsym(lib, name); };
+      a.ctxNew = reinterpret_cast<NewFn>(sym("EVP_CIPHER_CTX_new"));
+      a.ctxFree = reinterpret_cast<FreeFn>(sym("EVP_CIPHER_CTX_free"));
+      a.init = reinterpret_cast<InitFn>(sym("EVP_CipherInit_ex"));
+      a.ctrl = reinterpret_cast<CtrlFn>(sym("EVP_CIPHER_CTX_ctrl"));
+      a.update = reinterpret_cast<UpdateFn>(sym("EVP_CipherUpdate"));
+      a.final = reinterpret_cast<FinalFn>(sym("EVP_CipherFinal_ex"));
+      a.gcm[0] = reinterpret_cast<CipherFn>(sym("EVP_aes_128_gcm"));
+      a.gcm[1] = reinterpret_cast<CipherFn>(sym("EVP_aes_192_gcm"));
+      a.gcm[2] = reinterpret_cast<CipherFn>(sym("EVP_aes_256_gcm"));
+      bool ok = a.ctxNew && a.ctxFree && a.init && a.ctrl && a.update && a.final && a.gcm[0] && a.gcm[1] && a.gcm[2];
+      return ok ? &a : nullptr;
+    }();
+    if (!aes) throw jsi::JSError(rt, "aesGcm: AES-GCM is not in the TV's libcrypto");
+    constexpr int kSetIvLen = 0x9, kGetTag = 0x10, kSetTag = 0x11; // EVP_CTRL_GCM_*
+    void* ctx = aes->ctxNew();
+    if (!ctx) throw jsi::JSError(rt, "aesGcm: out of memory");
+    const unsigned char* in = input->data(rt);
+    unsigned char* out = output->data(rt);
+    int len = 0, total = 0, mode = encrypt ? 1 : 0;
+    bool ok = aes->init(ctx, aes->gcm[keySize / 8 - 2](), nullptr, nullptr, nullptr, mode) &&
+              aes->ctrl(ctx, kSetIvLen, int(ivSize), nullptr) &&
+              aes->init(ctx, nullptr, nullptr, key->data(rt), iv->data(rt), mode) &&
+              (!aad || aad->size(rt) == 0 || aes->update(ctx, nullptr, &len, aad->data(rt), int(aad->size(rt)))) &&
+              (textSize == 0 || aes->update(ctx, out, &len, in, int(textSize)));
+    total = textSize == 0 ? 0 : len;
+    // decrypting: the tag is set before the final step, which checks it
+    if (ok && !encrypt) ok = aes->ctrl(ctx, kSetTag, tagLength, const_cast<unsigned char*>(in + textSize));
+    bool authentic = true;
+    if (ok) {
+      len = 0;
+      if (aes->final(ctx, out + total, &len)) total += len;
+      else if (encrypt) ok = false;
+      else authentic = false;
+    }
+    if (ok && encrypt) ok = aes->ctrl(ctx, kGetTag, tagLength, out + total);
+    aes->ctxFree(ctx);
+    if (!ok) throw jsi::JSError(rt, "aesGcm: failed");
+    if (!authentic) return jsi::Value(-1);
+    return jsi::Value(int(encrypt ? total + tagLength : total));
   }};
   // registerFont(family, pathOrBytes): a font the app loads at run time (expo-font). A path (relative
   // to the app's directory, or file://) is used where it is; bytes (an ArrayBuffer: a font fetched

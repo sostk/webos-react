@@ -184,6 +184,28 @@ const CHECKS = [
       eq(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(Crypto.randomUUID()), true) ??
       eq(Crypto.getRandomBytes(32).length, 32) ?? eq(Crypto.getRandomValues(new Uint32Array(4)).some(v => v !== 0), true);
   }],
+  ['crypto-aes', async () => {
+    // NIST GCM test cases 2 and 14 (zero key, IV and block), then a round trip with additional data
+    const zeros = n => new Uint8Array(n);
+    const hexOf = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+    const k128 = await Crypto.AESEncryptionKey.import(zeros(16));
+    const s128 = await Crypto.aesEncryptAsync(zeros(16), k128, {nonce: {bytes: zeros(12)}});
+    const k256 = await Crypto.AESEncryptionKey.import('00'.repeat(32), 'hex');
+    const s256 = await Crypto.aesEncryptAsync(zeros(16), k256, {nonce: {bytes: zeros(12)}});
+    const key = await Crypto.AESEncryptionKey.generate(Crypto.AESKeySize.AES192);
+    const text = 'aGVsbG8gd2ViT1M='; // "hello webOS"
+    const sealed = await Crypto.aesEncryptAsync(text, key, {additionalData: 'aGVhZGVy', tagLength: 12});
+    const back = Crypto.AESSealedData.fromCombined(await sealed.combined('base64'), {ivLength: 12, tagLength: 12});
+    const plain = await Crypto.aesDecryptAsync(back, key, {additionalData: 'aGVhZGVy', output: 'base64'});
+    const other = await Crypto.AESEncryptionKey.generate(Crypto.AESKeySize.AES192);
+    const wrong = await Crypto.aesDecryptAsync(back, other).then(() => 'decrypted', e => e.code);
+    return eq(hexOf(await s128.ciphertext()), '0388dace60b6a392f328c2b971b2fe78') ??
+      eq(hexOf(await s128.tag()), 'ab6e47d42cec13bdf53a67b21257bddf') ??
+      eq(hexOf(await s256.ciphertext()), 'cea7403d4d606b6e074ec5d3baf39d18') ??
+      eq(hexOf(await s256.tag()), 'd0d1c8a799996bf0265b98b5d48ab919') ??
+      eq(k256.size, 256) ?? eq(key.size, 192) ?? eq((await key.bytes()).length, 24) ??
+      eq(sealed.combinedSize, 12 + 11 + 12) ?? eq(plain, text) ?? eq(wrong, 'ERR_CRYPTO_AES');
+  }],
   ['secure-store', async () => {
     const launches = Number(SecureStore.getItem('launches') ?? 0) + 1; // kept across launches
     SecureStore.setItem('launches', String(launches));

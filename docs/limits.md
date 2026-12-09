@@ -108,7 +108,7 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
   of the TV's media players (five from webOS 5, one before, shared with video). On webOS 3 (seen on
   Beanjar) a WAV never loads and stops later media from loading for a while, and audio-only HLS
   stalls: use AAC or MP3 files. webOS 1 plays no HLS over
-  https; webOS 1 and 2 ignore `volume` and `muted`. expo-crypto has no AES; expo-secure-store's file is not encrypted.
+  https; webOS 1 and 2 ignore `volume` and `muted`. expo-secure-store's file is not encrypted.
   expo-sqlite uses the TV's own SQLite, so SQL syntax newer than its version isn't there: UPSERT
   (3.24) needs webOS 22+, except that before it a prepared `ON CONFLICT DO NOTHING`, and an
   `ON CONFLICT (...) DO UPDATE SET c = excluded.c, ...` that inserts every column and sets every
