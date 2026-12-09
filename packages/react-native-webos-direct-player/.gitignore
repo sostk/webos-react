@@ -1,0 +1,7 @@
+node_modules/
+build/
+native/ffmpeg/
+native/dovi/target/
+*.log
+*.tgz
+example/webos/*.mkv

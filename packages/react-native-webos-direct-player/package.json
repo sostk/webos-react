@@ -1,0 +1,25 @@
+{
+  "name": "react-native-webos-direct-player",
+  "version": "0.1.0",
+  "description": "A video player for react-native-webos that feeds the TV's hardware decoders itself",
+  "license": "MIT",
+  "main": "src/index.js",
+  "types": "src/index.d.ts",
+  "files": [
+    "src",
+    "webos/modules",
+    "native/src",
+    "native/dovi/src",
+    "native/dovi/Cargo.toml",
+    "native/dovi/Cargo.lock",
+    "native/third_party",
+    "native/CMakeLists.txt",
+    "scripts",
+    "licenses"
+  ],
+  "peerDependencies": {
+    "react": "*",
+    "react-native": "*",
+    "react-native-webos-core": ">=0.1.2"
+  }
+}
