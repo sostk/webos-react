@@ -44,6 +44,7 @@ class Player {
     State state = State::Opening;
     bool buffering = false;
     int64_t position = 0, duration = kNone;
+    int64_t loaded = 0; // read up to here (queued for the decoder)
     int audio = -1;
     std::string error, text;
     Screen pictures; // subtitles

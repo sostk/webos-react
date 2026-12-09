@@ -29,7 +29,7 @@ std::string statusOf(Player& p) {
   const Player::Status s = p.status();
   json pictures = json::array();
   for (const auto& i : s.pictures.pictures) pictures.push_back({{"uri", i.uri}, {"x", i.x}, {"y", i.y}, {"width", i.width}, {"height", i.height}});
-  return text({{"state", direct::stateName(s.state)}, {"position", s.position / 1e6}, {"duration", s.duration == direct::kNone ? json(nullptr) : json(s.duration / 1e6)},
+  return text({{"state", direct::stateName(s.state)}, {"position", s.position / 1e6}, {"loaded", s.loaded / 1e6}, {"duration", s.duration == direct::kNone ? json(nullptr) : json(s.duration / 1e6)},
                {"buffering", s.buffering}, {"error", s.error}, {"audio", s.audio}, {"text", s.text},
                {"pictures", pictures.empty() ? json(nullptr) : json{{"width", s.pictures.width}, {"height", s.pictures.height}, {"list", pictures}}}});
 }

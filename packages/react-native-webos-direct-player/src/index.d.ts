@@ -27,7 +27,7 @@ export interface DirectVideoProps extends ViewProps {
   subtitleStyle?: TextStyle;
   progressUpdateInterval?: number;
   onLoad?(e: {duration: number; currentTime: number; naturalSize: {width: number; height: number}; videoTracks: Track[]; audioTracks: Track[]; textTracks: Track[]}): void;
-  onProgress?(e: {currentTime: number; seekableDuration: number}): void;
+  onProgress?(e: {currentTime: number; playableDuration: number; seekableDuration: number}): void;
   onBuffer?(e: {isBuffering: boolean}): void;
   onSeek?(e: {seekTime: number; currentTime: number}): void;
   onEnd?(): void;

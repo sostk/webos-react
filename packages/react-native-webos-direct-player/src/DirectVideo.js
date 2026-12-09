@@ -169,7 +169,7 @@ const DirectVideo = forwardRef(function DirectVideo(
         finished = false; // playing again after a seek back
         if (s.position != null && Date.now() - reported >= p.progressUpdateInterval - POLL / 2) {
           reported = Date.now();
-          p.onProgress?.({currentTime: s.position, seekableDuration: s.duration ?? 0});
+          p.onProgress?.({currentTime: s.position, playableDuration: Math.max(s.position, s.loaded ?? 0), seekableDuration: s.duration ?? 0});
         }
       }
     };

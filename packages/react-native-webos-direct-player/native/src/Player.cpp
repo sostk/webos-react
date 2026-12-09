@@ -66,6 +66,7 @@ void Player::setArea(int x, int y, int w, int h) {
 Player::Status Player::status() const {
   std::lock_guard lock(mutex_);
   Status s = status_;
+  s.loaded = s.position + std::max<int64_t>(0, ahead());
   if (text_ >= 0) {
     s.text = source_->textAt(text_, s.position);
     s.pictures = source_->picturesAt(s.position);

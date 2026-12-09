@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `onProgress` also gives `playableDuration`: how far the player has read ahead.
+
 ## 0.1.1
 
 - Subtitles that are pictures (PGS, DVD, DVB), ASS and SSA with all their styling, and subtitle files (`textTracks`).

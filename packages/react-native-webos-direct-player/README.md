@@ -40,7 +40,7 @@ It needs react-native-webos-core 0.1.2 or later, and `"transparent": true` in th
 | `subtitleStyle` | The subtitles' text style |
 | `maxHeight`, `maxBitrate` | HLS and DASH: the largest picture height, and bits a second, to play |
 | `losslessStereo`, `audioDelay` | Stereo as PCM; milliseconds the sound is held back |
-| `onLoad`, `onProgress`, `onBuffer`, `onSeek`, `onEnd`, `onError` | `onLoad` gives the duration and the tracks |
+| `onLoad`, `onProgress`, `onBuffer`, `onSeek`, `onEnd`, `onError` | `onLoad` gives the duration and the tracks; `onProgress` the position, the duration (`seekableDuration`) and how far it has read ahead (`playableDuration`) |
 
 To seek, call `seek(seconds)` on its ref. `directVideoSupport()` says whether the TV can play with it.
 
