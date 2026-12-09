@@ -13,6 +13,8 @@ export interface DirectVideoProps extends ViewProps {
   resizeMode?: 'contain' | 'cover' | 'stretch';
   selectedAudioTrack?: SelectedTrack;
   selectedTextTrack?: SelectedTrack;
+  /** Subtitle files (WebVTT or SRT); in onLoad's textTracks they come after the video's own */
+  textTracks?: {uri: string; title?: string; language?: string; type?: string}[];
   /** Speed, 0.5 to 2; the sound keeps its pitch */
   rate?: number;
   /** Stereo sound the TV doesn't take itself (FLAC, Opus...) goes to it as 16-bit PCM, not AC-3. Default false */
