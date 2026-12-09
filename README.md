@@ -121,6 +121,7 @@ a static C++ runtime, and finds the TV's libraries at run time. The
 | [`react-native-webos-core`](packages/react-native-webos) | The platform: JS for `webos`, Metro support, the TV APIs and the native runtime |
 | [`@react-native-webos/cli`](packages/@react-native-webos/cli) | `run-webos`, `dev-webos`, `log-webos`, `package-webos`, … and `init` |
 | [`@react-native-webos/template`](packages/@react-native-webos/template) | The new-app template |
+| [`react-native-webos-direct-player`](packages/react-native-webos-direct-player) | A video player for MKV, HLS, DASH and Dolby Vision, with sound conversion |
 
 [`apps/tests`](apps/tests) is the example and test app: demo apps, video, every feature and library.
 
