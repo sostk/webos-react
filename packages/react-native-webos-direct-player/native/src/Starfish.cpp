@@ -11,6 +11,7 @@
 #include <cstring>
 #include <mutex>
 #include <new>
+#include <thread>
 #include <utility>
 
 #include <nlohmann/json.hpp>
@@ -209,6 +210,8 @@ struct Decoder::Session {
     std::printf("[direct] ACB: media %s at %d,%d %dx%d\n", id ? id : "(none)", x, y, w, h);
   }
   void close() {
+    // unloading one that still loads can crash webOS 1
+    for (int i = 0; i < 30 && !lib().loaded(player); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
     state(kUnloaded);
     lib().unload(player);
     std::unique_lock lock(mutex);
