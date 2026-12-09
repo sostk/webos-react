@@ -368,9 +368,6 @@ Decoder::Fed Decoder::feed(const Packet& p) {
   return Fed::Full;
 }
 
-// webOS 2 fails a few seconds after
-bool Decoder::exact() { return lib().load4 != nullptr; }
-
 // webOS 4 doesn't seek reliably when it is fed
 bool Decoder::canSeek() const { return session_ && started_ && !refused_ && !(lib().feedNew && !lib().window); }
 

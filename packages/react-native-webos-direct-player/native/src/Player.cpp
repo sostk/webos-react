@@ -159,17 +159,17 @@ bool Player::jump(int64_t to, bool reload) {
     lastFed_ = kNone;
   }
   std::string error;
-  const bool kept = !reload && decoder_->seek(Decoder::exact() ? std::max(first, to) : first); // pictures before it are decoded, not shown
+  const bool kept = !reload && decoder_->seek(std::max(first, to)); // pictures before it are decoded, not shown
   std::printf("[direct] to %.3f s from the key picture at %.3f s, decoder %s\n", to / 1e6, first / 1e6, kept ? "kept" : "loaded again");
   if (kept) { // it has to be given all up to there
     std::lock_guard lock(mutex_);
-    if (Decoder::exact()) status_.position = std::max(first, to);
+    status_.position = std::max(first, to);
   }
   if (!kept && !decoder_->load(format_, error)) {
     fail(error);
     return false;
   }
-  skipTo_ = !kept && Decoder::exact() && to - first > kSecond / 4 ? to : kNone;
+  skipTo_ = !kept && to - first > kSecond / 4 ? to : kNone;
   return true;
 }
 
@@ -236,9 +236,11 @@ void Player::feedThread() {
       if (!want.seek) want.seek = status_.position;
     }
     if (want.seek && !loaded && !want.playing) { // remembered until it plays
-      std::lock_guard lock(mutex_);
-      status_.position = *want.seek;
-      if (!wanted_.seek) wanted_.seek = want.seek;
+      {
+        std::lock_guard lock(mutex_);
+        status_.position = *want.seek;
+        if (!wanted_.seek) wanted_.seek = want.seek;
+      }
       if (want.audio) startReading();
     } else if (want.seek || (want.playing && !loaded && !ended)) {
       {

@@ -34,7 +34,6 @@ class Decoder {
   void setAudioDelay(int64_t t) { audioDelay_ = t; } // kNone: what this TV's PCM needs
   Fed feed(const Packet&);
   void poll(); // often: starts playing once the TV has loaded
-  static bool exact(); // it can seek to between key pictures
   bool canSeek() const; // in what is loaded
   bool seek(int64_t pts);   // false: load again instead
   bool pause(bool paused);
