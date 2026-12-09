@@ -26,6 +26,7 @@ parts=(
   encoder=ac3
   # subtitles
   decoder=subrip,srt,ass,ssa,webvtt,movtext,text
+  decoder=pgssub,dvdsub,dvbsub parser=dvdsub,dvbsub
   protocol=file
 )
 cd "$work/src"

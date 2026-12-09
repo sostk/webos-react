@@ -46,6 +46,7 @@ class Player {
     int64_t position = 0, duration = kNone;
     int audio = -1;
     std::string error, text;
+    Screen pictures; // subtitles
   };
   Status status() const;
   std::vector<Track> tracks() const;

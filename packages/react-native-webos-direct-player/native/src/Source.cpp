@@ -104,7 +104,7 @@ bool FileSource::open(const std::string& uri, const Headers& headers, const TvIn
     } else if (p->codec_type == AVMEDIA_TYPE_SUBTITLE) {
       t.type = "text";
       t.shown = false;
-      const AVCodec* c = isText(p->codec_id) ? avcodec_find_decoder(p->codec_id) : nullptr;
+      const AVCodec* c = styled_.open(int(i), p) ? (t.shown = true, nullptr) : isText(p->codec_id) ? avcodec_find_decoder(p->codec_id) : nullptr;
       if (AVCodecContext* context = c ? avcodec_alloc_context3(c) : nullptr) {
         avcodec_parameters_to_context(context, p);
         context->pkt_timebase = s->time_base;
@@ -114,8 +114,11 @@ bool FileSource::open(const std::string& uri, const Headers& headers, const TvIn
         } else {
           avcodec_free_context(&context);
         }
+      } else if (!t.shown) {
+        t.shown = pictures_.open(int(i), p, s->time_base);
       }
     } else {
+      if (p->codec_type == AVMEDIA_TYPE_ATTACHMENT && (p->codec_id == AV_CODEC_ID_TTF || p->codec_id == AV_CODEC_ID_OTF)) styled_.addFont(tag(s, "filename"), p);
       continue;
     }
     tracks_.push_back(t);
@@ -131,6 +134,7 @@ bool FileSource::select(int audio, Format& f, std::string& error) {
     return false;
   }
   AVStream* s = file_->streams[video_];
+  styled_.setVideo(s->codecpar->width, s->codecpar->height);
   if (!converter_.video(s->codecpar, av_guess_frame_rate(file_, s, nullptr), tv_, f.video, error)) return false;
   audio_ = audio >= 0 ? audio : av_find_best_stream(file_, AVMEDIA_TYPE_AUDIO, -1, video_, nullptr, 0);
   if (audio_ >= 0) {
@@ -148,7 +152,7 @@ bool FileSource::select(int audio, Format& f, std::string& error) {
     }
   }
   for (unsigned i = 0; i < file_->nb_streams; ++i)
-    file_->streams[i]->discard = int(i) == video_ || int(i) == audio_ || texts_.count(int(i)) ? AVDISCARD_DEFAULT : AVDISCARD_ALL;
+    file_->streams[i]->discard = int(i) == video_ || int(i) == audio_ || texts_.count(int(i)) || pictures_.has(int(i)) || styled_.has(int(i)) ? AVDISCARD_DEFAULT : AVDISCARD_ALL;
   converter_.flush();
   return true;
 }
@@ -167,6 +171,7 @@ void FileSource::readText(const AVPacket* p, const AVStream* s) {
 
 bool FileSource::seek(int64_t to) {
   if (avformat_seek_file(file_, -1, INT64_MIN, to + start_, to + start_, 0) < 0) return false;
+  pictures_.flush();
   converter_.flush();
   return true;
 }
@@ -179,6 +184,8 @@ Source::Read FileSource::read(std::deque<Packet>& out) {
   const int stream = packet_->stream_index;
   const AVStream* s = file_->streams[stream];
   if (texts_.count(stream)) readText(packet_, s);
+  else if (styled_.has(stream)) styled_.add(packet_, time(packet_->pts, s), av_rescale_q(packet_->duration, s->time_base, AV_TIME_BASE_Q));
+  else if (pictures_.has(stream)) pictures_.add(packet_, time(packet_->pts, s));
   else if (stream == video_) converter_.videoPacket(packet_, s->codecpar, time(packet_->pts != AV_NOPTS_VALUE ? packet_->pts : packet_->dts, s), out);
   else if (stream == audio_ && converter_.started()) converter_.audioPacket(packet_, s->codecpar, s->time_base, -start_, out);
   av_packet_unref(packet_);

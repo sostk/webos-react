@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT
 //
 // What is played: a file (FileSource) or an HLS or DASH stream (StreamSource). One thread, except
-// cancel(), textAt() and setText().
+// cancel(), textAt(), picturesAt() and setText().
 #pragma once
 #include <atomic>
 #include <memory>
 
 #include "Converter.h"
 #include "Http.h"
+#include "Pictures.h"
+#include "Styled.h"
 
 namespace direct {
 
@@ -26,7 +28,10 @@ class Source {
   virtual Read read(std::deque<Packet>& out) = 0;
   virtual void cancel() = 0;
   virtual std::string error() const = 0;
-  virtual void setText(int) {}
+  virtual void setText(int track) {
+    pictures_.select(track);
+    styled_.select(styled_.has(track) ? track : -1);
+  }
   void setSpeed(double s) { converter_.setSpeed(s); }     // both: before select()
   void setLossless(bool on) { converter_.setLossless(on); }
   virtual int64_t start() const { return 0; } // where playing begins (a live stream: near its end)
@@ -35,6 +40,10 @@ class Source {
   int64_t duration() const { return duration_; }
   int audio() const { return audio_; }
   std::string textAt(int stream, int64_t time) const { return cues_.at(stream, time); }
+  Screen picturesAt(int64_t time) {
+    Screen s = styled_.at(time);
+    return s.pictures.empty() ? pictures_.at(time) : s;
+  }
 
  protected:
   std::vector<Track> tracks_;
@@ -42,6 +51,8 @@ class Source {
   int audio_ = -1;
   Converter converter_;
   Cues cues_;
+  Pictures pictures_;
+  Styled styled_;
 };
 
 class FileSource final : public Source {
