@@ -217,7 +217,7 @@ The project is young, and APIs may change before 1.0. The main limits:
 
 - No `WebView`: a native webOS app has no browser engine to embed.
 - Reanimated runs on the JS thread, without worklets.
-- `<Video>`: no captions from inside the video stream (CEA-608/708), or subtitle tracks inside MP4 or MKV (the direct player shows text ones).
+- `<Video>`: no captions from inside the video stream (CEA-608/708), or subtitle tracks inside MP4 or MKV (the direct player shows them).
 - Expo: only the [packages listed](https://github.com/sostk/webos-react/blob/main/docs/libraries.md#expo); no Expo Go or `expo start`.
 
 [All of them](https://github.com/sostk/webos-react/blob/main/docs/limits.md).

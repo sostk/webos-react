@@ -69,7 +69,23 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
   An on-demand one is then loaded again without them, a few seconds later and without those
   subtitles; a live one fails. A stream whose `indexRange` is longer than its index (`sidx`) fails.
 - Widevine is untested. PlayReady is confirmed on one TV (webOS 6.5).
-- No CEA-608/708 captions inside the video stream, and no subtitle tracks muxed into MP4/MKV.
+- No CEA-608/708 captions inside the video stream, and no subtitle tracks muxed into MP4/MKV (the
+  [direct player](#direct-player) shows those).
+- Before webOS 5 the TV has one player: one `<Video>` at a time, and `cover` shows the whole
+  picture (no cropping).
+- A new `selectedAudioTrack` on an HLS or on-demand DASH stream loads the stream again at the same
+  position (a short gap); a live DASH stream's track can't be changed.
+
+## Direct player
+
+`@react-native-webos/direct-player`'s `<DirectVideo>`:
+
+- No DRM: a protected file or stream fails with an error; use `<Video>`.
+- Dolby Vision from webOS 4 (webOS 3 lists it, but a load that declares it never starts). Profile 7
+  plays as 8.1: its enhancement layer is dropped.
+- VP9 and AV1 only where the TV's decoder takes them.
+- No CEA-608/708 captions inside the video stream.
+- webOS 1 refuses a seek in fed media: a seek loads the media again there, which is slower.
 
 ## Audio Guidance
 
