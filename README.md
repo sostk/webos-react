@@ -112,7 +112,7 @@ import DirectVideo from '@react-native-webos/direct-player';
 | DRM | PlayReady | No: use `<Video>` |
 | Dolby Vision | Up to LG's player | webOS 4 and later; profile 7 (UHD Blu-ray) is played as 8.1 |
 | Sound | What the TV's player takes | Also DTS, TrueHD, FLAC, Opus, ... made into AC-3 or PCM |
-| Subtitles | WebVTT and SRT files, HLS renditions | The text tracks inside the file or stream |
+| Subtitles | WebVTT and SRT files, HLS renditions | Those, and the ones in the video: PGS, DVD, DVB, ASS, SRT |
 
 Its [README](packages/react-native-webos-direct-player) has the details.
 
