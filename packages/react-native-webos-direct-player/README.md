@@ -27,6 +27,21 @@ It needs react-native-webos-core 0.1.2 or later, and `"transparent": true` in th
 - **Speed**: `rate`, 0.5 to 2, with the sound's pitch kept
 - **Subtitles**: the file's text tracks (SRT, ASS without its styling, WebVTT)
 
+## Props
+
+| Prop | |
+|---|---|
+| `source` | `{uri, headers, startPosition}` (`startPosition` in milliseconds) |
+| `paused`, `resizeMode` | As on `<Video>` |
+| `rate` | Speed, 0.5 to 2 |
+| `selectedAudioTrack`, `selectedTextTrack` | `{type: 'index' \| 'language' \| 'title', value}`, or `{type: 'disabled'}` for no subtitles |
+| `subtitleStyle` | The subtitles' text style |
+| `maxHeight`, `maxBitrate` | HLS and DASH: the largest picture height, and bits a second, to play |
+| `losslessStereo`, `audioDelay` | Stereo as PCM; milliseconds the sound is held back |
+| `onLoad`, `onProgress`, `onBuffer`, `onSeek`, `onEnd`, `onError` | `onLoad` gives the duration and the tracks |
+
+To seek, call `seek(seconds)` on its ref. `directVideoSupport()` says whether the TV can play with it.
+
 ## Licence
 
 MIT. FFmpeg comes with it as a separate library under the LGPL: see [licenses](licenses/README.md).

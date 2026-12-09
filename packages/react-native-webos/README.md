@@ -17,6 +17,7 @@ no WebView.
   `Animated` with the native driver, `fetch`, `WebSocket`, `Intl`, Fast Refresh.
 - **Made for the remote**: D-pad focus, the Magic Remote, `TVFocusGuideView`, `useTVEventHandler`.
 - **The TV's own video player**: HLS, DASH, MP4, subtitles, audio languages, PlayReady.
+- **More formats**: MKV, Dolby Vision and DTS or TrueHD sound, with [`@react-native-webos/direct-player`](https://www.npmjs.com/package/@react-native-webos/direct-player).
 - **Your libraries**: React Navigation, Reanimated, SVG, Lottie, MMKV, Expo packages and more.
 - **No native toolchain**: the runtime comes prebuilt.
 
@@ -216,7 +217,7 @@ The project is young, and APIs may change before 1.0. The main limits:
 
 - No `WebView`: a native webOS app has no browser engine to embed.
 - Reanimated runs on the JS thread, without worklets.
-- No captions from inside the video stream (CEA-608/708), or subtitle tracks inside MP4 or MKV.
+- `<Video>`: no captions from inside the video stream (CEA-608/708), or subtitle tracks inside MP4 or MKV (the direct player shows text ones).
 - Expo: only the [packages listed](https://github.com/sostk/webos-react/blob/main/docs/libraries.md#expo); no Expo Go or `expo start`.
 
 [All of them](https://github.com/sostk/webos-react/blob/main/docs/limits.md).

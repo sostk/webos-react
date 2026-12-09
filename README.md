@@ -27,6 +27,7 @@ Native's own C++ core (Fabric, Yoga, TurboModules), drawn with OpenGL ES. There 
   `useTVEventHandler` and `BackHandler`, with react-native-tvos's API.
 - **TV features**: video with subtitles, audio tracks and PlayReady, the TV's on-screen keyboard, the Luna
   service bus, app lifecycle and deep links, screensaver control.
+- **MKV and Dolby Vision**: an optional [direct player](#direct-player) for files LG's own player doesn't take.
 - **Community libraries work**: React Navigation, Reanimated, Gesture Handler, react-native-svg,
   Lottie, MMKV, FlashList, AsyncStorage, NetInfo, Expo packages, and more ([list](docs/libraries.md)).
 
@@ -85,6 +86,35 @@ export default function App() {
 ```
 
 **[Read the getting started guide →](docs/getting-started.md)**
+
+## Direct player
+
+`<Video>` hands a URL to LG's own player. For more formats, add
+[`@react-native-webos/direct-player`](packages/react-native-webos-direct-player)
+[![npm](https://img.shields.io/npm/v/@react-native-webos/direct-player?color=cb3837)](https://www.npmjs.com/package/@react-native-webos/direct-player),
+which reads the video itself and feeds the TV's hardware decoders:
+
+```sh
+npm install @react-native-webos/direct-player
+```
+
+```jsx
+import {StyleSheet} from 'react-native';
+import DirectVideo from '@react-native-webos/direct-player';
+
+<DirectVideo style={StyleSheet.absoluteFill} source={{uri: 'https://example.com/film.mkv'}} />
+```
+
+| | `<Video>` | `<DirectVideo>` |
+|---|---|---|
+| Files | MP4, MOV | MKV, MP4, MPEG-TS |
+| Streams | HLS, DASH, Smooth Streaming | HLS, DASH |
+| DRM | PlayReady | No: use `<Video>` |
+| Dolby Vision | Up to LG's player | webOS 4 and later; profile 7 (UHD Blu-ray) is played as 8.1 |
+| Sound | What the TV's player takes | Also DTS, TrueHD, FLAC, Opus, ... made into AC-3 or PCM |
+| Subtitles | WebVTT and SRT files, HLS renditions | The text tracks inside the file or stream |
+
+Its [README](packages/react-native-webos-direct-player) has the details.
 
 ## Documentation
 
