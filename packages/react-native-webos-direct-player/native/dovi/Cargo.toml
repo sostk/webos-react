@@ -1,0 +1,20 @@
+# libdirectdovi.so: libdovi (the dolby_vision crate, MIT) behind one C function
+[package]
+name = "directdovi"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+dolby_vision = { version = "=3.4.0", default-features = false }
+
+[profile.release]
+panic = "abort"
+lto = true
+codegen-units = 1
+opt-level = "s"
+strip = true
