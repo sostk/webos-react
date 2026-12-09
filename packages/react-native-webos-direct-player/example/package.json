@@ -1,0 +1,23 @@
+{
+  "name": "directplayer-example",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "start": "react-native start --host 0.0.0.0",
+    "webos": "react-native run-webos",
+    "webos:dev": "react-native dev-webos",
+    "webos:log": "react-native log-webos"
+  },
+  "dependencies": {
+    "react": "^19.3.0",
+    "react-native": "0.88.1",
+    "react-native-webos-core": "^0.1.2",
+    "react-native-webos-direct-player": "file:../react-native-webos-direct-player-0.1.0.tgz"
+  },
+  "devDependencies": {
+    "@react-native-community/cli": "^21.1.0",
+    "@react-native/babel-preset": "0.88.1",
+    "@react-native/community-cli-plugin": "0.88.1",
+    "@react-native/metro-config": "0.88.1"
+  }
+}

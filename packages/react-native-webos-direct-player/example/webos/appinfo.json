@@ -1,0 +1,19 @@
+{
+  "id": "org.reactnative.directplayer",
+  "version": "0.1.0",
+  "vendor": "example",
+  "type": "native",
+  "main": "rnwebos",
+  "title": "Direct Player",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "iconColor": "#0b1016",
+  "nativeLifeCycleInterfaceVersion": 2,
+  "handlesRelaunch": true,
+  "transparent": true,
+  "requiredMemory": 120,
+  "requiredPermissions": [
+    "media.play",
+    "database.operation"
+  ]
+}
