@@ -32,7 +32,7 @@ export default function App({launchParams}) {
         source={{uri: second ? DIR + 'clip4k.mkv' : launchParams?.uri ?? CLIP, startPosition: (launchParams?.start ?? 0) * 1000}}
         rate={rate} losslessStereo={!!launchParams?.lossless} selectedAudioTrack={{type: 'index', value: audio}} selectedTextTrack={{type: 'index', value: 0}}
         onLoad={e => { log('load', JSON.stringify(e)); setLine(''); }}
-        onProgress={e => { time.current = e.currentTime; setShown(e.currentTime.toFixed(1)); if (Math.floor(e.currentTime * 4) % 8 === 0) log('time', e.currentTime); }}
+        onProgress={e => { time.current = e.currentTime; setShown(e.currentTime.toFixed(1)); if (Math.floor(e.currentTime * 4) % 8 === 0) log('time', e.currentTime, Date.now()); }}
         onBuffer={e => log('buffer', e.isBuffering)} onSeek={e => log('seek', e.seekTime)} onEnd={() => { log('end'); setLine('Ended'); }}
         onError={e => { log('error', JSON.stringify(e)); setLine(e.error.errorText); }} />
       <Text style={{position: 'absolute', left: 60, top: 40, color: '#fff', fontSize: 36}}>{line} {shown} {paused ? 'paused' : ''}</Text>
