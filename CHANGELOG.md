@@ -4,6 +4,11 @@ All notable changes to the published packages (`react-native-webos-core`, `@reac
 `@react-native-webos/template`). The project follows [semantic versioning](https://semver.org);
 before 1.0, a minor version may change APIs.
 
+## Unreleased
+
+- `<Video>`: `onProgress` also gives `playableDuration` (how far the TV's player has loaded) and
+  `seekableDuration`.
+
 ## 0.1.2
 
 - New apps: video shows (`"transparent": true` in the template's `appinfo.json`). In an app made with 0.1.1,

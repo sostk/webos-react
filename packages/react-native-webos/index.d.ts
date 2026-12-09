@@ -134,7 +134,7 @@ export interface VideoProps extends ViewProps {
   loadTimeout?: number;
   onLoad?: (e: {duration: number; naturalSize: {width: number; height: number}; audioTracks: VideoAudioTrack[]}) => void;
   onSeek?: (e: {currentTime: number; seekTime: number}) => void;
-  onProgress?: (e: {currentTime: number; duration: number}) => void;
+  onProgress?: (e: {currentTime: number; duration: number; playableDuration: number; seekableDuration: number}) => void;
   onEnd?: () => void;
   onError?: (e: {error: unknown}) => void;
   onBuffer?: (e: {isBuffering: boolean}) => void;

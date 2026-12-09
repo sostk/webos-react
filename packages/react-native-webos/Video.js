@@ -3,7 +3,7 @@
 // runtime keeps positioned over this view, with the UI cleared to transparent above it.
 //
 //   <Video source={{uri}} style={{width: 960, height: 540}} paused={false} repeat
-//          onLoad={({duration, naturalSize}) => ...} onProgress={({currentTime}) => ...}
+//          onLoad={({duration, naturalSize}) => ...} onProgress={({currentTime, playableDuration}) => ...}
 //          onEnd={...} onError={e => ...} onBuffer={({isBuffering}) => ...} ref={ref}
 //          onSeek={({currentTime, seekTime}) => ...}
 //          resizeMode="contain" | "cover" | "stretch" volume={0..1} muted rate={1}
@@ -395,7 +395,10 @@ const Video = forwardRef(function Video(props, ref) {
         if (player.current.resumeAt != null) return; // not back where it was yet
         player.current.currentTime = (event.currentTime.currentTime ?? 0) / 1000;
         setClock(player.current.currentTime, at);
-        p.onProgress?.({currentTime: player.current.currentTime, duration: player.current.duration});
+        p.onProgress?.({currentTime: player.current.currentTime, duration: player.current.duration,
+          playableDuration: Math.max(player.current.currentTime, player.current.playable ?? 0), seekableDuration: player.current.duration});
+      } else if (event.bufferRange) { // what is loaded, in whole seconds
+        player.current.playable = event.bufferRange.endTime ?? 0;
       } else if (event.seekDone) {
         const target = player.current.seekTarget;
         player.current.seekTarget = null;
@@ -569,6 +572,16 @@ const Video = forwardRef(function Video(props, ref) {
       .catch(e => latest.current.onMediaEvent?.({warning: {errorText: `setVolume: ${e.message}`}}));
   }, [mediaId, volume, muted]);
   useEffect(() => () => { if (mediaId) forgetMediaAudio(mediaId); }, [mediaId]);
+
+  // how far it has loaded: NDL passes the media server's bufferRange on only on webOS 1, so it's
+  // asked for here (webOS 2 and later send it to a subscriber, about twice a second)
+  useEffect(() => {
+    if (!mediaId) return undefined;
+    return Luna.subscribe('luna://com.webos.media/subscribe', {mediaId}, reply => {
+      const r = reply?.bufferRange;
+      if (r && r.mediaId === mediaId && typeof r.endTime === 'number') player.current.playable = r.endTime;
+    });
+  }, [mediaId]);
 
   useEffect(() => {
     if (!mediaId || (rate === 1 && !player.current.rateSet)) return;

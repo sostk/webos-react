@@ -71,7 +71,8 @@ ref.current.seek(30);
 | `selectedTextTrack` | `{type: 'system'}` (default: the TV's caption setting), `'disabled'`, `'index'`, `'language'`, `'title'` |
 | `subtitleStyle` | Font size, colours, position of the subtitles; over the TV's own caption style (size, text and background colour, edges), when the user set one; `textShadowColor`/`Offset`/`Radius` replace its edge |
 | `loadTimeout` | ms before `onError` with `'timeout'` (default 30000) |
-| `onLoad`, `onProgress`, `onSeek`, `onEnd`, `onError`, `onBuffer`, `onTextTracks`, `onTextTrackDataChanged` | Events |
+| `onProgress` | `{currentTime, duration, playableDuration, seekableDuration}` in seconds; `playableDuration`: how far the TV's player has loaded |
+| `onLoad`, `onSeek`, `onEnd`, `onError`, `onBuffer`, `onTextTracks`, `onTextTrackDataChanged` | Events |
 | Ref: `seek(seconds)`, `play()`, `pause()` | |
 
 The app's `appinfo.json` needs `"transparent": true`: the video plays under the UI. The TV's screensaver
