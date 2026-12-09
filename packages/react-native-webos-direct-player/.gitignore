@@ -1,6 +1,7 @@
 node_modules/
 build/
 native/ffmpeg/
+native/ass/
 native/dovi/target/
 *.log
 *.tgz
