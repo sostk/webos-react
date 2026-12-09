@@ -234,7 +234,8 @@ let warned = {};
 const once = (what, msg) => { if (!warned[what]) { warned[what] = true; console.warn(`react-native-svg on webOS: ${msg}`); } };
 export const ForeignObject = props => { once('foreignObject', 'ForeignObject is not drawn'); return null; };
 // Image: data: URIs and files (a bundled require('./x.png') is file:// in a release build) go to
-// ThorVG as they are; http(s) images are downloaded here and given to it as data: URIs (PNG, JPEG).
+// ThorVG as they are; http(s) images are downloaded here and given to it as data: URIs (PNG, JPEG,
+// WebP, GIF's first frame, SVG).
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 function base64(bytes) {
   let out = '';
@@ -243,6 +244,16 @@ function base64(bytes) {
     out += B64[(n >> 18) & 63] + B64[(n >> 12) & 63] + (i + 1 < bytes.length ? B64[(n >> 6) & 63] : '=') + (i + 2 < bytes.length ? B64[n & 63] : '=');
   }
   return out;
+}
+// the image's format from its first bytes
+const text = (bytes, from, to) => String.fromCharCode(...bytes.subarray(from, to));
+function imageType(bytes) {
+  if (bytes[0] === 0x89 && text(bytes, 1, 4) === 'PNG') return 'png';
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) return 'jpeg';
+  if (text(bytes, 0, 4) === 'RIFF' && text(bytes, 8, 12) === 'WEBP') return 'webp';
+  if (text(bytes, 0, 4) === 'GIF8') return 'gif';
+  const head = text(bytes, 0, Math.min(bytes.length, 1024));
+  return /^\s*(<\?xml|<!--|<!DOCTYPE svg|<svg)/i.test(head) && /<svg[\s>]/i.test(head) ? 'svg+xml' : null;
 }
 const imageData = new Map(); // uri -> data: URI, or the promise of one (the last 32 kept)
 function remoteImage(uri) {
@@ -254,8 +265,8 @@ function remoteImage(uri) {
     xhr.onload = () => {
       const bytes = new Uint8Array(xhr.response || []);
       if (xhr.status >= 400 || bytes.length < 4) return reject(new Error(`Image ${uri}: status ${xhr.status}`));
-      const type = bytes[0] === 0x89 && bytes[1] === 0x50 ? 'png' : bytes[0] === 0xff && bytes[1] === 0xd8 ? 'jpeg' : null;
-      if (!type) return reject(new Error(`Image ${uri}: only PNG and JPEG are drawn in an SVG`));
+      const type = imageType(bytes);
+      if (!type) return reject(new Error(`Image ${uri}: only PNG, JPEG, WebP, GIF and SVG are drawn in an SVG`));
       const data = `data:image/${type};base64,${base64(bytes)}`;
       imageData.set(uri, data);
       if (imageData.size > 32) imageData.delete(imageData.keys().next().value);

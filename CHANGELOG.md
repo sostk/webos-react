@@ -8,6 +8,7 @@ before 1.0, a minor version may change APIs.
 
 - `<Video>`: `onProgress` also gives `playableDuration` (how far the TV's player has loaded) and
   `seekableDuration`.
+- react-native-svg: `Image` also draws WebP, GIF (the first frame) and SVG images.
 
 ## 0.1.2
 

@@ -49,11 +49,14 @@ set(TVG "${RNW_REPO}/third_party/thorvg")
 file(GLOB tvg_sources
   "${TVG}/src/common/*.cpp" "${TVG}/src/renderer/*.cpp" "${TVG}/src/renderer/cpu_engine/*.cpp"
   "${TVG}/src/modules/lottie/*.cpp" "${TVG}/src/modules/svg/*.cpp" "${TVG}/src/modules/png/static/*.cpp" "${TVG}/src/modules/jpg/static/*.cpp"
-  "${TVG}/src/modules/raw/*.cpp" "${TVG}/src/modules/sfnt/*.cpp" "${TVG}/src/bindings/capi/*.cpp")
+  "${TVG}/src/modules/raw/*.cpp" "${TVG}/src/modules/sfnt/*.cpp" "${TVG}/src/bindings/capi/*.cpp"
+  "${TVG}/src/modules/webp/static/*.cpp" "${TVG}/src/modules/webp/static/dec/*.cpp" "${TVG}/src/modules/webp/static/dsp/*.cpp"
+  "${TVG}/src/modules/webp/static/utils/*.cpp" "${TVG}/src/modules/gif/load/*.cpp")
 add_library(thorvg SHARED ${tvg_sources})
 target_include_directories(thorvg PRIVATE "${CMAKE_CURRENT_LIST_DIR}/thorvg" "${TVG}/inc" "${TVG}/src/common"
   "${TVG}/src/renderer" "${TVG}/src/renderer/cpu_engine" "${TVG}/src/modules/lottie" "${TVG}/src/modules/svg" "${TVG}/src/modules/png/static"
-  "${TVG}/src/modules/jpg/static" "${TVG}/src/modules/raw" "${TVG}/src/modules/sfnt" "${TVG}/src/bindings/capi")
+  "${TVG}/src/modules/jpg/static" "${TVG}/src/modules/raw" "${TVG}/src/modules/sfnt" "${TVG}/src/bindings/capi"
+  "${TVG}/src/modules/webp/static" "${TVG}/src/modules/gif/load")
 target_compile_definitions(thorvg PRIVATE TVG_BUILD=1)
 target_compile_options(thorvg PRIVATE -O2 -mfpu=neon -fno-exceptions -fno-rtti -w)
 set_target_properties(thorvg PROPERTIES CXX_STANDARD 14 CXX_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON)

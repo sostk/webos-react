@@ -125,6 +125,13 @@ const tiles = [
   </>],
   ['image (https)', <Image x="10" y="10" width="80" height="80" href={{uri: 'https://picsum.photos/id/237/160/160.jpg'}}
     onLoad={() => console.log('svg image loaded')} onError={e => console.log('svg image error', e.nativeEvent.error)} />],
+  ['image (WebP)', <Image x="10" y="10" width="80" height="80" href={{uri: 'https://picsum.photos/id/237/160/160.webp'}}
+    onLoad={() => console.log('svg webp loaded')} onError={e => console.log('svg webp error', e.nativeEvent.error)} />],
+  ['image (GIF, SVG)', <>
+    <Image x="5" y="25" width="44" height="44" href="data:image/gif;base64,R0lGODdhEAAQAIEAAP94AABayAAAAAAAACwAAAAAEAAQAEAIMAABCBxIsGDBAAgTIjQoUKFChhAjSjToMCHEigsnatzI8SDGix8ZYgwAsmLHkwUDAgA7" />
+    <Image x="51" y="25" width="44" height="44" href={{uri: 'https://upload.wikimedia.org/wikipedia/commons/0/02/SVG_logo.svg'}}
+      onLoad={() => console.log('svg svg loaded')} onError={e => console.log('svg svg error', e.nativeEvent.error)} />
+  </>],
   ['currentColor', <G color="#ff6a3d"><Circle cx="50" cy="50" r="35" fill="none" stroke="currentColor" strokeWidth={10} /></G>],
   ['app component, animated', <><Circle cx="50" cy="50" r="35" stroke="#234" strokeWidth={8} fill="none" /><Spinner /></>],
 ];
