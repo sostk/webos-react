@@ -1,5 +1,5 @@
 {
-  "name": "react-native-webos-direct-player",
+  "name": "@react-native-webos/direct-player",
   "version": "0.1.0",
   "description": "A video player for react-native-webos that feeds the TV's hardware decoders itself",
   "keywords": [

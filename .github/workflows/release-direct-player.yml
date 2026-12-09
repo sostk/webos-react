@@ -1,4 +1,4 @@
-# Builds react-native-webos-direct-player from source and publishes it. It has its own version and tags.
+# Builds @react-native-webos/direct-player from source and publishes it. It has its own version and tags.
 #
 #   push a tag direct-player-v<version> (packages/react-native-webos-direct-player/scripts/release.sh does)
 #     -> build: toolchain, FFmpeg, libdovi, the native module, the pack
@@ -7,7 +7,7 @@
 #   a pull request or push to main that changes the package: the build only
 #
 # Publishes with the secret NPM_TOKEN in the "npm" environment, as release.yml does. The token must be
-# allowed to create and publish react-native-webos-direct-player.
+# allowed to create and publish @react-native-webos/direct-player.
 name: Release direct player
 on:
   push:
@@ -100,11 +100,11 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_CONFIG_PROVENANCE: ${{ github.event.repository.private == false }}
         run: |
-          name=react-native-webos-direct-player V=${GITHUB_REF_NAME#direct-player-v}
+          name=@react-native-webos/direct-player V=${GITHUB_REF_NAME#direct-player-v}
           if [ "$(npm view "$name@$V" version 2>/dev/null)" = "$V" ]; then
             echo "$name@$V is on npm already"
           else
-            npm publish "./packs/$name-$V.tgz" --access public
+            npm publish "./packs/react-native-webos-direct-player-$V.tgz" --access public
           fi
       - name: GitHub release
         env:
@@ -112,4 +112,4 @@ jobs:
         run: |
           V=${GITHUB_REF_NAME#direct-player-v}
           awk -v v="## $V" '$0 == v {on = 1; next} on && /^## / {exit} on' packages/react-native-webos-direct-player/CHANGELOG.md > notes.md
-          gh release create "$GITHUB_REF_NAME" packs/* --verify-tag --latest=false --title "react-native-webos-direct-player $V" --notes-file notes.md
+          gh release create "$GITHUB_REF_NAME" packs/* --verify-tag --latest=false --title "@react-native-webos/direct-player $V" --notes-file notes.md

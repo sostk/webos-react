@@ -2,7 +2,7 @@
 import React, {useRef, useState} from 'react';
 import {StyleSheet, Text, View} from 'react-native';
 import {useTVEventHandler} from 'react-native-webos-core';
-import DirectVideo from 'react-native-webos-direct-player';
+import DirectVideo from '@react-native-webos/direct-player';
 
 const DIR = 'file:///media/developer/apps/usr/palm/applications/org.reactnative.directplayer/';
 const CLIP = 'file:///media/developer/apps/usr/palm/applications/org.reactnative.directplayer/clip.mkv';
