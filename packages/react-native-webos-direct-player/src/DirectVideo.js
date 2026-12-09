@@ -60,7 +60,7 @@ const DirectVideo = forwardRef(function DirectVideo(
   const [text, setText] = useState('');
   const [active, setActive] = useState(AppState.currentState !== 'background');
   const props = useRef();
-  props.current = {paused, active, onLoad, onProgress, onEnd, onError, onBuffer, onSeek, progressUpdateInterval};
+  props.current = {paused, active, rate, onLoad, onProgress, onEnd, onError, onBuffer, onSeek, progressUpdateInterval};
   const uri = source?.uri;
   const headers = JSON.stringify(source?.headers ?? {});
   const start = useRef(0);
@@ -104,6 +104,7 @@ const DirectVideo = forwardRef(function DirectVideo(
         const of = type => all.filter(t => t.type === type).map((t, index) => ({...t, stream: t.index, index}));
         const found = {video: of('video'), audio: of('audio'), text: of('text').filter(t => t.shown).map((t, index) => ({...t, index}))};
         setTracks(found);
+        Native.setSpeed(id, p.rate);
         if (start.current > 0) Native.seek(id, start.current);
         if (!p.paused && p.active) Native.play(id);
         p.onLoad?.({duration: s.duration ?? 0, currentTime: start.current, naturalSize: {width: found.video[0]?.width ?? 0, height: found.video[0]?.height ?? 0},
