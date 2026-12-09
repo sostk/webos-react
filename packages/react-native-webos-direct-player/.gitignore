@@ -5,3 +5,4 @@ native/dovi/target/
 *.log
 *.tgz
 example/webos/*.mkv
+webos/modules/
