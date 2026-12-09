@@ -1,4 +1,5 @@
 #include "LottieRenderer.h"
+#include "DotLottie.h"
 #include "../components/lottie/LottieAnimationView.h"
 #include <dlfcn.h>
 #include <algorithm>
@@ -119,16 +120,13 @@ void LottieRenderer::load(View& v) {
     if (v.emitter) v.emitter->onAnimationFailure(g_libError);
     return;
   }
-  if (v.source.rfind("dotlottie:", 0) == 0) {
-    finishLoad(v, "", "lottie-react-native on webOS: .lottie files are not supported, use the animation's .json");
-    return;
-  }
-  if (v.source.rfind("url:", 0) != 0 && v.source.rfind("name:", 0) != 0) {
+  const bool isDot = v.source.rfind("dotlottie:", 0) == 0; // a .lottie file: fetched as a URL is, unpacked in finishLoad
+  if (!isDot && v.source.rfind("url:", 0) != 0 && v.source.rfind("name:", 0) != 0) {
     finishLoad(v, v.source, "");
     return;
   }
   bool isName = v.source.rfind("name:", 0) == 0;
-  std::string uri = v.source.substr(isName ? 5 : 4);
+  std::string uri = v.source.substr(isDot ? 10 : isName ? 5 : 4);
   if (uri.rfind("http://", 0) == 0 || uri.rfind("https://", 0) == 0) {
     static auto client = getHttpClientFactory()();
     auto body = std::make_shared<std::string>();
@@ -194,7 +192,9 @@ std::string LottieRenderer::buildPicture(View& v) {
 void LottieRenderer::finishLoad(View& v, const std::string& json, const std::string& error) {
   std::string why = error;
   if (why.empty()) {
-    v.json = json;
+    v.json = v.source.rfind("dotlottie:", 0) == 0 ? dotLottieToJson(json, "", &why) : json;
+  }
+  if (why.empty()) {
     why = buildPicture(v);
   }
   if (why.empty()) {

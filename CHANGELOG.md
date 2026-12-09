@@ -12,6 +12,8 @@ before 1.0, a minor version may change APIs.
 - Magic Remote: a click on a `TextInput` opens the TV's keyboard, as OK does; an arrow key hides
   the pointer, as elsewhere on the TV (webOS 3 and later).
 - `aria-live` on `Text` is followed by Audio Guidance, as on a `View`.
+- lottie-react-native: `.lottie` files play (their first animation, with its images). Add
+  `'lottie'` to Metro's `assetExts`, as lottie-react-native asks on every platform.
 
 ## 0.1.2
 

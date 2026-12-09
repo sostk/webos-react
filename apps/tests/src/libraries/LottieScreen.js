@@ -1,7 +1,7 @@
 // {"screen":"lottie"}: lottie-react-native colorFilters. One animation (a "Circle" shape layer with
 // a "Body" group: "Fill" and "Outline"; a "Backdrop" solid layer; "Badge A" and "Badge B", two uses
 // of one precomp whose "Dot" has a gradient "Grad") under different filters; the last view's
-// filters change after 3 s.
+// filters change after 3 s. Then two .lottie files, playing.
 import React, {useEffect, useState} from 'react';
 import {Text, View} from 'react-native';
 import LottieView from 'lottie-react-native';
@@ -37,6 +37,12 @@ const CASES = [
   ['*.Body.Fill -> purple, nothing', [{keypath: '*.Body.Fill', color: '#9c27b0'}, {keypath: 'Nothing', color: 'red'}]],
 ];
 
+// .lottie files (zips): v1 (animations/, images/, deflated) and v2 (a/, i/, the image stored)
+const DOT = [
+  ['.lottie v1 (spinning picture)', require('./assets/spin-v1.lottie')],
+  ['.lottie v2 (spinning picture)', require('./assets/spin-v2.lottie')],
+];
+
 function Case({label, filters}) {
   return (
     <View style={{alignItems: 'center', margin: 12}}>
@@ -59,6 +65,14 @@ export default function LottieScreen() {
     <View style={{flex: 1, backgroundColor: '#0b1016', padding: 30, flexDirection: 'row', flexWrap: 'wrap'}}>
       {CASES.map(([label, filters]) => <Case key={label} label={label} filters={filters} />)}
       <Case label={later ? 'changed: Fill cyan, Badge B pink' : 'changes in 3 s'} filters={later} />
+      {DOT.map(([label, source]) => (
+        <View key={label} style={{alignItems: 'center', margin: 12}}>
+          <LottieView source={source} autoPlay loop style={{width: 400, height: 240}}
+            onAnimationLoaded={() => console.log('LOTTIE loaded', label)}
+            onAnimationFailure={e => console.log('LOTTIE failed', label, e)} />
+          <Text style={{color: '#cdd6e0', fontSize: 22, marginTop: 6}}>{label}</Text>
+        </View>
+      ))}
     </View>
   );
 }

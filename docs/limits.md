@@ -55,7 +55,9 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
 ## Lottie
 
 - Text filters (`textFiltersAndroid/IOS`), expressions (ThorVG's JerryScript left out), image
-  assets in a folder (`imageAssetsFolder`), `.lottie` (zip) files.
+  assets in a folder (`imageAssetsFolder`).
+- A `.lottie` file plays its first animation (the manifest's first); its theming, state machines
+  and other animations are not used.
 - `colorFilters` don't recolour text layers or image layers. A change of filters parses and
   loads the animation again (fine for occasional theme changes, not every frame).
 
