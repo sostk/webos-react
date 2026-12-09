@@ -56,6 +56,9 @@ class SDLWindow {
   void setLifecycleHandler(std::function<void(Lifecycle)> h) { onLifecycle_ = std::move(h); }
   // From any thread: bring the window to the front at the next pump (a relaunch)
   static void requestRaise();
+  // The Magic Remote's pointer: hide it, as the TV does when an arrow key is pressed (it comes back
+  // when the remote moves). LG's SDL_webOSCursorVisibility, from webOS 3; a no-op before it.
+  static void hideCursor();
   // Video plane: the compositor treats the UI surface as opaque unless its opaque region is
   // cleared; call before each swap while video is on screen (Wayland set_opaque_region(NULL)).
   void clearOpaqueRegion();

@@ -720,7 +720,13 @@ int main(int argc, char** argv) {
       gl->focus().forgetPress();
       SDL_SetModState(KMOD_NONE); // a Shift/Ctrl held across it would stick the same way
     };
+    bool pointerShown = false; // the pointer is on screen (the TV's reports, else it moved since an arrow hid it)
     auto onKey = [&](const rnwebos::RemoteKey& k) {
+      // LG's SDL reports the pointer appearing and going as scancodes 484/485 (webOS 3+)
+      if (!k.webCode && (k.webosCode == 484 || k.webosCode == 485)) {
+        if (k.pressed) pointerShown = k.webosCode == 484;
+        return;
+      }
       const uint32_t code = rnwebos::webKeyCode(k); // the web key code (37 left ... 461 BACK, 415 Play)
       std::printf("[key] code=%u sym=%d -> %u %s%s\n", k.webosCode, k.sym, code, k.pressed ? "down" : "up",
                   k.repeat ? " repeat" : "");
@@ -730,6 +736,11 @@ int main(int argc, char** argv) {
           std::printf("[key] %u ignored: %s of a key pressed before focus was lost\n", code, k.pressed ? "repeat" : "up");
           return;
         }
+      }
+      // an arrow hides the Magic Remote's pointer, as everywhere else on the TV (moving it shows it again)
+      if (k.pressed && code >= 37 && code <= 40 && pointerShown) {
+        pointerShown = false;
+        rnwebos::SDLWindow::hideCursor();
       }
       if (code == 13 && !k.pressed) gl->focus().pressOut(); // ends a press that OK started, if any
       if (!k.pressed && jsHeldKeys.count(code)) { // the up JS waits for, whoever owns the remote now
@@ -779,6 +790,7 @@ int main(int argc, char** argv) {
     // Magic Remote: hovering focuses (LG convention), click = OK on what is under the pointer,
     // wheel scrolls the ScrollView under the pointer. Window pixels -> RN points via scale.
     auto onPointer = [&](const rnwebos::PointerEvent& p) {
+      if (p.kind == rnwebos::PointerEvent::Kind::Move) pointerShown = true;
       if (gl->dialog().isOpen()) { // modal: the pointer chooses among its buttons (OK is a click then)
         using K = rnwebos::PointerEvent::Kind;
         if ((p.kind == K::Move || p.kind == K::Up) && gl->dialog().onPointer(p.x / scale, p.y / scale, p.kind == K::Up))

@@ -311,6 +311,14 @@ uint32_t webKeyCode(const RemoteKey& k) {
   return 0;
 }
 
+void SDLWindow::hideCursor() {
+  using Fn = SDL_bool (*)(SDL_bool);
+  static auto fn = reinterpret_cast<Fn>(dlsym(RTLD_DEFAULT, "SDL_webOSCursorVisibility"));
+  // its return value isn't a result (LG's SDL on webOS 6 doesn't set it): it asks the compositor
+  if (fn) fn(SDL_FALSE);
+  std::printf("[pointer] hide%s\n", fn ? "" : ": not in this SDL");
+}
+
 void SDLWindow::requestRaise() {
   if (!g_raiseEvent) return;
   SDL_Event e{};
