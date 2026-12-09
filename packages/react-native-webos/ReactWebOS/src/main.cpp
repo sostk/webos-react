@@ -791,7 +791,8 @@ int main(int argc, char** argv) {
         case rnwebos::PointerEvent::Kind::Down: break;
         case rnwebos::PointerEvent::Kind::Up:
           if (gl->isEditing() && gl->placeCaretAt(pt)) break; // a click in the edited field: the caret goes there
-          if (gl->focus().focusAt(pt)) { // a click: a whole press
+          // a click: on a TextInput it opens the keyboard, as OK does; else a whole press
+          if (gl->focus().focusAt(pt) && !gl->beginEditingFocused()) {
             gl->focus().pressIn();
             gl->focus().pressOut();
             gl->focus().activate();
