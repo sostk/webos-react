@@ -18,6 +18,7 @@ LottieAnimationViewProps::LottieAnimationViewProps(const PropsParserContext& c, 
       sourceURL(convertRawProp(c, r, "sourceURL", s.sourceURL, std::string())),
       sourceName(convertRawProp(c, r, "sourceName", s.sourceName, std::string())),
       sourceDotLottieURI(convertRawProp(c, r, "sourceDotLottieURI", s.sourceDotLottieURI, std::string())),
+      imageAssetsFolder(convertRawProp(c, r, "imageAssetsFolder", s.imageAssetsFolder, std::string())),
       resizeMode(convertRawProp(c, r, "resizeMode", s.resizeMode, std::string("contain"))),
       progress(convertRawProp(c, r, "progress", s.progress, Float(0))),
       speed(convertRawProp(c, r, "speed", s.speed, Float(1))),
@@ -34,6 +35,7 @@ void LottieAnimationViewProps::setProp(const PropsParserContext& context, RawPro
     RAW_SET_PROP_SWITCH_CASE_BASIC(sourceURL);
     RAW_SET_PROP_SWITCH_CASE_BASIC(sourceName);
     RAW_SET_PROP_SWITCH_CASE_BASIC(sourceDotLottieURI);
+    RAW_SET_PROP_SWITCH_CASE_BASIC(imageAssetsFolder);
     RAW_SET_PROP_SWITCH_CASE_BASIC(resizeMode);
     RAW_SET_PROP_SWITCH_CASE_BASIC(progress);
     RAW_SET_PROP_SWITCH_CASE_BASIC(speed);

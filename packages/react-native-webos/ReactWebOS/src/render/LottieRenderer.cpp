@@ -31,6 +31,8 @@ struct LottieRenderer::View {
   std::vector<LottieColorFilterProp> colorFilters;
   std::shared_ptr<const LottieAnimationViewEventEmitter> emitter;
   std::string source;      // what is loaded (or loading): the JSON, or "url:..."/"name:..."
+  std::string imageFolder; // imageAssetsFolder
+  std::string fileDir;     // the folder of the file the animation came from, for its images
   uint64_t loadId = 0;
   bool loaded = false;
   Tvg_Animation anim = nullptr;
@@ -95,7 +97,9 @@ void LottieRenderer::sync(const std::vector<Mounted>& mounted) {
                          : !p.sourceDotLottieURI.empty() ? "dotlottie:" + p.sourceDotLottieURI : "";
     const bool filtersChanged = p.colorFilters != v.colorFilters;
     v.colorFilters = p.colorFilters;
-    if (source != v.source) {
+    const bool folderChanged = p.imageAssetsFolder != v.imageFolder;
+    v.imageFolder = p.imageAssetsFolder;
+    if (source != v.source || (folderChanged && !source.empty())) {
       v.source = source;
       load(v);
     } else if (filtersChanged && v.loaded) {
@@ -115,6 +119,7 @@ void LottieRenderer::load(View& v) {
   v.playing = false;
   v.autoPlayed = false;
   v.loadId = ++nextLoadId_;
+  v.fileDir.clear();
   if (v.source.empty()) return;
   if (!loadLibrary()) {
     if (v.emitter) v.emitter->onAnimationFailure(g_libError);
@@ -152,6 +157,7 @@ void LottieRenderer::load(View& v) {
   if (!path.empty() && path[0] != '/') path = appDir_ + "/" + path;
   auto endsWith = [](const std::string& a, const char* b) { size_t n = std::strlen(b); return a.size() >= n && a.compare(a.size() - n, n, b) == 0; };
   if (isName && !endsWith(path, ".json")) path += ".json";
+  v.fileDir = path.substr(0, path.rfind('/') + 1);
   std::ifstream f(path, std::ios::binary);
   if (!f) {
     finishLoad(v, "", "cannot open " + path);
@@ -189,10 +195,34 @@ std::string LottieRenderer::buildPicture(View& v) {
   return "";
 }
 
+// Image assets that name files, put inline (ThorVG would look for them on its own, relative to
+// nothing): imageAssetsFolder/<name> first (Android's way: a folder in the app), then <folder the
+// animation came from>/<"u"><name> (iOS's), then the app's <"u"><name>. Not for animations from http(s).
+std::string LottieRenderer::inlineImages(const View& v, const std::string& json, std::string* error) {
+  std::string folder = v.imageFolder;
+  if (folder.rfind("file://", 0) == 0) folder = folder.substr(7);
+  if (!folder.empty() && folder[0] != '/') folder = appDir_ + "/" + folder;
+  if (!folder.empty() && folder.back() != '/') folder += '/';
+  const std::string fileDir = v.fileDir, appDir = appDir_ + "/";
+  return inlineLottieImages(json, [&](const std::string& dir, const std::string& file, std::string* bytes) {
+    for (const std::string& path : {folder.empty() ? std::string() : folder + file,
+                                    fileDir.empty() ? std::string() : fileDir + dir + file, appDir + dir + file}) {
+      if (path.empty()) continue;
+      std::ifstream f(path, std::ios::binary);
+      if (!f) continue;
+      std::stringstream ss;
+      ss << f.rdbuf();
+      *bytes = ss.str();
+      return true;
+    }
+    return false;
+  }, error, !folder.empty());
+}
+
 void LottieRenderer::finishLoad(View& v, const std::string& json, const std::string& error) {
   std::string why = error;
   if (why.empty()) {
-    v.json = v.source.rfind("dotlottie:", 0) == 0 ? dotLottieToJson(json, "", &why) : json;
+    v.json = v.source.rfind("dotlottie:", 0) == 0 ? dotLottieToJson(json, "", &why) : inlineImages(v, json, &why);
   }
   if (why.empty()) {
     why = buildPicture(v);

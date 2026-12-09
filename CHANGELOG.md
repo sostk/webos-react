@@ -14,6 +14,8 @@ before 1.0, a minor version may change APIs.
 - `aria-live` on `Text` is followed by Audio Guidance, as on a `View`.
 - lottie-react-native: `.lottie` files play (their first animation, with its images). Add
   `'lottie'` to Metro's `assetExts`, as lottie-react-native asks on every platform.
+- lottie-react-native: image files are drawn, from `imageAssetsFolder` (a folder in the app's
+  `webos/`) or beside the animation's file.
 
 ## 0.1.2
 

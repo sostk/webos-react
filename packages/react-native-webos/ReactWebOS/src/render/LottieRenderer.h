@@ -54,6 +54,7 @@ class LottieRenderer {
   void load(View& v);
   void finishLoad(View& v, const std::string& json, const std::string& error);
   std::string buildPicture(View& v);
+  std::string inlineImages(const View& v, const std::string& json, std::string* error);
   void startPlay(View& v, float from, float to);
   std::string appDir_;
   std::unordered_map<facebook::react::Tag, std::unique_ptr<View>> views_;

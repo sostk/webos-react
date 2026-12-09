@@ -27,6 +27,7 @@ class LottieAnimationViewProps final : public ViewProps {
   std::string sourceURL;          // http(s)://, file:// or a path in the app
   std::string sourceName;         // a file name in the app's bundle (iOS/Android assets)
   std::string sourceDotLottieURI; // .lottie (zip): render/DotLottie.h
+  std::string imageAssetsFolder;  // where image assets are (in the app, else a path): images/<name>
   std::string resizeMode{"contain"}; // contain | cover | center
   Float progress{0};
   Float speed{1};

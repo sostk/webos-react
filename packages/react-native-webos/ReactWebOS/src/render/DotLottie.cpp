@@ -5,6 +5,7 @@
 #include <zlib.h>
 
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <map>
 
@@ -140,24 +141,43 @@ std::string dotLottieToJson(const std::string& zip, const std::string& animation
     return "";
   }
   // its images, put inline (ThorVG reads data: URIs; a path would be looked for on disk)
+  return inlineLottieImages(json, [&](const std::string& dir, const std::string& file, std::string* bytes) {
+    bool ok = read(dir + file, bytes) || read("images/" + file, bytes) || read("i/" + file, bytes);
+    if (!ok)
+      for (auto& [name, e] : entries)
+        if (endsWith(name, "/" + file) && readEntry(zip, e, bytes, error)) { ok = true; break; }
+    error->clear();
+    return ok;
+  }, error, true);
+}
+
+std::string inlineLottieImages(const std::string& json, const ImageReader& read, std::string* error, bool always) {
+  // a quick look first, so animations without image files aren't parsed twice: a non-empty "u"
+  bool files = always;
+  for (size_t at = json.find("\"u\""); at != std::string::npos && !files; at = json.find("\"u\"", at + 3)) {
+    size_t k = at + 3;
+    while (k < json.size() && (json[k] == ' ' || json[k] == ':' || json[k] == '\n' || json[k] == '\t')) k++;
+    files = k + 1 < json.size() && json[k] == '"' && json[k + 1] != '"';
+  }
+  if (!files) return json;
   folly::dynamic anim;
-  try { anim = folly::parseJson(json); } catch (...) { *error = "the .lottie file's animation is not JSON"; return ""; }
+  try { anim = folly::parseJson(json); } catch (...) { *error = "the animation is not JSON"; return ""; }
   auto* assets = anim.get_ptr("assets");
   bool changed = false;
   if (assets && assets->isArray())
     for (auto& a : *assets) {
       auto* p = a.get_ptr("p");
       if (!p || !p->isString() || a.get_ptr("layers")) continue;
+      if (auto* e = a.get_ptr("e"); e && e->isInt() && e->asInt() == 1) continue; // embedded already
       std::string file = p->asString(), dir = a.get_ptr("u") && a["u"].isString() ? a["u"].asString() : "";
       if (file.rfind("data:", 0) == 0) continue;
       while (!dir.empty() && dir[0] == '/') dir.erase(0, 1);
+      if (!dir.empty() && dir.back() != '/') dir += '/';
       std::string bytes;
-      bool ok = read(dir + file, &bytes) || read("images/" + file, &bytes) || read("i/" + file, &bytes);
-      if (!ok)
-        for (auto& [name, e] : entries)
-          if (endsWith(name, "/" + file) && readEntry(zip, e, &bytes, error)) { ok = true; break; }
-      error->clear();
-      if (!ok) continue; // drawn without it, as a missing image is elsewhere
+      if (!read(dir, file, &bytes)) {
+        std::printf("[lottie] image not found: %s%s\n", dir.c_str(), file.c_str());
+        continue; // drawn without it, as a missing image is elsewhere
+      }
       a["p"] = "data:" + mimeOf(bytes, file) + ";base64," + base64(bytes);
       a["u"] = "";
       a["e"] = 1;
