@@ -1,0 +1,25 @@
+# react-native-webos-direct-player
+
+A video player for [react-native-webos](https://github.com/sostk/webos-react) apps on LG TVs. It reads
+the file itself and feeds the TV's hardware decoders, instead of handing a URL to LG's player.
+
+```jsx
+import DirectVideo from 'react-native-webos-direct-player';
+
+<DirectVideo style={StyleSheet.absoluteFill} source={{uri: 'https://example.com/film.mkv'}}
+  onError={e => console.warn(e.error.errorText)} />
+```
+
+- **Files**: MKV, MP4, MPEG-TS, over HTTP(S) or on the TV
+- **Streams**: HLS and DASH, live too; the picture's size follows the connection (`maxHeight`, `maxBitrate`).
+  Not ones with DRM: use react-native-webos's `<Video>`
+- **Picture**: H.264, HEVC, and VP9 or AV1 where the TV decodes them; HDR10, HLG, Dolby Vision. Profile 7
+  (UHD Blu-ray) is played as 8.1
+- **Sound**: AAC, AC-3 and E-AC-3 as they are; FLAC, Opus, Vorbis, MP3, DTS, TrueHD and PCM as AC-3, or
+  in stereo as 16-bit PCM (`losslessStereo`; if it is out of step, `audioDelay`)
+- **Speed**: `rate`, 0.5 to 2, with the sound's pitch kept
+- **Subtitles**: the file's text tracks (SRT, ASS without its styling, WebVTT)
+
+## Licence
+
+MIT. FFmpeg comes with it as a separate library under the LGPL: see [licenses](licenses/README.md).
