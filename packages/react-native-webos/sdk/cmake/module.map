@@ -1,4 +1,4 @@
 {
-  global: rnw_native_modules;
+  global: rnw_native_modules; rnw_media_source_player;
   local: *;
 };

@@ -18,6 +18,7 @@
 #include <vector>
 #include <folly/dynamic.h>
 #include <react/renderer/core/ReactPrimitives.h>
+#include <react-native-webos/MediaSourcePlayer.h>
 #include <react-native-webos/WebViewEngine.h>
 #include "GLPainter.h"
 
@@ -35,6 +36,9 @@ class WebViewRenderer {
   WebViewRenderer();
   ~WebViewRenderer();
   void setAppDir(const std::string& dir) { appDir_ = dir; }
+  // The direct player's MediaSource player, if the app has it (else null). Any thread.
+  const rnw_msp_api* mediaSource();
+  struct MediaCommand; // what a page asks of a player
   void setPointScale(float scale) { pointScale_ = scale; } // drawable pixels per point
 
   // After a mount: the WebViews mounted, their props and size (points).
@@ -92,7 +96,6 @@ class WebViewRenderer {
   void close(View& v);
 
   // media in pages (UI thread)
-  struct MediaCommand; // what a page asks of a player
   struct Dropped {     // a player left while loading, freed once it has loaded or failed
     int slot;
     std::string windowId;
@@ -108,6 +111,10 @@ class WebViewRenderer {
   bool mediaEvents(View& v, Player& pl);
   void placeWindow(const Player& pl);
   void keepAwake(bool playing, double now);
+  bool mediaSourceState(View& v, Player& pl);
+  std::mutex mediaSourceMutex_;
+  bool mediaSourceLooked_ = false;
+  const rnw_msp_api* mediaSource_ = nullptr;
   std::vector<Dropped> dropped_;
   double nextAwake_ = 0;
   std::string screenSaverTimer_; // under fontMutex_

@@ -7,6 +7,7 @@
 #include "../platform/HttpsBridge.h"
 #include "../platform/Idna.h"
 #include "../platform/VideoPlane.h"
+#include <react-native-webos/MediaSourcePlayer.h>
 #include "../text/FontManager.h"
 #include "JpegDecoder.h"
 #include <stb_image.h>
@@ -72,6 +73,10 @@ struct WebViewRenderer::MediaCommand {
   std::string url, headers;
   bool video, autoplay, muted;
   double seconds, volume, rate;
+  int buffer = 0;          // MediaSource
+  bool init = false, ended = false;
+  double end = 0;
+  std::string bytes;
 };
 
 struct WebViewRenderer::View {
@@ -128,6 +133,8 @@ struct WebViewRenderer::Player {
   int slot = -1;
   std::string windowId, mediaId;
   std::shared_ptr<Inbox> inbox = std::make_shared<Inbox>();
+  rnw_msp* msp = nullptr; // a MediaSource: played by the direct player instead of NDL
+  double reportedAt = -1; // (a MediaSource's) position last reported
   bool started = false, loaded = false, settled = false;
   bool wantPlay = false;
   double startAt = -1; // a seek before it had loaded
@@ -228,10 +235,21 @@ static void hostInvalidate(void* user) { viewOf(user).dirty = true; }
 
 static void hostMedia(void* user, const rnw_webview_media* m) {
   auto& v = viewOf(user);
+  WebViewRenderer::MediaCommand c{m->command, m->id, m->url ? m->url : "", m->headers ? m->headers : "", m->video != 0,
+                                  m->autoplay != 0, m->muted != 0, m->seconds, m->volume, m->rate};
+  c.buffer = m->buffer;
+  c.init = m->init != 0;
+  c.ended = m->ended != 0;
+  c.end = m->end;
+  if (m->command == RNW_WEBVIEW_MEDIA_MSE_APPEND && m->bytes) c.bytes.assign(reinterpret_cast<const char*>(m->bytes), m->length);
   std::lock_guard lock(v.mutex);
-  v.mediaCommands.push_back({m->command, m->id, m->url ? m->url : "", m->headers ? m->headers : "", m->video != 0,
-                             m->autoplay != 0, m->muted != 0, m->seconds, m->volume, m->rate});
+  v.mediaCommands.push_back(std::move(c));
   v.dirty = true;
+}
+
+static int hostMseSupported(void* user, const char* mime) {
+  const rnw_msp_api* api = viewOf(user).renderer->mediaSource();
+  return api && mime && api->supported(mime) ? 1 : 0;
 }
 
 static void hostEvent(void* user, const char* type, const char* json) {
@@ -449,7 +467,7 @@ void WebViewRenderer::apply(View& v, const WebOSWebViewProps& p, float width, fl
   if (!v.page) {
     if (cssW <= 0 || cssH <= 0 || !loadLibrary()) return;
     v.host = {&v, hostFontOpen, hostFontWidth, hostImageDecode, hostInvalidate, hostEvent, hostShouldNavigate,
-              hostIdnaToAscii, hostHttp, hostMedia};
+              hostIdnaToAscii, hostHttp, hostMedia, hostMseSupported};
     // cookies and localStorage kept in the app's data folder (none in incognito)
     std::string dataDir;
     if (!p.incognito)
@@ -597,7 +615,7 @@ bool WebViewRenderer::tick() {
     for (const auto& [type, json] : events) deliver(*v, type, json);
     for (const auto& c : commands) mediaCommand(*v, c);
     for (auto& [id, pl] : v->players) {
-      if (mediaEvents(*v, *pl)) draw = true;
+      if (pl->msp ? mediaSourceState(*v, *pl) : mediaEvents(*v, *pl)) draw = true;
       for (auto it = pl->replaceAt.begin(); it != pl->replaceAt.end();) {
         if (now < *it) { ++it; continue; }
         placeWindow(*pl);
@@ -655,10 +673,63 @@ void WebViewRenderer::mediaCommand(View& v, const MediaCommand& c) {
       }
       break;
     }
+    case RNW_WEBVIEW_MEDIA_MSE_OPEN: {
+      if (pl) stopPlayer(*pl);
+      auto fresh = std::make_unique<Player>();
+      fresh->id = c.id;
+      fresh->video = c.video;
+      fresh->started = true;
+      fresh->wantPlay = c.autoplay;
+      if (pl) {
+        fresh->volume = pl->volume;
+        fresh->muted = pl->muted;
+        fresh->rate = pl->rate;
+      }
+      pl = fresh.get();
+      v.players[c.id] = std::move(fresh);
+      const rnw_msp_api* api = mediaSource();
+      if (api) {
+        if (pl->video) pl->windowId = VideoPlane::createWindow();
+        pl->msp = api->create(pl->windowId.c_str());
+      }
+      if (!pl->msp) {
+        VideoPlane::releaseWindow(pl->windowId);
+        pl->windowId.clear();
+        pl->phase = RNW_WEBVIEW_MEDIA_ERROR;
+        pl->error = "MediaSource needs @react-native-webos/direct-player";
+        report(v, *pl);
+        break;
+      }
+      std::printf("[webview] media %d: MediaSource (%s)\n", pl->id, pl->video ? "video" : "audio");
+      if (pl->rate != 1) api->set_speed(pl->msp, pl->rate);
+      if (pl->wantPlay) api->play(pl->msp);
+      break;
+    }
+    case RNW_WEBVIEW_MEDIA_MSE_BUFFER:
+      if (pl && pl->msp) mediaSource()->add_buffer(pl->msp, c.url.c_str());
+      break;
+    case RNW_WEBVIEW_MEDIA_MSE_APPEND:
+      if (pl && pl->msp)
+        mediaSource()->append(pl->msp, c.buffer, c.init ? 1 : 0, c.seconds, c.end,
+                              reinterpret_cast<const uint8_t*>(c.bytes.data()), c.bytes.size());
+      break;
+    case RNW_WEBVIEW_MEDIA_MSE_REMOVE:
+      if (pl && pl->msp) mediaSource()->remove(pl->msp, c.buffer, c.seconds, c.end);
+      break;
+    case RNW_WEBVIEW_MEDIA_MSE_DURATION:
+      if (pl && pl->msp) {
+        mediaSource()->set_duration(pl->msp, c.seconds);
+        pl->duration = c.seconds;
+      }
+      break;
+    case RNW_WEBVIEW_MEDIA_MSE_END:
+      if (pl && pl->msp) mediaSource()->end_of_stream(pl->msp, c.ended ? 1 : 0);
+      break;
     case RNW_WEBVIEW_MEDIA_PLAY:
       if (!pl) break;
       pl->wantPlay = true;
-      if (!pl->started) startPlayer(v, *pl);
+      if (pl->msp) mediaSource()->play(pl->msp);
+      else if (!pl->started) startPlayer(v, *pl);
       else if (pl->loaded && NativeMedia::play(pl->slot)) {
         pl->phase = RNW_WEBVIEW_MEDIA_PLAYING;
         report(v, *pl);
@@ -667,13 +738,19 @@ void WebViewRenderer::mediaCommand(View& v, const MediaCommand& c) {
     case RNW_WEBVIEW_MEDIA_PAUSE:
       if (!pl) break;
       pl->wantPlay = false;
-      if (pl->loaded && NativeMedia::pause(pl->slot)) {
+      if (pl->msp) mediaSource()->pause(pl->msp);
+      else if (pl->loaded && NativeMedia::pause(pl->slot)) {
         pl->phase = RNW_WEBVIEW_MEDIA_PAUSED;
         report(v, *pl);
       }
       break;
     case RNW_WEBVIEW_MEDIA_SEEK:
       if (!pl) break;
+      if (pl->msp) {
+        mediaSource()->seek(pl->msp, c.seconds);
+        pl->position = c.seconds;
+        break;
+      }
       if (!pl->loaded) {
         pl->startAt = c.seconds;
         break;
@@ -694,7 +771,8 @@ void WebViewRenderer::mediaCommand(View& v, const MediaCommand& c) {
     case RNW_WEBVIEW_MEDIA_RATE:
       if (!pl) break;
       pl->rate = c.rate;
-      applyRate(*pl);
+      if (pl->msp) mediaSource()->set_speed(pl->msp, c.rate);
+      else applyRate(*pl);
       break;
     case RNW_WEBVIEW_MEDIA_UNLOAD:
       if (!pl) break;
@@ -766,6 +844,13 @@ void WebViewRenderer::startPlayer(View& v, Player& pl) {
 }
 
 void WebViewRenderer::stopPlayer(Player& pl) {
+  if (pl.msp) {
+    mediaSource()->destroy(pl.msp); // (waits for the decoder on a thread of its own)
+    pl.msp = nullptr;
+    VideoPlane::releaseWindow(pl.windowId);
+    pl.windowId.clear();
+    return;
+  }
   if (pl.slot < 0) return;
   if (NativeMedia::unload(pl.slot) || pl.settled) {
     NativeMedia::release(pl.slot);
@@ -896,10 +981,61 @@ bool WebViewRenderer::mediaEvents(View& v, Player& pl) {
   return resized;
 }
 
+// The direct player, when the app has it (lib/modules/libdirectplayer.so, loaded at start): it plays
+// pages' MediaSource. Any thread.
+const rnw_msp_api* WebViewRenderer::mediaSource() {
+  std::lock_guard lock(mediaSourceMutex_); // (std::call_once here hung the page's engine thread on webOS 6)
+  if (!mediaSourceLooked_) {
+    mediaSourceLooked_ = true;
+    void* lib = dlopen((appDir_ + "/lib/modules/libdirectplayer.so").c_str(), RTLD_NOW | RTLD_NOLOAD);
+    using Entry = const rnw_msp_api* (*)();
+    auto entry = lib ? reinterpret_cast<Entry>(dlsym(lib, "rnw_media_source_player")) : nullptr;
+    const rnw_msp_api* api = entry ? entry() : nullptr;
+    if (api && api->abi != RNW_MSP_ABI) api = nullptr;
+    if (api && *api->unavailable()) {
+      std::printf("[webview] no MediaSource: %s\n", api->unavailable());
+      api = nullptr;
+    }
+    std::printf("[webview] MediaSource %s\n", api ? "by the direct player" : "not offered (no @react-native-webos/direct-player)");
+    mediaSource_ = api;
+  }
+  return mediaSource_;
+}
+
+// A MediaSource player's state, as the page's media state; true if the picture's size changed
+bool WebViewRenderer::mediaSourceState(View& v, Player& pl) {
+  rnw_msp_status s;
+  mediaSource()->status(pl.msp, &s);
+  static const int kPhase[] = {RNW_WEBVIEW_MEDIA_OPENING, RNW_WEBVIEW_MEDIA_READY,   RNW_WEBVIEW_MEDIA_PLAYING,
+                               RNW_WEBVIEW_MEDIA_PAUSED,  RNW_WEBVIEW_MEDIA_SEEKING, RNW_WEBVIEW_MEDIA_ENDED,
+                               RNW_WEBVIEW_MEDIA_ERROR};
+  const int phase = s.state >= 0 && s.state <= RNW_MSP_ERROR ? kPhase[s.state] : RNW_WEBVIEW_MEDIA_OPENING;
+  const bool resized = s.width != pl.width || s.height != pl.height;
+  const bool moved = std::abs(s.position - pl.reportedAt) >= 0.25;
+  if (!resized && !moved && phase == pl.phase && (s.buffering != 0) == pl.buffering) return false;
+  pl.width = s.width;
+  pl.height = s.height;
+  pl.phase = phase;
+  pl.buffering = s.buffering != 0;
+  pl.position = s.position;
+  pl.reportedAt = s.position;
+  if (phase == RNW_WEBVIEW_MEDIA_ERROR && pl.error.empty()) {
+    pl.error = s.error;
+    std::fprintf(stderr, "[webview] media %d: %s\n", pl.id, s.error);
+  }
+  report(v, pl);
+  return resized;
+}
+
 // The window over the element: the picture fitted in its box (as object-fit: contain), cut to what of
 // the WebView is on screen
 void WebViewRenderer::placeWindow(const Player& pl) {
   const int* p = pl.placed;
+  if (pl.msp && pl.windowId.empty()) { // before webOS 5: the direct player places the picture
+    auto fit = VideoPlane::fit(VideoPlane::Fit::Contain, pl.width, pl.height, p[0], p[1], p[2], p[3]);
+    mediaSource()->set_area(pl.msp, fit.x, fit.y, fit.w, fit.h);
+    return;
+  }
   if (pl.windowId.empty() && pl.slot >= 0) { // webOS 4: NDL places the picture itself
     auto fit = VideoPlane::fit(VideoPlane::Fit::Contain, pl.width, pl.height, p[0], p[1], p[2], p[3]);
     ndlPlaceVideo(pl.slot, fit.x, fit.y, fit.w, fit.h);
@@ -1049,7 +1185,7 @@ void WebViewRenderer::paint(Tag tag, GLPainter& painter, const Mat4& model, floa
         auto pit = v.players.find(op.media);
         Player* pl = pit != v.players.end() ? pit->second.get() : nullptr;
         const Mat4 at = mat4Mul(model, mat4Translate(x, y));
-        if (pl && pl->video && pl->slot >= 0 && pl->width > 0 && pl->height > 0) {
+        if (pl && pl->video && (pl->slot >= 0 || pl->msp) && pl->width > 0 && pl->height > 0) {
           painter.punchHole(at, bw, bh, radii);
           // UI pixels (the app's 1920x1080), cut to the WebView and the element's clip
           const float k = 1 / pointScale_;

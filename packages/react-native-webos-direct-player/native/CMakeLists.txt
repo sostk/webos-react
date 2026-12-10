@@ -18,7 +18,7 @@ target_link_options(directass PRIVATE -Wl,-Bsymbolic -Wl,-z,defs -Wl,--gc-sectio
 set(ASS "${CMAKE_CURRENT_SOURCE_DIR}/ass/lib")
 target_link_libraries(directass PRIVATE -Wl,--whole-archive "${ASS}/libass.a" -Wl,--no-whole-archive "${ASS}/libharfbuzz.a" "${ASS}/libfreetype.a" "${ASS}/libfribidi.a" stdc++ m pthread)
 
-rnwebos_native_module(directplayer src/DirectPlayer.cpp src/Player.cpp src/Source.cpp src/Converter.cpp src/Manifest.cpp src/Stream.cpp src/Nal.cpp src/Pictures.cpp src/Png.cpp src/Styled.cpp src/Starfish.cpp src/Http.cpp)
+rnwebos_native_module(directplayer src/DirectPlayer.cpp src/MediaSourcePlayer.cpp src/Mse.cpp src/Player.cpp src/Source.cpp src/Converter.cpp src/Manifest.cpp src/Stream.cpp src/Nal.cpp src/Pictures.cpp src/Png.cpp src/Styled.cpp src/Starfish.cpp src/Http.cpp)
 target_include_directories(directplayer SYSTEM PRIVATE third_party third_party/curl/include "${FF}/include" ass/include)
 target_compile_options(directplayer PRIVATE -Wall -ffunction-sections -fdata-sections "-ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=.")
 target_link_options(directplayer PRIVATE -Wl,-Bsymbolic)

@@ -48,9 +48,14 @@ only while the remote is on it), and OK plays and pauses; `poster` shows until t
 the page plays the element, so a page may hold more videos than the TV has players (five; one
 before webOS 5).
 
-Not offered: MediaSource (players that append their own segments, as YouTube's do, fall back to
-giving the element their stream's URL where they can), drawing video frames on a canvas, seeking
-from the controls bar.
+MediaSource, for players that fetch and append their own segments (YouTube's, dash.js, hls.js,
+Shaka): offered when the app also has `@react-native-webos/direct-player`, which plays them on the
+TV's decoders in the element's place. Without it `MediaSource` is not defined, and such players fall
+back to giving the element their stream's URL where they can. `isTypeSupported` says yes to MP4 and
+WebM with the codecs the direct player plays on that TV; so far it is tested with MP4 (H.264 and AAC)
+on webOS 6.
+
+Not offered: drawing video frames on a canvas, seeking from the controls bar.
 
 ## Not yet
 

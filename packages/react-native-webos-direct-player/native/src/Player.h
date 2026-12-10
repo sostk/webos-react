@@ -27,6 +27,7 @@ class Player {
     Source::Limits limits;
     bool lossless = false;       // decoded stereo stays PCM
     int64_t audioDelay = kNone;  // kNone: the TV's own
+    std::unique_ptr<Source> source; // instead of one for uri (a page's MediaSource)
   };
   explicit Player(Options);
   ~Player(); // waits for the decoder
@@ -47,6 +48,7 @@ class Player {
     int64_t position = 0, duration = kNone;
     int64_t loaded = 0; // read up to here (queued for the decoder)
     int audio = -1;
+    int width = 0, height = 0; // the picture
     std::string error, text;
     Screen pictures; // subtitles
   };

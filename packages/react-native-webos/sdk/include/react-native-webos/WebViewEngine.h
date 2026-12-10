@@ -18,7 +18,7 @@
 extern "C" {
 #endif
 
-#define RNW_WEBVIEW_ABI 2
+#define RNW_WEBVIEW_ABI 3
 
 typedef struct rnw_webview rnw_webview;  // one page
 
@@ -44,7 +44,8 @@ typedef struct {
 } rnw_webview_request;
 
 // What a page asks of its media players: the TV plays the <video> and <audio> elements' media (by URL:
-// files, HLS, DASH; pages are offered no MediaSource), and reports back with media_state.
+// files, HLS, DASH; or a MediaSource, when host->mse_supported says yes to a type), and reports back
+// with media_state. Play, pause, seek, volume, rate and unload are the same for both.
 enum {
   RNW_WEBVIEW_MEDIA_LOAD = 0,    // url, headers, video, autoplay: a source (or a new one) for player `id`
   RNW_WEBVIEW_MEDIA_PLAY = 1,
@@ -53,6 +54,13 @@ enum {
   RNW_WEBVIEW_MEDIA_VOLUME = 4,  // volume (0-1), muted
   RNW_WEBVIEW_MEDIA_UNLOAD = 5,  // its element or document went away
   RNW_WEBVIEW_MEDIA_RATE = 6,    // playbackRate: rate
+  // MediaSource: player `id` plays what the page appends (video, autoplay), instead of a URL
+  RNW_WEBVIEW_MEDIA_MSE_OPEN = 7,
+  RNW_WEBVIEW_MEDIA_MSE_BUFFER = 8,    // a SourceBuffer, numbered `buffer` from 0, of type url ("video/mp4; codecs=...")
+  RNW_WEBVIEW_MEDIA_MSE_APPEND = 9,    // to `buffer`, one whole segment: init (1) or media from seconds to end
+  RNW_WEBVIEW_MEDIA_MSE_REMOVE = 10,   // from `buffer`, media within [seconds, end)
+  RNW_WEBVIEW_MEDIA_MSE_DURATION = 11, // seconds
+  RNW_WEBVIEW_MEDIA_MSE_END = 12,      // endOfStream (ended 1), or more is coming after all (ended 0)
 };
 
 typedef struct {
@@ -66,6 +74,12 @@ typedef struct {
   double volume;
   int muted;
   double rate;
+  int buffer;
+  int init;
+  double end;
+  const uint8_t* bytes;  // MSE_APPEND: the segment, `length` bytes
+  size_t length;
+  int ended;
 } rnw_webview_media;
 
 // What a player reports (media_state), as the page's element events come from it.
@@ -119,6 +133,9 @@ typedef struct {
   long (*http)(void* user, const rnw_webview_request* request, char* error, size_t error_size);
   // A media command (the struct and its strings live for the call). Engine thread.
   void (*media)(void* user, const rnw_webview_media* command);
+  // Whether a MediaSource of this type plays (MediaSource.isTypeSupported); 0 for all: the page gets no
+  // MediaSource. Engine thread.
+  int (*mse_supported)(void* user, const char* mime);
 } rnw_webview_host;
 
 // One drawing operation, in document coordinates (CSS pixels).

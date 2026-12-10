@@ -217,6 +217,49 @@ class HostMedia : public lwv::MediaHost {
     send(m);
   }
   void unload(int id) override { send(command(RNW_WEBVIEW_MEDIA_UNLOAD, id)); }
+  bool mse_supported(const std::string &mime) const override {
+    return host_.mse_supported != nullptr && host_.mse_supported(host_.user, mime.c_str()) != 0;
+  }
+  void mse_open(int id, bool video, bool autoplay) override {
+    rnw_webview_media m = command(RNW_WEBVIEW_MEDIA_MSE_OPEN, id);
+    m.video = video ? 1 : 0;
+    m.autoplay = autoplay ? 1 : 0;
+    send(m);
+  }
+  void mse_add_buffer(int id, int buffer, const std::string &mime) override {
+    rnw_webview_media m = command(RNW_WEBVIEW_MEDIA_MSE_BUFFER, id);
+    m.buffer = buffer;
+    m.url = mime.c_str();
+    send(m);
+  }
+  void mse_append(int id, int buffer, std::shared_ptr<const lwv::MseSegment> s) override {
+    if (!s) return;
+    rnw_webview_media m = command(RNW_WEBVIEW_MEDIA_MSE_APPEND, id);
+    m.buffer = buffer;
+    m.init = s->init ? 1 : 0;
+    m.seconds = s->start;
+    m.end = s->end;
+    m.bytes = reinterpret_cast<const uint8_t *>(s->bytes.data());
+    m.length = s->bytes.size();
+    send(m);
+  }
+  void mse_remove(int id, int buffer, double start, double end) override {
+    rnw_webview_media m = command(RNW_WEBVIEW_MEDIA_MSE_REMOVE, id);
+    m.buffer = buffer;
+    m.seconds = start;
+    m.end = end;
+    send(m);
+  }
+  void mse_duration(int id, double seconds) override {
+    rnw_webview_media m = command(RNW_WEBVIEW_MEDIA_MSE_DURATION, id);
+    m.seconds = seconds;
+    send(m);
+  }
+  void mse_end(int id, bool ended) override {
+    rnw_webview_media m = command(RNW_WEBVIEW_MEDIA_MSE_END, id);
+    m.ended = ended ? 1 : 0;
+    send(m);
+  }
   void set_rate(int id, double rate) override {
     rnw_webview_media m = command(RNW_WEBVIEW_MEDIA_RATE, id);
     m.rate = rate;

@@ -104,8 +104,13 @@ void event(void *, const char *type, const char *json) {
 // media commands the page sent: "load <id> <url> autoplay=<n>", "play <id>", ...
 std::vector<std::string> media_log;
 void media(void *, const rnw_webview_media *m) {
-  static const char *const kNames[] = {"load", "play", "pause", "seek", "volume", "unload", "rate"};
-  std::string line = std::string(m->command >= 0 && m->command <= 6 ? kNames[m->command] : "?") + " " + std::to_string(m->id);
+  static const char *const kNames[] = {"load", "play", "pause", "seek", "volume", "unload", "rate",
+                                       "mse-open", "mse-buffer", "mse-append", "mse-remove", "mse-duration", "mse-end"};
+  std::string line = std::string(m->command >= 0 && m->command <= 12 ? kNames[m->command] : "?") + " " + std::to_string(m->id);
+  if (m->command == RNW_WEBVIEW_MEDIA_MSE_OPEN) line += " video=" + std::to_string(m->video);
+  if (m->command == RNW_WEBVIEW_MEDIA_MSE_BUFFER) line += " " + std::to_string(m->buffer) + " " + m->url;
+  if (m->command == RNW_WEBVIEW_MEDIA_MSE_DURATION) line += " " + std::to_string(int(m->seconds));
+  if (m->command == RNW_WEBVIEW_MEDIA_MSE_END) line += " " + std::to_string(m->ended);
   if (m->command == RNW_WEBVIEW_MEDIA_RATE) line += " " + std::to_string(m->rate).substr(0, 3);
   if (m->command == RNW_WEBVIEW_MEDIA_LOAD)
     line += std::string(" ") + m->url + " autoplay=" + std::to_string(m->autoplay) + " video=" + std::to_string(m->video) +
@@ -114,6 +119,12 @@ void media(void *, const rnw_webview_media *m) {
   media_log.push_back(line);
   changed.notify_all();
 }
+// MediaSource for H.264 and AAC in MP4 only
+int mse_supported(void *, const char *mime) {
+  const std::string m = mime;
+  return m.rfind("video/mp4", 0) == 0 && m.find("avc1") != std::string::npos ? 1 : m.rfind("audio/mp4", 0) == 0 ? 1 : 0;
+}
+
 // waits for a media command starting with `prefix`; its player id in *id
 bool wait_media(const std::string &prefix, int *id = nullptr) {
   std::unique_lock<std::mutex> lock(mutex);
@@ -181,7 +192,7 @@ int main(int argc, char **argv) {
   const std::string server = argc > 1 ? argv[1] : "";
   const rnw_webview_api *api = rnw_webview_engine();
   check(api != nullptr && api->abi == RNW_WEBVIEW_ABI, "the library's ABI");
-  rnw_webview_host host{nullptr, font_open, font_width, image_decode, invalidate, event, nullptr, idna_to_ascii, http, media};
+  rnw_webview_host host{nullptr, font_open, font_width, image_decode, invalidate, event, nullptr, idna_to_ascii, http, media, mse_supported};
   rnw_webview_config config{nullptr, "", 640, 360, 1, 1, nullptr};
   rnw_webview *page = api->create(&host, &config);
   check(page != nullptr, "create");
@@ -322,6 +333,31 @@ int main(int argc, char **argv) {
   }
 
   // <audio controls>: its bar with the time, and no video
+  // MediaSource: offered for the types the host says it plays, and what the page does with it passed on
+  {
+    { std::lock_guard<std::mutex> lock(mutex); media_log.clear(); }
+    api->load_html(page, R"HTML(<body><video id="v"></video><script>
+var ms = new MediaSource(), v = document.getElementById('v');
+ReactNativeWebView.postMessage('mse ' + MediaSource.isTypeSupported('video/mp4; codecs="avc1.64001e"') + ' ' +
+  MediaSource.isTypeSupported('video/webm; codecs="vp9"'));
+v.src = URL.createObjectURL(ms);
+ms.addEventListener('sourceopen', function () {
+  ms.addSourceBuffer('video/mp4; codecs="avc1.64001e"');
+  ms.addSourceBuffer('audio/mp4; codecs="mp4a.40.2"');
+  ms.duration = 30;
+  ms.endOfStream();
+  ReactNativeWebView.postMessage('mse open ' + ms.readyState);
+});
+</script>)HTML", "https://media.test/mse");
+    check(wait_event("message", "mse true false"), "MediaSource.isTypeSupported: the host's answer");
+    int id = 0;
+    check(wait_media("mse-open ", &id) && wait_media("mse-open " + std::to_string(id) + " video=1"), "MediaSource: a player for it");
+    const std::string p = std::to_string(id) + " ";
+    check(wait_media("mse-buffer " + p + "0 video/mp4; codecs=\"avc1.64001e\"") && wait_media("mse-buffer " + p + "1 audio/mp4"),
+          "its SourceBuffers, with their types");
+    check(wait_media("mse-duration " + p + "30") && wait_media("mse-end " + p + "1"), "its duration and end of stream");
+  }
+
   {
     api->load_html(page, "<body style=\"margin:0\"><audio controls src=\"song.mp3\"></audio>", "https://media.test/audio");
     check(wait_text(page, api, "0:00 / --:--", true), "<audio controls>: its bar, with the time, no video");

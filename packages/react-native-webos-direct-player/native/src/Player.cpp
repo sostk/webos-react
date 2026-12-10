@@ -25,7 +25,8 @@ const char* stateName(State s) {
   return names[int(s)];
 }
 
-Player::Player(Options o) : options_(std::move(o)), source_(Source::make(options_.uri, options_.limits)), decoder_(std::make_unique<Decoder>(options_.windowId, options_.tv)) {
+Player::Player(Options o)
+    : options_(std::move(o)), source_(options_.source ? std::move(options_.source) : Source::make(options_.uri, options_.limits)), decoder_(std::make_unique<Decoder>(options_.windowId, options_.tv)) {
   source_->setLossless(options_.lossless);
   decoder_->setAudioDelay(options_.audioDelay);
   feeder_ = std::thread([this] { feedThread(); });
@@ -189,6 +190,8 @@ void Player::feedThread() {
     status_.duration = source_->duration();
     status_.audio = source_->audio();
     status_.position = source_->start();
+    status_.width = format_.video.width;
+    status_.height = format_.video.height;
     status_.state = State::Ready;
   }
   startReading();

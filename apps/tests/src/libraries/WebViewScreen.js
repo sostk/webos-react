@@ -29,6 +29,50 @@ ${Array.from({length: 12}, (_, i) => `<p>Paragraph ${i + 1}: arrows past the las
 <h2 id="two">Section two</h2><p><a href="#">back to the top</a></p>
 </body></html>`;
 
+// MediaSource, as a page's own player feeds it: DASH segments (H.264 and AAC, 4 s each) fetched and
+// appended to a video and an audio SourceBuffer; then a seek ahead (needs @react-native-webos/direct-player)
+const MSE_PAGE = `<!doctype html><html><head><title>MediaSource in a page</title>
+<style>
+  body { font-family: sans-serif; margin: 20px 40px; background: #1d2330; color: #eee; }
+  video { width: 960px; height: 540px; background: #000; display: block; }
+  #out { font-size: 18px; margin-top: 10px; }
+</style></head><body>
+<h1>MediaSource in a page</h1>
+<video id="v" controls></video><div id="out"></div>
+<script>
+var base = 'https://dash.akamaized.net/akamai/bbb_30fps/';
+var reps = [['bbb_30fps_640x360_800k/bbb_30fps_640x360_800k_', '.m4v', 'video/mp4; codecs="avc1.64001e"'],
+            ['bbb_a64k/bbb_a64k_', '.m4a', 'audio/mp4; codecs="mp4a.40.5"']];
+var out = document.getElementById('out'), v = document.getElementById('v'), seeked = false;
+function log(s) { out.textContent += s + ' | '; window.ReactNativeWebView.postMessage('mse ' + s); }
+function ranges(r) { var a = []; for (var i = 0; i < r.length; i++) a.push(r.start(i).toFixed(1) + '-' + r.end(i).toFixed(1)); return a.join(','); }
+log('supported ' + reps.map(function (r) { return MediaSource.isTypeSupported(r[2]); }).join(','));
+var ms = new MediaSource();
+v.src = URL.createObjectURL(ms);
+ms.addEventListener('sourceopen', function () {
+  var sbs = reps.map(function (r) { return ms.addSourceBuffer(r[2]); });
+  function append(sb, buf) { return new Promise(function (res) { sb.addEventListener('updateend', res, {once: true}); sb.appendBuffer(buf); }); }
+  function get(rep, n) { return fetch(base + reps[rep][0] + n + reps[rep][1]).then(function (r) { return r.arrayBuffer(); }); }
+  var chain = Promise.resolve();
+  for (var n = 0; n <= 6; n++) [0, 1].forEach(function (rep) {
+    var k = n;
+    chain = chain.then(function () { return get(rep, k); }).then(function (b) { return append(sbs[rep], b); })
+      .then(function () { if (k === 1 && rep === 1) v.play(); });
+  });
+  chain.then(function () {
+    log('buffered ' + ranges(sbs[0].buffered) + ' / ' + ranges(sbs[1].buffered));
+    ms.endOfStream();
+  }, function (e) { log('failed ' + e); });
+});
+v.addEventListener('playing', function () { log('playing'); });
+v.addEventListener('timeupdate', function () {
+  if (!seeked && v.currentTime >= 6) { seeked = true; log('at 6s, seeking to 16'); v.currentTime = 16; }
+});
+v.addEventListener('seeked', function () { log('seeked to ' + Math.floor(v.currentTime)); });
+v.addEventListener('ended', function () { log('ended at ' + v.currentTime.toFixed(1)); });
+v.addEventListener('error', function () { log('error ' + (v.error && v.error.message)); });
+</script></body></html>`;
+
 const VIDEO_PAGE = `<!doctype html><html><head><title>Video in a page</title>
 <style>
   body { font-family: sans-serif; margin: 20px 40px; background: #1d2330; color: #eee; }
@@ -81,7 +125,7 @@ export default function WebViewScreen({launchParams: params}) {
   const [nav, setNav] = useState({url: '', title: '', loading: true, canGoBack: false});
   const [message, setMessage] = useState('');
   const source = params?.url ? {uri: params.url}
-    : {html: params?.page === 'video' ? VIDEO_PAGE : PAGE, baseUrl: 'https://example.com/'};
+    : {html: params?.page === 'video' ? VIDEO_PAGE : params?.page === 'mse' ? MSE_PAGE : PAGE, baseUrl: 'https://example.com/'};
   return (
     <View style={{flex: 1, backgroundColor: '#111'}}>
       <View style={{flexDirection: 'row', alignItems: 'center', padding: 16}}>

@@ -44,6 +44,12 @@ It needs react-native-webos-core 0.1.2 or later, and `"transparent": true` in th
 
 To seek, call `seek(seconds)` on its ref. `directVideoSupport()` says whether the TV can play with it.
 
+## In WebView pages
+
+With `@react-native-webos/webview` in the same app, its pages get MediaSource: what their players
+append to their SourceBuffers is played by this package, in the `<video>` element's place. Nothing to
+set up.
+
 ## Licence
 
 MIT. FFmpeg and FriBidi come with it in separate libraries under the LGPL: see [licenses](licenses/README.md).
