@@ -1,6 +1,6 @@
 {
   "name": "@react-native-webos/template",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "App template for React Native on LG webOS",
   "keywords": [
     "react-native",

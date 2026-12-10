@@ -4,8 +4,14 @@ All notable changes to the published packages (`react-native-webos-core`, `@reac
 `@react-native-webos/template`). The project follows [semantic versioning](https://semver.org);
 before 1.0, a minor version may change APIs.
 
-## Unreleased
+## 0.2.0
 
+- react-native-webview: web pages with `@react-native-webos/webview`, which the CLI adds in its place.
+  They are drawn in the app by a small web engine (Lightwebview): links, forms with the TV's keyboard,
+  the remote, cookies, `injectedJavaScript`, `postMessage`. Their `<video>` and `<audio>` play on the
+  TV's players, and MediaSource plays with `@react-native-webos/direct-player`.
+- Native modules may export `rnw_media_source_player` beside `rnw_native_modules` (the SDK's
+  `MediaSourcePlayer.h`).
 - UDP sockets: `dgram` (Node's API) in `react-native-webos-core`, and `react-native-udp` swapped in
   for it, for LAN discovery and Wake-on-LAN.
 - `<Image>` loads `data:` URIs (base64 or percent-encoded), as on iOS and Android.

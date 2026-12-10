@@ -1,6 +1,6 @@
 {
   "name": "react-native-webos-core",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "React Native for LG webOS TVs: the webos platform (JS variants, Metro support, native runtime)",
   "keywords": [
     "react-native",
@@ -61,7 +61,7 @@
     "THIRD_PARTY_NOTICES.md"
   ],
   "dependencies": {
-    "@react-native-webos/cli": "0.1.2"
+    "@react-native-webos/cli": "0.2.0"
   },
   "bin": {
     "react-native-webos-core": "cli.js"
