@@ -52,6 +52,7 @@ npm test --silent
 
 step "pack"
 OUT=$(mktemp -d)
+trap 'rm -rf "$OUT"' EXIT   # the packs, the local registry and the new app: about 0.5 GB a run
 for p in "${PKGS[@]}"; do (cd "$p" && npm pack --silent --pack-destination "$OUT" >/dev/null); done
 ls -la "$OUT"
 has() { grep -qx "package/$2" <<<"$(tar -tzf "$OUT/$1")"; } # (a listing read in full: pipefail)
@@ -80,7 +81,7 @@ log: {type: stdout, format: pretty, level: error}
 YAML
 setsid npx --yes verdaccio@6 --config "$OUT/registry/config.yaml" >"$OUT/registry/log" 2>&1 &
 REG_PID=$!
-trap 'kill -- -$REG_PID 2>/dev/null' EXIT   # its whole process group
+trap 'kill -- -$REG_PID 2>/dev/null; rm -rf "$OUT"' EXIT   # its whole process group, then the folder
 until curl -s "$REG/-/ping" >/dev/null; do sleep 1; done
 TOKEN=$(curl -s -X PUT -H 'content-type: application/json' -d "{\"name\":\"check$$\",\"password\":\"check-$$-$RANDOM\"}" \
   "$REG/-/user/org.couchdb.user:check$$" | node -pe 'JSON.parse(require("fs").readFileSync(0)).token')
