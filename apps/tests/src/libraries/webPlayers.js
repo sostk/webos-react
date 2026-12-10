@@ -94,6 +94,9 @@ try { log('fetch blob: ' + typeof Blob + ' ' + typeof URL.createObjectURL); } ca
 <div id="c" class="p"><div class="b" id="cb" style="opacity:1"><span class="t">inline style</span></div></div>
 <script>setTimeout(function () { ['a', 'b'].forEach(function (id) { var e = document.getElementById(id); e.classList.remove('show'); e.classList.remove('mask'); });
   document.getElementById('cb').style.opacity = '0'; console.log('toggled ' + document.getElementById('a').className); }, 4000);</script>`)},
+  // a frame's page drawing past its edges (as YouTube's error overlay did): nothing red outside the frames
+  frameClip: {title: 'Frames keep their drawing inside', html: page('Frame clipping', '',
+    `<iframe style="border:2px solid #888;width:600px;height:300px;margin:40px" srcdoc="<body style='margin:0;background:#234'><iframe style='border:2px solid #ccc;width:400px;height:180px;margin:50px' srcdoc='<body style=&quot;margin:0;background:#363&quot;><div style=&quot;position:absolute;left:-80px;top:-60px;width:700px;height:400px;background:rgba(255,0,0,.6)&quot;></div><div style=&quot;position:fixed;top:-30px;left:0;right:-200px;height:60px;background:#f00&quot;></div><p style=&quot;color:#fff;font-size:22px;position:relative&quot;>inner frame</p></body>'></iframe></body>"></iframe>`)},
   youtube: {title: 'YouTube embed, opened directly (no referrer: Error 153 in browsers too)', url: 'https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ?autoplay=1'},
   // as sites embed them: in an <iframe> on a page, which gives the embed its referrer
   youtubeFrame: {title: 'YouTube in an iframe', html: page('YouTube in an iframe', '',
