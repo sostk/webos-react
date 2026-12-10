@@ -5,6 +5,7 @@ import {MaterialIcons, Ionicons} from '@expo/vector-icons';
 import * as Application from 'expo-application';
 import {AudioModule, createAudioPlayer, createAudioPlaylist, setAudioModeAsync} from 'expo-audio';
 import {fetch as expoFetch} from 'expo/fetch';
+import RCTNetworking from 'react-native/Libraries/Network/RCTNetworking';
 import {Asset} from 'expo-asset';
 import {BlurView} from 'expo-blur';
 import Constants, {ExecutionEnvironment} from 'expo-constants';
@@ -117,6 +118,25 @@ const CHECKS = [
     }
     const events = text.match(/^data:/gm)?.length ?? 0, spread = at[at.length - 1] - at[0];
     return events === 5 && spread > 1000 ? null : `${events} events in ${at.length} parts over ${spread} ms`;
+  }],
+  ['cookies', async () => { // one jar for fetch and expo/fetch, kept across launches (cookies with an expiry)
+    const base = 'https://httpbingo.org';
+    const jar = async (init, get = fetch) => {
+      const j = await (await get(`${base}/cookies`, init)).json();
+      return j.cookies ?? j;
+    };
+    const atLaunch = await jar();
+    console.log(`EXPO cookies at launch: ${JSON.stringify(atLaunch)}`);
+    const cleared = await new Promise(r => RCTNetworking.clearCookies(r));
+    const empty = await jar();
+    await fetch(`${base}/cookies/set?rnw=1`); // a session cookie
+    await fetch(`${base}/response-headers?Set-Cookie=${encodeURIComponent('keep=1; Max-Age=3600; Path=/')}`);
+    const viaFetch = await jar();
+    const viaExpo = await jar({}, expoFetch);
+    const omitted = await jar({credentials: 'omit'}, expoFetch);
+    return eq(cleared, true) ?? eq(JSON.stringify(empty), '{}') ?? eq(viaFetch.rnw, '1') ?? eq(viaFetch.keep, '1') ??
+      eq(viaExpo.rnw, '1') ?? eq(JSON.stringify(omitted), '{}') ??
+      (atLaunch.rnw ? 'a session cookie was kept across launches' : null);
   }],
   ['upload', async () => { // a file as the body, and in a form
     const file = new File(Paths.cache, 'upload.txt');

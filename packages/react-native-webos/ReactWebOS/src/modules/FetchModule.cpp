@@ -22,6 +22,7 @@ FetchModule::FetchModule(std::shared_ptr<react::CallInvoker> jsInvoker, Emit emi
     r.url = str("url");
     r.method = str("method");
     r.redirect = str("redirect");
+    r.credentials = str("credentials");
     jsi::Value headers = o.getProperty(rt, "headers");
     if (headers.isObject() && headers.getObject(rt).isArray(rt)) {
       jsi::Array list = headers.getObject(rt).getArray(rt);

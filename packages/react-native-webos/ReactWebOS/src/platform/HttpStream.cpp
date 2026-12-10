@@ -1,5 +1,6 @@
 #include "HttpStream.h"
 #include "../CurlApi.h"
+#include "../CurlCookies.h"
 
 #include <algorithm>
 #include <condition_variable>
@@ -153,7 +154,9 @@ struct Job {
     api.easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
     api.easy_setopt(curl, CURLOPT_PROGRESSFUNCTION, &onTick);
     api.easy_setopt(curl, CURLOPT_PROGRESSDATA, this);
+    cookies::attach(curl, req.credentials != "omit");
     CURLcode rc = api.easy_perform(curl);
+    cookies::changed();
     if (rc == CURLE_OK) respond();
     api.easy_setopt(curl, CURLOPT_HTTPHEADER, nullptr);
     api.slist_free_all(list);

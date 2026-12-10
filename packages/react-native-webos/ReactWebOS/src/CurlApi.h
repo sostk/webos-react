@@ -20,6 +20,8 @@ struct CurlApi {
   decltype(&curl_easy_strerror) easy_strerror{};
   decltype(&curl_slist_append) slist_append{};
   decltype(&curl_slist_free_all) slist_free_all{};
+  decltype(&curl_share_init) share_init{}; // optional: the cookie jar (CurlCookies.h)
+  decltype(&curl_share_setopt) share_setopt{};
   bool ok = false;
 
   static const CurlApi& get();

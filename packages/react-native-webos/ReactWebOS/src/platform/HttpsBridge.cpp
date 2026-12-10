@@ -1,6 +1,7 @@
 #include "HttpsBridge.h"
 #include "StreamUrls.h"
 #include "../CurlApi.h"
+#include "../CurlCookies.h"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -204,7 +205,9 @@ void relay(int fd, const Relay& to, std::string& req) {
   api.easy_setopt(e, CURLOPT_HEADERDATA, &x);
   api.easy_setopt(e, CURLOPT_WRITEFUNCTION, &Exchange::onData);
   api.easy_setopt(e, CURLOPT_WRITEDATA, &x);
+  cookies::attach(e);
   CURLcode rc = api.easy_perform(e);
+  cookies::changed();
   if (rc != CURLE_OK && !x.headSent) {
     x.status = "HTTP/1.1 502";
     x.keep = {"Content-Length: 0"};
@@ -319,7 +322,9 @@ void serve(int fd) {
   api.easy_setopt(e, CURLOPT_HEADERDATA, &x);
   api.easy_setopt(e, CURLOPT_WRITEFUNCTION, &Exchange::onData);
   api.easy_setopt(e, CURLOPT_WRITEDATA, &x);
+  cookies::attach(e);
   CURLcode rc = api.easy_perform(e);
+  cookies::changed();
   if (rc != CURLE_OK && !x.clientGone && !x.headSent) {
     std::printf("[https-bridge] %s: %s\n", url.c_str(), api.easy_strerror(rc));
     x.status = "HTTP/1.1 502";

@@ -1,6 +1,7 @@
 // expo/fetch's native module ('ExpoFetchModule') on webOS, over the runtime's WebOSFetch: the response's
-// body is read as it arrives. Expo's own JS (fetch, FetchResponse) runs on top. There are no cookies, so
-// `credentials` changes nothing; Response.blob() needs expo-blob (the TV's React Native has no blob store).
+// body is read as it arrives. Expo's own JS (fetch, FetchResponse) runs on top. Cookies are the app's jar,
+// shared with fetch (`credentials: 'omit'`: none sent or kept); Response.blob() needs expo-blob (the TV's
+// React Native has no blob store).
 import {DeviceEventEmitter, TurboModuleRegistry} from 'react-native';
 import {decodeUtf8} from '../../Libraries/Network/utf8';
 import {unavailable} from './common';
@@ -74,14 +75,14 @@ export default function create() {
       if (this._streaming) this.emit('didReceiveResponseData', chunk);
       else this._chunks.push(chunk);
     }
-    _start(url, {method, headers, redirect}, body) {
+    _start(url, {method, headers, redirect, credentials}, body) {
       listen();
       return new Promise((resolve, reject) => {
         this._started = {resolve, reject};
         const buffer = body && (body.byteLength === body.buffer.byteLength ? body.buffer
           : body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength));
         const id = ++nextId;
-        Native.start(id, {url, method, redirect, headers: headers.map(([k, v]) => `${k}: ${v}`)}, buffer);
+        Native.start(id, {url, method, redirect, credentials, headers: headers.map(([k, v]) => `${k}: ${v}`)}, buffer);
         this._id = id;
         responses.set(id, this);
       });

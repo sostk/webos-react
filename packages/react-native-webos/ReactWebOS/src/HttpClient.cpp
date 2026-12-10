@@ -3,6 +3,7 @@
 // candidate list rather than linked: a DT_NEEDED on the wrong name would stop the app at exec().
 #include <react/http/IHttpClient.h>
 #include "CurlApi.h"
+#include "CurlCookies.h"
 
 #include <curl/curl.h>
 #include <dlfcn.h>
@@ -178,7 +179,9 @@ class CurlHttpClient : public IHttpClient {
       api.easy_setopt(e, CURLOPT_HEADERDATA, &t);
       api.easy_setopt(e, CURLOPT_WRITEFUNCTION, &Transfer::onData);
       api.easy_setopt(e, CURLOPT_WRITEDATA, &t);
+      rnwebos::cookies::attach(e);
       CURLcode rc = api.easy_perform(e);
+      rnwebos::cookies::changed();
       if (rc == CURLE_OK) t.deliverHeaders();
       if (!t.cancelled->load()) {
         if (rc == CURLE_OK && !t.body.empty() && t.cb.onBody) t.cb.onBody(folly::IOBuf::copyBuffer(t.body));
@@ -194,6 +197,8 @@ class CurlHttpClient : public IHttpClient {
     TransferPool::shared().post([job] { (*job)(); });
     return token;
   }
+
+  bool clearCookies() override { return rnwebos::cookies::clear(); }
 };
 
 } // namespace

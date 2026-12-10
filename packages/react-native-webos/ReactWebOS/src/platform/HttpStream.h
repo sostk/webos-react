@@ -15,6 +15,7 @@ struct Request {
   std::string url, method, body;
   std::vector<std::string> headers; // "Name: value"
   std::string redirect;             // "follow", "manual" or "error"
+  std::string credentials;          // "omit": no cookies sent or kept (expo/fetch)
 };
 
 struct Event {

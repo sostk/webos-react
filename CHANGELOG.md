@@ -16,6 +16,8 @@ before 1.0, a minor version may change APIs.
   `'lottie'` to Metro's `assetExts`, as lottie-react-native asks on every platform.
 - lottie-react-native: image files are drawn, from `imageAssetsFolder` (a folder in the app's
   `webos/`) or beside the animation's file.
+- Cookies: `fetch`, `XMLHttpRequest`, `expo/fetch`, file downloads and video share one cookie jar,
+  kept across launches (cookies with an expiry), as on Android; `Networking.clearCookies` empties it.
 - expo-crypto: AES-GCM (`aesEncryptAsync`, `aesDecryptAsync`, `AESEncryptionKey`, `AESSealedData`),
   by the TV's OpenSSL.
 

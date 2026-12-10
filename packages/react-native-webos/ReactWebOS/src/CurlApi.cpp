@@ -75,6 +75,8 @@ const CurlApi& CurlApi::get() {
       RNW_SYM(easy_reset, "curl_easy_reset");
       RNW_SYM(slist_append, "curl_slist_append");
       RNW_SYM(slist_free_all, "curl_slist_free_all");
+      RNW_SYM(share_init, "curl_share_init");
+      RNW_SYM(share_setopt, "curl_share_setopt");
 #undef RNW_SYM
       a.ok = a.global_init && a.easy_init && a.easy_setopt && a.easy_perform && a.easy_getinfo &&
              a.easy_cleanup && a.easy_strerror && a.slist_append && a.slist_free_all;

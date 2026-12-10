@@ -1,5 +1,6 @@
 #include "FileTransfer.h"
 #include "../CurlApi.h"
+#include "../CurlCookies.h"
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -237,7 +238,9 @@ struct Job {
       }
     }
     if (list) api.easy_setopt(curl, CURLOPT_HTTPHEADER, list);
+    cookies::attach(curl);
     CURLcode rc = api.easy_perform(curl);
+    cookies::changed();
     long code = 0;
     api.easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code);
     end.status = int(code);

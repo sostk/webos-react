@@ -1,0 +1,33 @@
+diff --git a/packages/react-native/ReactCxxPlatform/react/http/IHttpClient.h b/packages/react-native/ReactCxxPlatform/react/http/IHttpClient.h
+index 045e279..903a540 100644
+--- a/packages/react-native/ReactCxxPlatform/react/http/IHttpClient.h
++++ b/packages/react-native/ReactCxxPlatform/react/http/IHttpClient.h
+@@ -74,6 +74,12 @@ struct IHttpClient {
+       const http::Body &body = {},
+       uint32_t timeout = 0,
+       std::optional<std::string> loggingId = std::nullopt) = 0;
++
++  // react-native-webos: removes the client's cookies (Networking.clearCookies); false if it keeps none.
++  virtual bool clearCookies()
++  {
++    return false;
++  }
+ };
+ 
+ extern const char HttpClientFactoryKey[];
+diff --git a/packages/react-native/ReactCxxPlatform/react/io/NetworkingModule.cpp b/packages/react-native/ReactCxxPlatform/react/io/NetworkingModule.cpp
+index 0722d58..8062059 100644
+--- a/packages/react-native/ReactCxxPlatform/react/io/NetworkingModule.cpp
++++ b/packages/react-native/ReactCxxPlatform/react/io/NetworkingModule.cpp
+@@ -360,8 +360,9 @@ void NetworkingModule::abortRequest(jsi::Runtime& /*rt*/, uint32_t requestId) {
+ 
+ void NetworkingModule::clearCookies(
+     jsi::Runtime& /*rt*/,
+-    const AsyncCallback<bool>& /*callback*/) {
+-  LOG(INFO) << "NetworkingModule::clearCookies";
++    const AsyncCallback<bool>& callback) {
++  // react-native-webos: the client's cookies are removed, and the callback called (as on Android).
++  callback.call(httpClient_ != nullptr && httpClient_->clearCookies());
+ }
+ 
+ void NetworkingModule::addListener(

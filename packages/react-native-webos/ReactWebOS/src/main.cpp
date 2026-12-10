@@ -5,6 +5,7 @@
 // Launched by the webOS app manager it gets no arguments: the bundle is <app dir>/index.hbc and
 // output goes to /tmp/<binary>.log.
 #include "platform/CrashReport.h"
+#include "CurlCookies.h"
 #include "modules/IntlModule.h"
 #include "modules/SQLiteModule.h"
 #include "platform/ModuleLoader.h"
@@ -863,6 +864,7 @@ int main(int argc, char** argv) {
         if (std::strcmp(state, rnwebos::appState()) == 0) return; // the first foreground pair
         rnwebos::setAppState(state);
         std::printf("[lifecycle] %s\n", state);
+        if (event == L::Background) rnwebos::cookies::save(); // in case the TV ends the app now
         (*g_host)->emitDeviceEvent(folly::dynamic::array("appStateDidChange", folly::dynamic::object("app_state", state)));
       } else {
         (*g_host)->emitDeviceEvent(folly::dynamic::array("appStateFocusChange", event == L::Focus));
