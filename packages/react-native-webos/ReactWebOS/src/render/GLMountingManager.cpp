@@ -5,6 +5,7 @@
 #include "../components/textinput/WebOSTextInput.h"
 #include "../components/video/WebOSVideoSurface.h"
 #include "../components/lottie/LottieAnimationView.h"
+#include "../components/webview/WebOSWebView.h"
 #include "../components/svg/WebOSSvg.h"
 #include "../components/view/WebOSView.h"
 #include "../modules/MediaPlayerModule.h"
@@ -231,6 +232,7 @@ bool GLMountingManager::drainPending() {
     syncEditors();
     syncVideos();
     syncLotties();
+    syncWebViews();
     syncSvgs();
     syncModals();
     refreshScrollers();
@@ -284,6 +286,11 @@ bool GLMountingManager::drainPending() {
     }
     if (lottie_.has(c.tag)) {
       lottie_.command(c.tag, c.name, c.args);
+      continue;
+    }
+    if (webviews_.has(c.tag)) {
+      if (c.name == "requestFocus") focus().requestFocus(c.tag);
+      else webviews_.command(c.tag, c.name, c.args);
       continue;
     }
     auto it = scrollers_.find(c.tag);
@@ -656,6 +663,11 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
     else if (std::strcmp(sv.componentName, "Image") == 0) paintImage(sv, model, box.radii, opacity, scale);
     else if (std::strcmp(sv.componentName, "WebOSTextInput") == 0) paintTextInput(sv, model, opacity, scale);
     else if (std::strcmp(sv.componentName, "LottieAnimationView") == 0) paintLottie(sv, model, box.radii, opacity, scale);
+    else if (std::strcmp(sv.componentName, "WebOSWebView") == 0) {
+      webviews_.setPointScale(scale);
+      webviews_.paint(sv.tag, painter_, model, box.width, box.height, opacity, focus_.focused() == sv.tag,
+                      [&](float x, float y, float w, float h) { pushClip(x, y, w, h); }, [&] { popClip(); });
+    }
     else if (std::strcmp(sv.componentName, "WebOSSvgView") == 0) paintSvg(tree, node, model, box.radii, opacity, scale);
     else if (std::strcmp(sv.componentName, "WebOSVideoSurface") == 0) {
       // the video plane shows through here; keep its window over this view
@@ -1187,6 +1199,8 @@ bool GLMountingManager::tick(double now) {
     }
   if (editorDirty_) { editorDirty_ = false; moving = true; }
   if (lottie_.tick(now)) moving = true; // a playing animation's next frame
+  if (webviews_.tick()) moving = true;  // a page's new frame; its events to JS
+  if (webEditing_ >= 0 && (focus_.focused() != webEditing_ || !webviews_.has(webEditing_))) endEditing(false);
   for (auto& [tag, v] : videos_) { // delayed re-placements of video windows (no repaint needed)
     for (auto it = v.replaceAt.begin(); it != v.replaceAt.end();) {
       if (now < *it) { ++it; continue; }
@@ -1487,6 +1501,7 @@ void GLMountingManager::emitChange(Tag tag) {
 }
 
 void GLMountingManager::insertText(const std::string& utf8) {
+  if (webEditing_ >= 0) { webviews_.typeText(webEditing_, utf8); return; }
   if (editing_ < 0 || utf8.empty()) return;
   replaceSelection(utf8);
 }
@@ -1539,6 +1554,7 @@ static std::vector<int> stopsFor(const TextLayoutResult& layout, bool laidOut, i
 }
 
 void GLMountingManager::backspace() {
+  if (webEditing_ >= 0) { webviews_.editKey(webEditing_, "Backspace"); return; }
   if (editing_ < 0) return;
   auto& ed = editors_[editing_];
   if (ed.anchor == ed.caret) {
@@ -1549,6 +1565,7 @@ void GLMountingManager::backspace() {
 }
 
 void GLMountingManager::deleteForward() {
+  if (webEditing_ >= 0) { webviews_.editKey(webEditing_, "Delete"); return; }
   if (editing_ < 0) return;
   auto& ed = editors_[editing_];
   if (ed.anchor == ed.caret) {
@@ -1564,6 +1581,12 @@ void GLMountingManager::deleteForward() {
 }
 
 void GLMountingManager::moveCaret(CaretMove move, bool extend) {
+  if (webEditing_ >= 0) {
+    const char* key = move == CaretMove::Left ? "ArrowLeft" : move == CaretMove::Right ? "ArrowRight"
+                    : move == CaretMove::Home ? "Home" : move == CaretMove::End ? "End" : nullptr;
+    if (key) webviews_.editKey(webEditing_, key);
+    return;
+  }
   if (editing_ < 0) return;
   auto& ed = editors_[editing_];
   const HostView* v = findView(editing_);
@@ -1638,6 +1661,11 @@ bool GLMountingManager::placeCaretAt(Point p) {
 }
 
 void GLMountingManager::enter() {
+  if (webEditing_ >= 0) { // the page's Enter (a form submits); the keyboard closes
+    webviews_.editKey(webEditing_, "Enter");
+    endEditing(true);
+    return;
+  }
   if (editing_ < 0) return;
   const HostView* v = findView(editing_);
   const auto* props = v && v->view.props ? &static_cast<const WebOSTextInputProps&>(*v->view.props) : nullptr;
@@ -1655,6 +1683,12 @@ void GLMountingManager::enter() {
 }
 
 void GLMountingManager::endEditing(bool submit) {
+  if (webEditing_ >= 0) {
+    webEditing_ = -1;
+    editorDirty_ = true;
+    if (keyboard_) keyboard_(false);
+    return;
+  }
   if (editing_ < 0) return;
   Tag tag = editing_;
   editing_ = -1;
@@ -2116,6 +2150,83 @@ void GLMountingManager::paintSvg(const ViewTree& tree, const HostView& node, con
     float dest[4] = {0, 0, bw, bh};
     painter_.drawImage(model, bw, bh, radii, f->texture, dest, opacity, f->version);
   }
+}
+
+} // namespace rnwebos
+
+namespace rnwebos {
+
+// <WebView>s: their props and size to the renderer after each mount
+void GLMountingManager::syncWebViews() {
+  std::vector<WebViewRenderer::Mounted> mounted;
+  std::function<void(const ViewTree&, const HostView&)> walk = [&](const ViewTree& tree, const HostView& n) {
+    if (n.view.componentName && std::strcmp(n.view.componentName, "WebOSWebView") == 0 && n.view.props)
+      mounted.push_back({n.view.tag, static_cast<const WebOSWebViewProps*>(n.view.props.get()),
+                         std::static_pointer_cast<const WebOSWebViewEventEmitter>(n.view.eventEmitter),
+                         n.view.layoutMetrics.frame.size.width, n.view.layoutMetrics.frame.size.height});
+    for (Tag c : n.children)
+      if (const HostView* ch = tree.find(c)) walk(tree, *ch);
+  };
+  for (auto& [sid, tree] : trees_)
+    if (const HostView* root = tree->find(tree->rootTag())) walk(*tree, *root);
+  webviews_.sync(mounted);
+}
+
+bool GLMountingManager::webArrow(int direction) {
+  const Tag t = focus_.focused();
+  if (t < 0 || !webviews_.has(t)) return false;
+  return webviews_.arrow(t, direction);
+}
+
+void GLMountingManager::webEntered(int direction) {
+  const Tag t = focus_.focused();
+  if (t >= 0 && webviews_.has(t)) webviews_.enter(t, direction);
+}
+
+bool GLMountingManager::webActivate() {
+  const Tag t = focus_.focused();
+  if (t < 0 || !webviews_.has(t)) return false;
+  if (webviews_.activate(t) == 2) { // a text field: the keyboard comes up, typing goes to the page
+    if (editing_ >= 0) endEditing(false);
+    webEditing_ = t;
+    editorDirty_ = true;
+    if (keyboard_) keyboard_(true);
+  }
+  return true; // OK on a WebView is the page's, focused element or not
+}
+
+bool GLMountingManager::webPointer(Point p, int kind, float dy) {
+  Tag found = -1;
+  Point at{};
+  std::function<void(const ViewTree&, const HostView&, Point)> walk = [&](const ViewTree& tree, const HostView& n, Point o) {
+    const auto& f = n.view.layoutMetrics.frame;
+    const Point abs{o.x + f.origin.x, o.y + f.origin.y};
+    if (n.view.componentName && std::strcmp(n.view.componentName, "WebOSWebView") == 0 && webviews_.has(n.view.tag) &&
+        p.x >= abs.x && p.y >= abs.y && p.x < abs.x + f.size.width && p.y < abs.y + f.size.height) {
+      found = n.view.tag; // the last one painted, the topmost
+      at = abs;
+    }
+    Point child = abs;
+    if (auto it = scrollers_.find(n.view.tag); it != scrollers_.end()) {
+      child.x -= it->second.offset.x;
+      child.y -= it->second.offset.y;
+    }
+    for (Tag c : n.children)
+      if (const HostView* ch = tree.find(c)) walk(tree, *ch, child);
+  };
+  for (auto& [sid, tree] : trees_)
+    if (const HostView* root = tree->find(tree->rootTag())) walk(*tree, *root, {0, 0});
+  if (found < 0) return false;
+  const float x = float(p.x - at.x), y = float(p.y - at.y);
+  if (kind == 0) {
+    focus_.requestFocus(found);
+    webviews_.click(found, x, y);
+  } else if (kind == 1) {
+    webviews_.scroll(found, 0, dy);
+  } else {
+    webviews_.hover(found, x, y);
+  }
+  return true;
 }
 
 } // namespace rnwebos

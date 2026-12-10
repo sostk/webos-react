@@ -33,7 +33,9 @@ running.
 | 25 | 33.31.68 | ✅ | ✅ | ✅ | 31/32 | 26/26 | ✅ |
 | 26 | 43.21.94 | ✅ | ✅ | ✅ | 31/32 | 26/26 | ✅ |
 
-The one check that fails everywhere is `react-native-webview`, which isn't supported.
+The one check that failed everywhere then was `react-native-webview`. Since 2026-12-10 it works with
+[`@react-native-webos/webview`](../packages/react-native-webos-webview), and its checks pass on webOS 3
+and 6; the other releases haven't been run again yet.
 
 The real TV (OLED65C1, webOS 6.5.3, Mali-G51) passed this matrix on 2026-12-05 (29 of the 30 library
 checks there were then). On 2026-12-08, checked on it: PlayReady, audio languages, volume and mute

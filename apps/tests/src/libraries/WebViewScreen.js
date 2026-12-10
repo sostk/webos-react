@@ -1,0 +1,60 @@
+// {"screen":"webview"}: a page in a <WebView> with a bar above it. The remote: arrows move between the
+// page's links and its field, OK follows a link or opens the keyboard on the field, and at the page's
+// top edge focus goes up to the bar. {"url": "..."} loads that page instead of the built-in one.
+import React, {useRef, useState} from 'react';
+import {Pressable, Text, View} from 'react-native';
+import {WebView} from 'react-native-webview';
+
+const PAGE = `<!doctype html><html><head><title>WebView test</title>
+<style>
+  body { font-family: sans-serif; margin: 24px 40px; background: #f4f1ea; color: #222; }
+  h1 { color: #b34700; margin: 0 0 12px; }
+  a { color: #0645ad; margin-right: 24px; }
+  .box { background: #fff; border: 2px solid #ccc; border-radius: 8px; padding: 12px 16px; margin: 16px 0; }
+  input { font-size: 18px; padding: 4px 8px; width: 320px; }
+  img { border-radius: 6px; }
+</style></head><body>
+<h1>Lightwebview on webOS</h1>
+<p>Links: <a href="#two">to section two</a><a href="https://example.com/">example.com</a>
+  <a href="https://en.wikipedia.org/wiki/WebOS">Wikipedia: webOS</a></p>
+<div class="box"><form onsubmit="event.preventDefault(); ReactNativeWebView.postMessage('typed ' + this.q.value); document.getElementById('out').textContent = 'You typed: ' + this.q.value;">
+  <input name="q" placeholder="Type here, then Enter"> <button>Send</button></form>
+  <p id="out"></p></div>
+<div class="box"><img width="160" height="90" alt="a picture"
+  src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='90'%3E%3Crect width='160' height='90' fill='%23268bd2'/%3E%3Ccircle cx='80' cy='45' r='30' fill='%23fdf6e3'/%3E%3C/svg%3E">
+  <p>Text in a box with a picture; the page is 1280 CSS pixels wide on a full-screen view.</p></div>
+${Array.from({length: 12}, (_, i) => `<p>Paragraph ${i + 1}: arrows past the last link scroll the page.</p>`).join('')}
+<h2 id="two">Section two</h2><p><a href="#">back to the top</a></p>
+</body></html>`;
+
+function Button({title, onPress}) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <Pressable onPress={onPress} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+               style={{paddingHorizontal: 24, paddingVertical: 10, marginRight: 16, borderRadius: 8,
+                       backgroundColor: focused ? '#fff' : '#333'}}>
+      <Text style={{color: focused ? '#000' : '#fff', fontSize: 24}}>{title}</Text>
+    </Pressable>
+  );
+}
+
+export default function WebViewScreen({launchParams: params}) {
+  const web = useRef(null);
+  const [nav, setNav] = useState({url: '', title: '', loading: true, canGoBack: false});
+  const [message, setMessage] = useState('');
+  const source = params?.url ? {uri: params.url} : {html: PAGE, baseUrl: 'https://example.com/'};
+  return (
+    <View style={{flex: 1, backgroundColor: '#111'}}>
+      <View style={{flexDirection: 'row', alignItems: 'center', padding: 16}}>
+        <Button title="Back" onPress={() => web.current?.goBack()} />
+        <Button title="Reload" onPress={() => web.current?.reload()} />
+        <Text style={{color: '#ccc', fontSize: 22, flex: 1}} numberOfLines={1}>
+          {nav.loading ? 'Loading… ' : ''}{nav.title || nav.url}{message ? `   ·   ${message}` : ''}
+        </Text>
+      </View>
+      <WebView ref={web} source={source} containerStyle={{marginHorizontal: 16, marginBottom: 16}}
+               onNavigationStateChange={setNav} onMessage={e => setMessage(e.nativeEvent.data)}
+               onError={e => setMessage(`error: ${e.nativeEvent.description}`)} />
+    </View>
+  );
+}

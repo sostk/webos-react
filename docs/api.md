@@ -26,7 +26,8 @@ assertive interrupts it.
 `AccessibilityInfo.isScreenReaderEnabled()` tells if it is on, and `announceForAccessibility`
 speaks through the same voice.
 
-Not available: `WebView` (no browser engine in a native app), and Android- or iOS-only modules
+`WebView` comes in a package of its own, [`@react-native-webos/webview`](../packages/react-native-webos-webview)
+(a small web engine drawn into the app; see [libraries](libraries.md)). Not available: Android- or iOS-only modules
 (`PermissionsAndroid`, `ActionSheetIOS`, …). The [limits](limits.md) list the rest.
 
 ## react-native-webos

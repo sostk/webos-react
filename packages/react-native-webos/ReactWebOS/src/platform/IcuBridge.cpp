@@ -338,3 +338,31 @@ ICU_BRIDGE(UEnumeration*, uloc_openAvailableByType, (ULocAvailableType type, UEr
   }();
   return uenum_openCharStringsEnumeration(all.data(), int32_t(all.size()), status);
 })
+
+// ---- IDNA, for the WebView (platform/Idna.h); in every ICU since 4.6
+#include "Idna.h"
+#include "unicode/uidna.h"
+
+int rnwebos::idnaToAscii(const char* in, size_t length, char* out, size_t outSize) {
+  using Open = UIDNA* (*)(uint32_t, UErrorCode*);
+  using ToAscii = int32_t (*)(const UIDNA*, const char*, int32_t, char*, int32_t, UIDNAInfo*, UErrorCode*);
+  static const auto open = resolve<Open>("uidna_openUTS46");
+  static const auto toAscii = resolve<ToAscii>("uidna_nameToASCII_UTF8");
+  static UIDNA* idna = [] {
+    if (!open) return static_cast<UIDNA*>(nullptr);
+    UErrorCode status = U_ZERO_ERROR;
+    // as browsers do (WHATWG URL: CheckBidi, CheckJoiners; nontransitional)
+    UIDNA* u = open(UIDNA_CHECK_BIDI | UIDNA_CHECK_CONTEXTJ | UIDNA_NONTRANSITIONAL_TO_ASCII, &status);
+    return U_SUCCESS(status) ? u : nullptr;
+  }();
+  if (!idna || !toAscii || length > 1024) return -1;
+  UIDNAInfo info = UIDNA_INFO_INITIALIZER;
+  UErrorCode status = U_ZERO_ERROR;
+  const int32_t n = toAscii(idna, in, int32_t(length), out, int32_t(outSize), &info, &status);
+  // a label too long, a hyphen at the ends and the like are allowed, as in browsers (beStrict false)
+  const uint32_t fatal = info.errors & ~uint32_t(UIDNA_ERROR_EMPTY_LABEL | UIDNA_ERROR_LABEL_TOO_LONG |
+                                                  UIDNA_ERROR_DOMAIN_NAME_TOO_LONG | UIDNA_ERROR_LEADING_HYPHEN |
+                                                  UIDNA_ERROR_TRAILING_HYPHEN | UIDNA_ERROR_HYPHEN_3_4);
+  if (U_FAILURE(status) || fatal != 0 || n < 0 || size_t(n) > outSize) return -1;
+  return n;
+}

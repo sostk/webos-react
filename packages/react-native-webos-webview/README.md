@@ -1,0 +1,55 @@
+# @react-native-webos/webview
+
+[react-native-webview](https://github.com/react-native-webview/react-native-webview) for
+[react-native-webos](https://github.com/sostk/webos-react): web pages drawn inside the app, with the
+TV's remote. The engine is [Lightwebview](https://github.com/sostk/Lightwebview) (QuickJS-ng, lexbor,
+litehtml), built small for this package: its fonts, images, network and international domain names
+come from the react-native-webos runtime ([patches](patches/README.md)). It is not a full browser.
+
+```sh
+npm install @react-native-webos/webview react-native-webview
+```
+
+Keep importing `react-native-webview`: react-native-webos's Metro config gives webOS builds this
+package instead, and the CLI packages its engine (`webos/modules/liblightwebview.so`, 2.2 MB, loaded
+only when a WebView appears).
+
+```js
+import {WebView} from 'react-native-webview';
+
+<WebView source={{uri: 'https://example.com/'}} onMessage={e => console.log(e.nativeEvent.data)} />
+```
+
+## The remote
+
+With the WebView focused, the arrows move between the page's links, buttons and fields (and scroll
+when there are none more that way on screen); at the page's edge focus leaves the WebView. OK clicks
+the focused element; on a text field it brings up the TV's keyboard. The Magic Remote clicks, scrolls
+with its wheel and hovers.
+
+## What works
+
+`source` (`uri` with `headers`, or `html` with `baseUrl`), `injectedJavaScript`,
+`injectedJavaScriptBeforeContentLoaded`, `onMessage` with `window.ReactNativeWebView.postMessage`,
+`onLoadStart`, `onLoad`, `onLoadEnd`, `onLoadProgress`, `onError`, `onNavigationStateChange`,
+`onShouldStartLoadWithRequest`, `originWhitelist`, `userAgent`, `applicationNameForUserAgent`,
+`domStorageEnabled`, `incognito`, `startInLoadingState` with `renderLoading`, `renderError`, and the
+ref methods `goBack`, `reload`, `stopLoading`, `injectJavaScript`, `postMessage` and `requestFocus`.
+Cookies and localStorage are kept between launches (not with `incognito`), apart from the app's own.
+
+## Not yet
+
+- Video and audio inside pages (a black box shows instead).
+- CSS `mask-image`: icons drawn with it show as squares. Lightwebview's
+  [limitations](https://github.com/sostk/Lightwebview#limitations) apply too.
+- A POST `source` (loaded with GET), `goForward`, `javaScriptEnabled={false}`, file uploads.
+
+## Building the engine
+
+`scripts/build.sh` fetches Lightwebview at the commit in `engine.lock`, applies `patches/` and builds
+`webos/modules/liblightwebview.so` with react-native-webos's toolchain (`PC=1`: a PC build and its
+tests, `native/test`). `LIGHTWEBVIEW_SRC=<checkout>` builds from a local Lightwebview instead.
+
+## Licence
+
+MIT, as are Lightwebview's engine and its dependencies.

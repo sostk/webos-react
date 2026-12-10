@@ -68,6 +68,7 @@ export const SECTIONS = [
     {id: 'layout', title: 'Layout animations', about: 'Reanimated: plays by itself, 10 s', load: () => require('./libraries/LayoutScreen').default},
     {id: 'lottie', title: 'Lottie', about: 'Animations with colour filters', load: () => require('./libraries/LottieScreen').default},
     {id: 'svg', title: 'SVG', about: 'Shapes, text, images, presses', load: () => require('./libraries/SvgScreen').default},
+    {id: 'webview', title: 'WebView', about: 'A page: links, a field, the remote', load: () => require('./libraries/WebViewScreen').default},
   ], checks: () => checkPages('libraries', libraries)},
   {id: 'expo', title: 'Expo', about: 'Each Expo check alone', pages: [], checks: () => checkPages('expo', expo)},
 ];

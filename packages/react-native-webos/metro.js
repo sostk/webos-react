@@ -56,6 +56,12 @@ const COMPAT = {
   'react-native-worklets': 'react-native-worklets.js',
 };
 
+// package -> the webOS package that stands in for it, used when the app installs that one
+// ('react-native-webview' need not be installed: imports of it get @react-native-webos/webview)
+const COMPAT_PACKAGES = {
+  'react-native-webview': '@react-native-webos/webview',
+};
+
 // library file -> compat/<file>: for a library's internal modules (imported by relative path,
 // so not reachable by package name). Matched on the resolved path: the TypeScript sources that a
 // package's "react-native" field points Metro to (src/), or a build (lib/module, lib/commonjs).
@@ -189,6 +195,13 @@ function withWebOS(config, options = {}) {
   };
   const compat = new Map(Object.entries(COMPAT).filter(([name]) => !exclude.has(name) && !exclude.has(name.split('/')[0]) && installed(name))
     .map(([name, file]) => [name, path.join(PKG, 'compat', file)]));
+  // a library imported under another package's name, when the app has the webOS one installed
+  for (const [name, pkg] of Object.entries(COMPAT_PACKAGES)) {
+    if (exclude.has(name) || !installed(pkg)) continue;
+    try {
+      compat.set(name, require.resolve(pkg, {paths: [projectRoot]}));
+    } catch {}
+  }
   const compatFiles = options.compat === false ? [] : COMPAT_FILES
     .filter(([, file]) => !exclude.has(file.split('/')[0]))
     .map(([re, file]) => [re, path.join(PKG, 'compat', file)]);
@@ -277,4 +290,4 @@ function withWebOS(config, options = {}) {
   };
 }
 
-module.exports = {withWebOS, COMPAT, COMPAT_FILES, MISSING_FILES};
+module.exports = {withWebOS, COMPAT, COMPAT_FILES, COMPAT_PACKAGES, MISSING_FILES};

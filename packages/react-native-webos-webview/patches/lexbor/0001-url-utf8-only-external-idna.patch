@@ -1,0 +1,180 @@
+diff --git a/source/lexbor/url/url.c b/source/lexbor/url/url.c
+index 5a11434..7bf7877 100644
+--- a/source/lexbor/url/url.c
++++ b/source/lexbor/url/url.c
+@@ -12,7 +12,27 @@
+ #include "lexbor/core/utils.h"
+ #include "lexbor/core/serialize.h"
+ #include "lexbor/core/swar.h"
++#ifndef LXB_URL_EXTERNAL_IDNA
+ #include "lexbor/unicode/idna.h"
++#endif
++
++/*
++ * Two build options for an embedder that brings its own Unicode data (they leave lexbor's encoding and
++ * Unicode tables out of the link):
++ *   LXB_URL_UTF8_ONLY: URLs are always parsed as UTF-8 (the encoding argument is ignored).
++ *   LXB_URL_EXTERNAL_IDNA: a host with non-ASCII characters goes to UTS #46 ToASCII through
++ *     lxb_url_idna_to_ascii_external(), which the embedder defines; an ASCII host is lowercased.
++ *     Serializing a host back to Unicode is not available.
++ */
++#ifdef LXB_URL_UTF8_ONLY
++static const lxb_encoding_data_t lxb_url_utf_8_data = {.encoding = LXB_ENCODING_UTF_8};
++#endif
++#ifdef LXB_URL_EXTERNAL_IDNA
++/* Writes the ASCII form of the UTF-8 domain `in` to `out` (capacity *out_length, set to its length). */
++lxb_status_t
++lxb_url_idna_to_ascii_external(const lxb_char_t *in, size_t length,
++                               lxb_char_t *out, size_t *out_length);
++#endif
+ 
+ #ifndef LEXBOR_DISABLE_INTERNAL_EXTERN
+     LXB_EXTERN const lxb_char_t lexbor_str_res_map_lowercase[256];
+@@ -698,7 +718,9 @@ lxb_url_parser_destroy(lxb_url_parser_t *parser, bool destroy_self)
+     }
+ 
+     parser->log = lexbor_plog_destroy(parser->log, true);
++#ifndef LXB_URL_EXTERNAL_IDNA
+     parser->idna = lxb_unicode_idna_destroy(parser->idna, true);
++#endif
+ 
+     if (parser->buffer != NULL) {
+         parser->buffer = lexbor_free(parser->buffer);
+@@ -1190,12 +1212,14 @@ lxb_url_includes_credentials(const lxb_url_t *url)
+     return url->username.length != 0 || url->password.length != 0;
+ }
+ 
++#ifndef LXB_URL_UTF8_ONLY
+ lxb_inline void
+ lxb_url_encoding_init(const lxb_encoding_data_t *encoding,
+                       lxb_encoding_encode_t *encode)
+ {
+     (void) lxb_encoding_encode_init_single(encode, encoding);
+ }
++#endif
+ 
+ static bool
+ lxb_url_start_windows_drive_letter(const lxb_char_t *data,
+@@ -1348,10 +1372,15 @@ lxb_url_parse_basic_h(lxb_url_parser_t *parser, lxb_url_t *url,
+         encoding = LXB_ENCODING_UTF_8;
+     }
+ 
++#ifdef LXB_URL_UTF8_ONLY
++    encoding = LXB_ENCODING_UTF_8;
++    enc = &lxb_url_utf_8_data;
++#else
+     enc = lxb_encoding_data(encoding);
+     if (enc == NULL) {
+         lxb_url_parse_return(orig_data, buf, LXB_STATUS_ERROR_WRONG_ARGS);
+     }
++#endif
+ 
+     inside_bracket = false;
+ 
+@@ -2365,10 +2394,14 @@ again:
+         {
+             encoding = LXB_ENCODING_UTF_8;
+ 
++#ifdef LXB_URL_UTF8_ONLY
++            enc = &lxb_url_utf_8_data;
++#else
+             enc = lxb_encoding_data(encoding);
+             if (enc == NULL) {
+                 lxb_url_parse_return(orig_data, buf, LXB_STATUS_ERROR_WRONG_ARGS);
+             }
++#endif
+         }
+ 
+         begin = p;
+@@ -3148,6 +3181,14 @@ lxb_url_percent_encode_after_encoding(const lxb_char_t *data,
+                                       lxb_url_map_type_t enmap,
+                                       bool space_as_plus)
+ {
++#ifdef LXB_URL_UTF8_ONLY
++    if (encoding->encoding == LXB_ENCODING_UTF_8) {
++        return lxb_url_percent_encode_after_utf_8(data, end, str, mraw,
++                                                  enmap, space_as_plus);
++    }
++
++    return LXB_STATUS_ERROR_WRONG_ARGS;
++#else
+     int8_t len;
+     size_t length, size;
+     lxb_status_t status;
+@@ -3257,6 +3298,7 @@ lxb_url_percent_encode_after_encoding(const lxb_char_t *data,
+     }
+ 
+     return LXB_STATUS_OK;
++#endif
+ }
+ 
+ static lxb_status_t
+@@ -3374,6 +3416,44 @@ lxb_url_host_parse(lxb_url_parser_t *parser, const lxb_char_t *data,
+         }
+     }
+ 
++#ifdef LXB_URL_EXTERNAL_IDNA
++    if (opt & LXB_URL_HOST_OPT_IDNA) {
++        bool ascii = true;
++
++        for (size_t i = 0; i < domain->length; i++) {
++            if (domain->data[i] >= 0x80) {
++                ascii = false;
++                break;
++            }
++        }
++
++        if (ascii) {
++            for (size_t i = 0; i < domain->length; i++) {
++                if (domain->data[i] >= 'A' && domain->data[i] <= 'Z') {
++                    domain->data[i] += 'a' - 'A';
++                }
++            }
++        }
++        else {
++            lxb_char_t out[1024];
++            size_t out_length = sizeof(out);
++
++            status = lxb_url_idna_to_ascii_external(domain->data, domain->length,
++                                                    out, &out_length);
++            if (status != LXB_STATUS_OK) {
++                return status;
++            }
++
++            context.str = domain;
++            context.mraw = mraw;
++
++            status = lxb_url_host_idna_cb(out, out_length, &context);
++            if (status != LXB_STATUS_OK) {
++                return status;
++            }
++        }
++    }
++#else
+     if (opt & LXB_URL_HOST_OPT_IDNA) {
+         if (parser->idna == NULL) {
+             parser->idna = lxb_unicode_idna_create();
+@@ -3398,6 +3478,7 @@ lxb_url_host_parse(lxb_url_parser_t *parser, const lxb_char_t *data,
+             return status;
+         }
+     }
++#endif
+ 
+     if (domain->length == 0) {
+         return LXB_STATUS_ERROR_UNEXPECTED_DATA;
+@@ -4714,9 +4795,15 @@ lxb_url_serialize_host_unicode(lxb_unicode_idna_t *idna,
+ 
+     str = &host->u.domain;
+ 
++#ifdef LXB_URL_EXTERNAL_IDNA
++    (void) idna;
++    (void) str;
++    return LXB_STATUS_ERROR_WRONG_ARGS;
++#else
+     return lxb_unicode_idna_to_unicode(idna, str->data, str->length, cb, ctx,
+                                        LXB_UNICODE_IDNA_FLAG_CHECK_BIDI
+                                        | LXB_UNICODE_IDNA_FLAG_CHECK_JOINERS);
++#endif
+ }
+ 
+ lxb_status_t

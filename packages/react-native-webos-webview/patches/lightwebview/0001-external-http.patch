@@ -1,0 +1,150 @@
+diff --git a/src/net.cpp b/src/net.cpp
+index 3d94f2e..0a75971 100644
+--- a/src/net.cpp
++++ b/src/net.cpp
+@@ -13,6 +13,7 @@ namespace lwv {
+ 
+ namespace {
+ 
++#ifndef LWV_EXTERNAL_HTTP
+ struct CurlApi {
+     CURLcode (*global_init)(long);
+     CURL *(*easy_init)();
+@@ -61,6 +62,7 @@ int on_progress(void *ud, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
+     const auto *cancel = static_cast<const std::atomic<bool> *>(ud);
+     return cancel->load() ? 1 : 0;
+ }
++#endif
+ 
+ std::string lower(std::string s) {
+     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
+@@ -72,10 +74,12 @@ std::string trim(const std::string &s) {
+     return b == std::string::npos ? std::string() : s.substr(b, e - b + 1);
+ }
+ 
++#ifndef LWV_EXTERNAL_HTTP
+ size_t on_body(char *p, size_t size, size_t n, void *ud) {
+     static_cast<std::string *>(ud)->append(p, size * n);
+     return size * n;
+ }
++#endif
+ 
+ struct HeaderSink {
+     HttpResponse *response;
+@@ -317,6 +321,78 @@ std::string CookieJar::header_for(const std::string &url, bool for_script) const
+     return out;
+ }
+ 
++#ifdef LWV_EXTERNAL_HTTP
++bool Http::available(std::string *) { return true; }
++
++namespace {
++// A redirect's Location against the URL it answered.
++std::string resolve_location(const std::string &location, const std::string &base) {
++    if (location.find("://") != std::string::npos) return location;
++    const size_t s = base.find("://");
++    if (s == std::string::npos) return location;
++    const std::string scheme = base.substr(0, s);
++    if (location.rfind("//", 0) == 0) return scheme + ":" + location;
++    const size_t path = base.find('/', s + 3);
++    const std::string origin = path == std::string::npos ? base : base.substr(0, path);
++    if (!location.empty() && location[0] == '/') return origin + location;
++    std::string dir = path == std::string::npos ? "/" : base.substr(path, base.find_first_of("?#", path) - path);
++    dir = dir.substr(0, dir.rfind('/') + 1);
++    return origin + dir + location;
++}
++}  // namespace
++
++// Each hop of a redirect chain is a request of its own, so each gets the jar's cookies for its URL and
++// each response's Set-Cookie is kept for the URL that sent it.
++HttpResponse Http::perform(const HttpRequest &request, CookieJar *jar, const std::string &user_agent) {
++    HttpResponse r;
++    HttpRequest req = request;
++    bool app_cookie = false;  // a Cookie header the caller set itself: sent as it is, to the first URL only
++    for (const auto &h : req.headers) app_cookie = app_cookie || lower(h.first) == "cookie";
++    for (int hop = 0; hop <= 10; ++hop) {
++        const std::string scheme = split_url(req.url).scheme;
++        if (scheme != "http" && scheme != "https") {
++            r.error = "unsupported URL scheme";
++            return r;
++        }
++        HttpRequest one = req;
++        if (jar != nullptr && !(app_cookie && hop == 0)) {
++            const std::string cookie = jar->header_for(one.url);
++            if (!cookie.empty()) one.headers.emplace_back("Cookie", cookie);
++        }
++        r = HttpResponse{};
++        HeaderSink sink{&r, jar, one.url};
++        std::string error;
++        r.status = external_http_perform(
++            one, user_agent, [&](const char *p, size_t n) { on_header(const_cast<char *>(p), 1, n, &sink); },
++            [&](const char *p, size_t n) { r.body.append(p, n); },
++            [&] { return request.cancel != nullptr && request.cancel->load(); }, &error);
++        r.error = error;
++        r.url = one.url;
++        const std::string location = r.header("location");
++        if (r.status < 300 || r.status > 399 || r.status == 304 || location.empty()) return r;
++        // the next hop: a 303, or a 301/302 after a POST, continues with GET (as browsers do)
++        req.url = resolve_location(location, one.url);
++        if (r.status == 303 || ((r.status == 301 || r.status == 302) && req.method == "POST")) {
++            req.method = "GET";
++            req.body.clear();
++            std::vector<std::pair<std::string, std::string>> kept;
++            for (auto &h : req.headers)
++                if (lower(h.first) != "content-type" && lower(h.first) != "content-length") kept.push_back(h);
++            req.headers = std::move(kept);
++        }
++        if (app_cookie) {
++            std::vector<std::pair<std::string, std::string>> kept;
++            for (auto &h : req.headers)
++                if (lower(h.first) != "cookie") kept.push_back(h);
++            req.headers = std::move(kept);
++            app_cookie = false;
++        }
++    }
++    r.status = 0;
++    r.error = "too many redirects";
++    return r;
++}
++#else
+ bool Http::available(std::string *why) {
+     const CurlApi &api = curl_api();
+     if (!api.ok && why != nullptr) *why = api.error;
+@@ -393,4 +469,6 @@ HttpResponse Http::perform(const HttpRequest &request, CookieJar *jar, const std
+     return r;
+ }
+ 
++#endif
++
+ }  // namespace lwv
+diff --git a/src/net.hpp b/src/net.hpp
+index 05acc48..118042d 100644
+--- a/src/net.hpp
++++ b/src/net.hpp
+@@ -4,6 +4,7 @@
+ #pragma once
+ 
+ #include <atomic>
++#include <functional>
+ #include <map>
+ #include <mutex>
+ #include <string>
+@@ -60,6 +61,18 @@ class CookieJar {
+     std::vector<Cookie> cookies_;
+ };
+ 
++#ifdef LWV_EXTERNAL_HTTP
++// Built with LWV_EXTERNAL_HTTP, the embedder makes the transfers (Http::perform then calls this): one
++// request, redirects not followed (Http::perform follows them, with the jar's cookies for each hop); each
++// header line of the response goes to on_header as received (the status line too), its body to on_body;
++// it stops when cancelled() is true. Returns the status (0: none, with error set). request.headers
++// include the Cookie header; the user agent is user_agent.
++long external_http_perform(const HttpRequest &request, const std::string &user_agent,
++                           const std::function<void(const char *, size_t)> &on_header,
++                           const std::function<void(const char *, size_t)> &on_body,
++                           const std::function<bool()> &cancelled, std::string *error);
++#endif
++
+ class Http {
+  public:
+     // Loads libcurl.so.4; false (with why) when it cannot be loaded.

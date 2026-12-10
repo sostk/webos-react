@@ -1,0 +1,172 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 19440567..685706f6 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -58,7 +58,11 @@ set(PROJECT_MINOR 0)
+ 
+ option(EXTERNAL_GUMBO "Link against external gumbo instead of shipping a bundled copy" OFF)
+ 
+-if(NOT EXTERNAL_GUMBO)
++# Without gumbo and the encoding tables, for an app that builds the element tree itself
++# (finalize_from_external_root): createFromString and the HTML parsing it does are left out.
++option(LITEHTML_NO_GUMBO "Leave out the HTML parser (gumbo) and the legacy encodings" OFF)
++
++if(NOT EXTERNAL_GUMBO AND NOT LITEHTML_NO_GUMBO)
+ 	add_subdirectory(src/gumbo)
+ endif()
+ 
+@@ -104,7 +108,6 @@ set(SOURCE_LITEHTML
+ 	src/el_textarea.cpp
+ 	src/el_title.cpp
+ 	src/el_tr.cpp
+-	src/encodings.cpp
+ 	src/html.cpp
+ 	src/html_tag.cpp
+ 	src/html_microsyntaxes.cpp
+@@ -311,7 +314,12 @@ target_include_directories(${PROJECT_NAME} PUBLIC
+ target_include_directories(${PROJECT_NAME} PRIVATE include/${PROJECT_NAME})
+ 
+ # Gumbo
+-target_link_libraries(${PROJECT_NAME} PUBLIC gumbo)
++if(LITEHTML_NO_GUMBO)
++	target_compile_definitions(${PROJECT_NAME} PUBLIC LITEHTML_NO_GUMBO)
++else()
++	target_sources(${PROJECT_NAME} PRIVATE src/encodings.cpp)
++	target_link_libraries(${PROJECT_NAME} PUBLIC gumbo)
++endif()
+ 
+ if(LITEHTML_ENABLE_PERF)
+ 	target_compile_definitions(${PROJECT_NAME} PRIVATE LITEHTML_ENABLE_PERF)
+diff --git a/src/css_parser.cpp b/src/css_parser.cpp
+index b7c310bd..3e4a312d 100644
+--- a/src/css_parser.cpp
++++ b/src/css_parser.cpp
+@@ -1,4 +1,38 @@
+ #include "encodings.h"
++#ifdef LITEHTML_NO_GUMBO
++namespace
++{
++    // The WHATWG UTF-8 decoder's output: each invalid sequence becomes U+FFFD (maximal subparts).
++    std::string repair_utf8(const std::string& in)
++    {
++        std::string out;
++        out.reserve(in.size());
++        const auto* s = reinterpret_cast<const unsigned char*>(in.data());
++        const size_t n = in.size();
++        size_t i = 0;
++        while(i < n)
++        {
++            const unsigned char c = s[i];
++            if(c < 0x80) { out += char(c); i++; continue; }
++            int len = c >= 0xC2 && c <= 0xDF ? 2 : c >= 0xE0 && c <= 0xEF ? 3 : c >= 0xF0 && c <= 0xF4 ? 4 : 0;
++            unsigned char lo = 0x80, hi = 0xBF;
++            if(c == 0xE0) lo = 0xA0;
++            if(c == 0xED) hi = 0x9F;
++            if(c == 0xF0) lo = 0x90;
++            if(c == 0xF4) hi = 0x8F;
++            size_t j = i + 1;
++            for(int k = 1; k < len; k++, j++)
++            {
++                if(j >= n || s[j] < (k == 1 ? lo : 0x80) || s[j] > (k == 1 ? hi : 0xBF)) { len = 0; break; }
++            }
++            if(len == 0) { out += "\xEF\xBF\xBD"; i = j > i + 1 ? j : i + 1; continue; }
++            out.append(in, i, len);
++            i += len;
++        }
++        return out;
++    }
++}
++#endif
+ #include "html.h"
+ #include "css_parser.h"
+ 
+@@ -177,7 +211,11 @@ namespace litehtml
+     {
+         // 1. If input is a byte stream for stylesheet, decode bytes from input, and set input to the result.
+         // not implemented, utf-8 is always assumed
++#ifdef LITEHTML_NO_GUMBO
++        std::string str = repair_utf8(input);
++#else
+         std::string str = decode(input, encoding::utf_8); // decoding potentially broken UTF-8 into valid UTF-8
++#endif
+ 
+         // 2. Normalize input, and set input to the result.
+         auto tokens = normalize(str);
+diff --git a/src/document.cpp b/src/document.cpp
+index 21c64085..962cd089 100644
+--- a/src/document.cpp
++++ b/src/document.cpp
+@@ -32,7 +32,9 @@
+ #include "el_textarea.h"
+ #include "el_title.h"
+ #include "el_tr.h"
++#ifndef LITEHTML_NO_GUMBO
+ #include "gumbo.h"
++#endif
+ #include "html_tag.h"
+ #include "render_block.h"
+ #include "render_item.h"
+@@ -116,6 +118,7 @@ namespace litehtml
+             return tab_index && *tab_index > 0 ? *tab_index : 0;
+         }
+ 
++#ifndef LITEHTML_NO_GUMBO
+         // Returns the exact source text of an element, including its end tag. Gumbo keeps offsets into
+         // the parsed buffer, so the SVG markup can be replayed to the container without reserializing
+         // the element tree.
+@@ -140,6 +143,7 @@ namespace litehtml
+             }
+             return source.substr(element.start_pos.offset, end - element.start_pos.offset);
+         }
++#endif
+     } // namespace
+ 
+     document::document(document_container* container)
+@@ -163,6 +167,7 @@ namespace litehtml
+         }
+     }
+ 
++#ifndef LITEHTML_NO_GUMBO
+     document::ptr document::createFromString(const estring& str, document_container* container,
+                                              const std::string& master_styles, const std::string& user_styles)
+     {
+@@ -202,6 +207,7 @@ namespace litehtml
+ 
+         return doc;
+     }
++#endif
+ 
+     void document::set_document_mode(document_mode mode)
+     {
+@@ -445,6 +451,7 @@ namespace litehtml
+         }
+     }
+ 
++#ifndef LITEHTML_NO_GUMBO
+     // https://html.spec.whatwg.org/multipage/parsing.html#change-the-encoding
+     encoding adjust_meta_encoding(encoding meta_encoding, encoding current_encoding)
+     {
+@@ -687,6 +694,7 @@ namespace litehtml
+             break;
+         }
+     }
++#endif
+ 
+     element::ptr document::create_element(const char* tag_name, const string_map& attributes)
+     {
+@@ -2513,6 +2521,7 @@ namespace litehtml
+         return wrap_children_in_anonymous_box(parent, wrapper_display, items);
+     }
+ 
++#ifndef LITEHTML_NO_GUMBO
+     void document::append_children_from_string(element& parent, const char* str, bool replace_existing)
+     {
+         // parent must belong to this document
+@@ -2566,6 +2575,7 @@ namespace litehtml
+         resolve_generated_quotes();
+         rebuild_render_tree();
+     }
++#endif
+ 
+     void document::dump(dumper& cout)
+     {

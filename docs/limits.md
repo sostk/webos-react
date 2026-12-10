@@ -97,8 +97,9 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
 
 ## Libraries
 
-- react-native-webview: no embeddable browser engine in a native webOS app (the one failing
-  compat check, 31/32).
+- react-native-webview needs `@react-native-webos/webview`; its pages are drawn by a small engine, not
+  a browser: no CSS `mask-image` (icons drawn with it show as squares), no video inside pages yet,
+  no POST `source` and no `goForward` ([its README](../packages/react-native-webos-webview/README.md)).
 - Nitro views are not supported (they need Fabric's C++); Nitro modules are.
 - Expo: only the packages listed in [libraries](libraries.md#expo) have a webOS side (there is no
   general Expo module system); Expo's dev tools (Expo Go, the dev client,

@@ -486,6 +486,7 @@ int main(int argc, char** argv) {
     if (!gl->initGL()) return 1;
     gl->images().setAppDir(exeDir());
     gl->lottie().setAppDir(exeDir());
+    gl->webviews().setAppDir(exeDir());
     gl->svg().setAppDir(exeDir());
     g_dialog = &gl->dialog();
     mounting = gl;
@@ -778,12 +779,17 @@ int main(int argc, char** argv) {
       }
       if (k.pressed) {
         switch (code) {
-          case 37: focus.move(D::Left); break;
-          case 38: focus.move(D::Up); break;
-          case 39: focus.move(D::Right); break;
-          case 40: focus.move(D::Down); break;
+          // a focused <WebView> moves in its page first; at the page's edge focus leaves it
+          case 37: case 38: case 39: case 40: {
+            const int dir = code == 38 ? 0 : code == 40 ? 1 : code == 37 ? 2 : 3;
+            if (gl->webArrow(dir)) break;
+            const auto before = focus.focused();
+            focus.move(code == 38 ? D::Up : code == 40 ? D::Down : code == 37 ? D::Left : D::Right);
+            if (focus.focused() != before) gl->webEntered(dir);
+            break;
+          }
           case 13:
-            if (!k.repeat && !gl->beginEditingFocused()) { focus.pressIn(); focus.activate(); }
+            if (!k.repeat && !gl->webActivate() && !gl->beginEditingFocused()) { focus.pressIn(); focus.activate(); }
             break;
           case 461: // a shown <Modal> gets onRequestClose; else BackHandler
             if (!k.repeat && !gl->requestCloseModal()) host->emitDeviceEvent(folly::dynamic::array("hardwareBackPress"));
@@ -805,10 +811,14 @@ int main(int argc, char** argv) {
       }
       Point pt{p.x / scale, p.y / scale + gl->pan()}; // the UI may be panned up above the keyboard
       switch (p.kind) {
-        case rnwebos::PointerEvent::Kind::Move: gl->focus().focusAt(pt); break;
+        case rnwebos::PointerEvent::Kind::Move:
+          gl->focus().focusAt(pt);
+          gl->webPointer(pt, 2); // a page's hover
+          break;
         case rnwebos::PointerEvent::Kind::Down: break;
         case rnwebos::PointerEvent::Kind::Up:
           if (gl->isEditing() && gl->placeCaretAt(pt)) break; // a click in the edited field: the caret goes there
+          if (gl->webPointer(pt, 0)) break;                     // a click in a page
           // a click: on a TextInput it opens the keyboard, as OK does; else a whole press
           if (gl->focus().focusAt(pt) && !gl->beginEditingFocused()) {
             gl->focus().pressIn();
@@ -816,7 +826,9 @@ int main(int argc, char** argv) {
             gl->focus().activate();
           }
           break;
-        case rnwebos::PointerEvent::Kind::Wheel: gl->scrollAt(pt, p.wheel * 120); break;
+        case rnwebos::PointerEvent::Kind::Wheel:
+          if (!gl->webPointer(pt, 1, p.wheel * 120)) gl->scrollAt(pt, p.wheel * 120);
+          break;
       }
     };
     gl->setKeyboardHandler([&window](bool show) { window.showKeyboard(show); });

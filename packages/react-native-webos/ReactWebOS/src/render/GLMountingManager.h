@@ -7,6 +7,7 @@
 #include "GLPainter.h"
 #include "ImageCache.h"
 #include "LottieRenderer.h"
+#include "WebViewRenderer.h"
 #include "SvgRenderer.h"
 #include "ViewTree.h"
 #include "../text/TextLayout.h"
@@ -66,6 +67,14 @@ class GLMountingManager : public facebook::react::IMountingManager {
   }
   ImageCache& images() { return images_; }
   LottieRenderer& lottie() { return lottie_; }
+  WebViewRenderer& webviews() { return webviews_; }
+  // <WebView> and the remote: an arrow moves in the focused page (false: nothing more that way, focus
+  // leaves it); OK activates the page's element (true if the WebView took it); the pointer, in
+  // unpanned points (true if a WebView is under it): kind 0 click, 1 wheel (dy points), 2 move.
+  bool webArrow(int direction);
+  void webEntered(int direction); // after an arrow moved focus: onto a WebView, into its page
+  bool webActivate();
+  bool webPointer(facebook::react::Point p, int kind, float dy = 0);
   SvgRenderer& svg() { return svg_; }
   GLPainter& painter() { return painter_; }
   // Dev overlay at the top right (frame rate); empty: none. Repaint after changing it.
@@ -87,7 +96,7 @@ class GLMountingManager : public facebook::react::IMountingManager {
     speechOn_ = std::move(on);
   }
   bool beginEditingFocused();             // OK on a focused TextInput; false if it isn't one
-  bool isEditing() const { return editing_ >= 0; }
+  bool isEditing() const { return editing_ >= 0 || webEditing_ >= 0; }
   // BACK while a <Modal> is shown: its onRequestClose (as on Android). False when none is shown.
   bool requestCloseModal();
   float pan() const { return pan_; }      // points the UI is moved up by (pointer input adds it)
@@ -115,6 +124,7 @@ class GLMountingManager : public facebook::react::IMountingManager {
   void syncEditors();
   void syncVideos();
   void syncLotties();
+  void syncWebViews();
   void syncSvgs();
   void paintSvg(const ViewTree& tree, const HostView& node, const Mat4& model, const float radii[4], float opacity, float scale);
   void paintLottie(const facebook::react::ShadowView& sv, const Mat4& model, const float radii[4], float opacity, float scale);
@@ -250,6 +260,8 @@ class GLMountingManager : public facebook::react::IMountingManager {
   bool focusStale_ = false; // a scroll target changed since focus_ looked
   ImageCache images_;
   LottieRenderer lottie_;
+  WebViewRenderer webviews_;
+  facebook::react::Tag webEditing_{-1}; // a WebView whose page has a text field typed into
   // CSS filter: the composed colour matrices of the views being painted (innermost last)
   std::vector<std::array<float, 20>> filterStack_;
   friend struct FilterScope;

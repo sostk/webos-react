@@ -177,6 +177,7 @@ function createProject(options = {}) {
 
   // Native modules (react-native-webos/sdk): webos/modules/*.so of the app and of each of its
   // dependencies, into the package's lib/modules/ where the runtime loads them at start.
+  const STANDS_IN = {'react-native-webview': '@react-native-webos/webview'};
   function copyNativeModules(stage, strip) {
     fs.rmSync(path.join(stage, 'modules'), {recursive: true, force: true}); // the app's, copied with webos/
     const sources = [path.join(root, 'webos', 'modules')];
@@ -202,6 +203,8 @@ function createProject(options = {}) {
         pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
       } catch {}
       queue.push(...Object.keys(pkg.dependencies ?? {}), ...Object.keys(pkg.peerDependencies ?? {}));
+      // a webOS package that stands in for this one (react-native-webos's metro.js COMPAT_PACKAGES)
+      if (STANDS_IN[name]) queue.push(STANDS_IN[name]);
       const prebuilt = rnw && path.join(rnw, 'prebuilt', name);
       if (prebuilt && fs.existsSync(prebuilt)) {
         const built = fs.readFileSync(path.join(prebuilt, 'version'), 'utf8').trim();

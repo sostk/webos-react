@@ -28,7 +28,10 @@ suite in [`apps/tests`](../apps/tests) ([results](compatibility.md)).
 | [react-native-localize](https://github.com/zoontek/react-native-localize) | 3.8 | The TV's language, country, time zone, formats |
 | [react-native-udp](https://github.com/tradle/react-native-udp) | 4.1 | `createSocket`, from the runtime's [UDP sockets](api.md#udp-sockets); messages are `Uint8Array`s readable as Buffers |
 
-**Not available**: `react-native-webview` (a native webOS app has no browser engine to embed).
+`react-native-webview` works with [`@react-native-webos/webview`](../packages/react-native-webos-webview)
+installed next to it: imports of `react-native-webview` get it, and pages are drawn into the app by a
+small web engine ([Lightwebview](https://github.com/sostk/Lightwebview)), driven by the remote. Its
+README lists what it can't do yet.
 
 ## Expo
 

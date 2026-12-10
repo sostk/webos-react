@@ -303,6 +303,28 @@ export const RENDER_CHECKS = [
   }},
   {name: 'react-native-webview', Component: ({ok, fail}) => {
     const {WebView} = require('react-native-webview');
-    return <WebView source={{html: '<h1>hi</h1>'}} style={{flex: 1}} onLoad={() => ok('onLoad')} onError={e => fail(new Error(e.nativeEvent?.description))} />;
+    const ref = useRef(null);
+    // a script before the page's own, messages both ways, then injectJavaScript's result
+    const html = `<h1 id="t">hi</h1><script>
+      window.addEventListener('message', e => ReactNativeWebView.postMessage('got ' + e.data));
+      ReactNativeWebView.postMessage('ready ' + window.early);
+    </script>`;
+    const onMessage = e => {
+      const d = e.nativeEvent.data;
+      if (d === 'ready yes') ref.current.postMessage('ping');
+      else if (d === 'got ping') ref.current.injectJavaScript("ReactNativeWebView.postMessage('text ' + document.getElementById('t').textContent)");
+      else if (d === 'text hi') ok('injected before load, messages both ways, injectJavaScript');
+      else fail(new Error(`unexpected message: ${d}`));
+    };
+    return <WebView ref={ref} source={{html}} style={{flex: 1}} injectedJavaScriptBeforeContentLoaded="window.early = 'yes';"
+                    onMessage={onMessage} onError={e => fail(new Error(e.nativeEvent?.description))} />;
+  }},
+  {name: 'react-native-webview (https page)', Component: ({ok, fail}) => {
+    const {WebView} = require('react-native-webview');
+    const [title, setTitle] = useState('');
+    return <WebView source={{uri: 'https://example.com/'}} style={{flex: 1}}
+                    onNavigationStateChange={s => setTitle(s.title)}
+                    onLoad={e => ok(`loaded ${e.nativeEvent.url}${title ? ` (${title})` : ''}`)}
+                    onError={e => fail(new Error(e.nativeEvent?.description))} />;
   }},
 ];
