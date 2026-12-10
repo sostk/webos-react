@@ -217,6 +217,11 @@ class HostMedia : public lwv::MediaHost {
     send(m);
   }
   void unload(int id) override { send(command(RNW_WEBVIEW_MEDIA_UNLOAD, id)); }
+  void set_rate(int id, double rate) override {
+    rnw_webview_media m = command(RNW_WEBVIEW_MEDIA_RATE, id);
+    m.rate = rate;
+    send(m);
+  }
 
  private:
   static rnw_webview_media command(int c, int id) {

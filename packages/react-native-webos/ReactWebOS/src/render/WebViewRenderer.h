@@ -104,6 +104,7 @@ class WebViewRenderer {
   void stopPlayer(Player& pl);
   void report(View& v, const Player& pl);
   void applyVolume(const Player& pl);
+  void applyRate(const Player& pl);
   bool mediaEvents(View& v, Player& pl);
   void placeWindow(const Player& pl);
   void keepAwake(bool playing, double now);

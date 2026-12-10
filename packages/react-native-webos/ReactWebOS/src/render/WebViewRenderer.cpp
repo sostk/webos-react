@@ -71,7 +71,7 @@ struct WebViewRenderer::MediaCommand {
   int command, id;
   std::string url, headers;
   bool video, autoplay, muted;
-  double seconds, volume;
+  double seconds, volume, rate;
 };
 
 struct WebViewRenderer::View {
@@ -133,6 +133,7 @@ struct WebViewRenderer::Player {
   double startAt = -1; // a seek before it had loaded
   double volume = 1;
   bool muted = false, volumeSet = false;
+  double rate = 1;
   // what the page is told
   int phase = RNW_WEBVIEW_MEDIA_OPENING;
   double position = 0, duration = NAN;
@@ -229,7 +230,7 @@ static void hostMedia(void* user, const rnw_webview_media* m) {
   auto& v = viewOf(user);
   std::lock_guard lock(v.mutex);
   v.mediaCommands.push_back({m->command, m->id, m->url ? m->url : "", m->headers ? m->headers : "", m->video != 0,
-                             m->autoplay != 0, m->muted != 0, m->seconds, m->volume});
+                             m->autoplay != 0, m->muted != 0, m->seconds, m->volume, m->rate});
   v.dirty = true;
 }
 
@@ -640,9 +641,11 @@ void WebViewRenderer::mediaCommand(View& v, const MediaCommand& c) {
       fresh->video = c.video;
       fresh->url = c.url;
       fresh->headers = c.headers;
-      if (pl) { // the page's volume stays
+      if (pl) { // the page's volume and rate stay
         fresh->volume = pl->volume;
         fresh->muted = pl->muted;
+        fresh->volumeSet = pl->volumeSet;
+        fresh->rate = pl->rate;
       }
       pl = fresh.get();
       v.players[c.id] = std::move(fresh);
@@ -687,6 +690,11 @@ void WebViewRenderer::mediaCommand(View& v, const MediaCommand& c) {
       pl->muted = c.muted;
       pl->volumeSet = true;
       applyVolume(*pl);
+      break;
+    case RNW_WEBVIEW_MEDIA_RATE:
+      if (!pl) break;
+      pl->rate = c.rate;
+      applyRate(*pl);
       break;
     case RNW_WEBVIEW_MEDIA_UNLOAD:
       if (!pl) break;
@@ -795,6 +803,13 @@ void WebViewRenderer::applyVolume(const Player& pl) {
            [](std::string) {});
 }
 
+// The media server's play rate (as Video.js sets it): sound only at the normal rate, as the TV plays it
+void WebViewRenderer::applyRate(const Player& pl) {
+  if (pl.mediaId.empty() || !(pl.rate > 0)) return;
+  folly::dynamic args = folly::dynamic::object("mediaId", pl.mediaId)("playRate", pl.rate)("audioOutput", pl.rate == 1);
+  lunaCall("luna://com.webos.media/setPlayRate", folly::toJson(args), [](std::string) {});
+}
+
 // NDL's events since the last tick, as the page's media state; true if the picture's size changed
 bool WebViewRenderer::mediaEvents(View& v, Player& pl) {
   std::vector<std::string> events;
@@ -823,6 +838,7 @@ bool WebViewRenderer::mediaEvents(View& v, Player& pl) {
       if (pl.mediaId.empty())
         if (auto* id = e.get_ptr("mediaId"); id && id->isString()) pl.mediaId = id->asString();
       applyVolume(pl);
+      if (pl.rate != 1) applyRate(pl);
       pl.phase = RNW_WEBVIEW_MEDIA_READY;
       report(v, pl);
       if (pl.startAt > 0 && NativeMedia::seek(pl.slot, (long long)std::llround(pl.startAt * 1000))) {

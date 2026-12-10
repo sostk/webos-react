@@ -42,12 +42,15 @@ Cookies and localStorage are kept between launches (not with `incognito`), apart
 A page's `<video>` and `<audio>` play on the TV's own players, as `<Video>` does: files, HLS and DASH
 by URL, with the page's events (`playing`, `timeupdate`, `ended`, ...), `currentTime`, `duration`,
 seeking and volume. The picture shows in the element's place, fitted in its box, and follows the page
-as it scrolls. OK on a `<video controls>` plays and pauses it. A player starts when the page plays
-the element, so a page may hold more videos than the TV has players (five; one before webOS 5).
+as it scrolls. `controls` draws a bar with play or pause, the time and progress (on a playing video
+only while the remote is on it), and OK plays and pauses; `poster` shows until the video plays;
+`playbackRate` goes to the TV's player, which plays other rates without sound. A player starts when
+the page plays the element, so a page may hold more videos than the TV has players (five; one
+before webOS 5).
 
 Not offered: MediaSource (players that append their own segments, as YouTube's do, fall back to
-giving the element their stream's URL where they can), drawing video frames on a canvas, the
-browser's own control bar, `poster`, `playbackRate`.
+giving the element their stream's URL where they can), drawing video frames on a canvas, seeking
+from the controls bar.
 
 ## Not yet
 

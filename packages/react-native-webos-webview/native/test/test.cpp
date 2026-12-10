@@ -104,8 +104,9 @@ void event(void *, const char *type, const char *json) {
 // media commands the page sent: "load <id> <url> autoplay=<n>", "play <id>", ...
 std::vector<std::string> media_log;
 void media(void *, const rnw_webview_media *m) {
-  static const char *const kNames[] = {"load", "play", "pause", "seek", "volume", "unload"};
-  std::string line = std::string(m->command >= 0 && m->command <= 5 ? kNames[m->command] : "?") + " " + std::to_string(m->id);
+  static const char *const kNames[] = {"load", "play", "pause", "seek", "volume", "unload", "rate"};
+  std::string line = std::string(m->command >= 0 && m->command <= 6 ? kNames[m->command] : "?") + " " + std::to_string(m->id);
+  if (m->command == RNW_WEBVIEW_MEDIA_RATE) line += " " + std::to_string(m->rate).substr(0, 3);
   if (m->command == RNW_WEBVIEW_MEDIA_LOAD)
     line += std::string(" ") + m->url + " autoplay=" + std::to_string(m->autoplay) + " video=" + std::to_string(m->video) +
             (std::strstr(m->headers, "Referer: ") ? " referer" : "");
@@ -124,6 +125,24 @@ bool wait_media(const std::string &prefix, int *id = nullptr) {
       }
     return false;
   });
+}
+
+// waits for the page's display list to have a text op containing `has` (and no VIDEO op, if `no_video`)
+bool wait_text(rnw_webview *page, const rnw_webview_api *api, const std::string &has, bool no_video = false) {
+  for (int i = 0; i < 50; ++i) {
+    bool found = false, video = false;
+    if (const rnw_webview_frame *f = api->acquire(page)) {
+      for (size_t k = 0; k < f->count; ++k) {
+        const auto &op = f->ops[k];
+        if (op.kind == RNW_WEBVIEW_TEXT && std::string(op.text, op.text_length).find(has) != std::string::npos) found = true;
+        if (op.kind == RNW_WEBVIEW_VIDEO) video = true;
+      }
+      api->release(page, f);
+    }
+    if (found && !(no_video && video)) return true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
+  return false;
 }
 
 // waits for an event of this type whose JSON contains `has`
@@ -290,13 +309,55 @@ int main(int argc, char **argv) {
     api->media_state(page, id, &st);
     check(wait_event("message", "video playing"), "the player's state: playing, to the page");
     check(wait_event("message", "video timeupdate 1.5"), "the player's position, to the page");
+    check(wait_text(page, api, "0:01 / 1:00"), "the controls of the focused video: its time and duration");
     api->activate(page);
     check(wait_media("pause " + std::to_string(id)), "OK again: pause");
     st.phase = RNW_WEBVIEW_MEDIA_PAUSED;
     api->media_state(page, id, &st);
     check(wait_event("message", "video pause"), "paused, to the page");
+    api->evaluate(page, "document.getElementById('v').playbackRate = 1.5", 0);
+    check(wait_media("rate " + std::to_string(id) + " 1.5"), "playbackRate, to the player");
     api->load_html(page, "<p>gone</p>", "https://media.test/next");
     check(wait_media("unload " + std::to_string(id)), "a new document unloads the page's player");
+  }
+
+  // <audio controls>: its bar with the time, and no video
+  {
+    api->load_html(page, "<body style=\"margin:0\"><audio controls src=\"song.mp3\"></audio>", "https://media.test/audio");
+    check(wait_text(page, api, "0:00 / --:--", true), "<audio controls>: its bar, with the time, no video");
+  }
+
+  // a poster: drawn in the video's box until it plays, then the video's place
+  {
+    { std::lock_guard<std::mutex> lock(mutex); events.clear(); media_log.clear(); }
+    api->load_html(page, R"HTML(<body style="margin:0"><video id="p" src="a.mp4" style="width:320px;height:180px"
+poster="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='90'%3E%3Crect width='160' height='90' fill='red'/%3E%3C/svg%3E"></video>)HTML",
+                   "https://media.test/poster");
+    int id = 0;
+    check(wait_media("load ", &id), "poster page: the video's source to the player");
+    auto ops = [&](int *images, int *videos) {
+      *images = *videos = 0;
+      if (const rnw_webview_frame *f = api->acquire(page)) {
+        for (size_t k = 0; k < f->count; ++k) {
+          if (f->ops[k].kind == RNW_WEBVIEW_IMAGE && f->ops[k].box.w == 320) ++*images;
+          if (f->ops[k].kind == RNW_WEBVIEW_VIDEO) ++*videos;
+        }
+        api->release(page, f);
+      }
+    };
+    int images = 0, videos = 0;
+    for (int i = 0; i < 50 && images == 0; ++i) {
+      ops(&images, &videos);
+      if (!images) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    check(images == 1 && videos == 0, "before it plays: the poster in the video's box, no video");
+    rnw_webview_media_state st{RNW_WEBVIEW_MEDIA_PLAYING, 0.5, 60, 1280, 720, 0, nullptr};
+    api->media_state(page, id, &st);
+    for (int i = 0; i < 50 && videos == 0; ++i) {
+      ops(&images, &videos);
+      if (!videos) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    check(videos == 1 && images == 0, "playing: the video's place, no poster");
   }
 
   // over HTTP (server.py): a cookie set by a redirect, sent back, readable by the page; a form POST

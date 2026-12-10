@@ -1,8 +1,8 @@
 // {"screen":"webview"}: a page in a <WebView> with a bar above it. The remote: arrows move between the
 // page's links and its field, OK follows a link or opens the keyboard on the field, and at the page's
 // top edge focus goes up to the bar. {"url": "..."} loads that page instead of the built-in one;
-// {"page": "video"} a page with videos: an MP4 with controls (OK plays and pauses it) and an HLS stream
-// its own button plays, their events shown in the bar.
+// {"page": "video"} a page with media: an MP4 with controls (OK plays and pauses it), an HLS stream with
+// a poster that its own button plays, and an <audio controls>; their events shown in the bar.
 import React, {useRef, useState} from 'react';
 import {Pressable, Text, View} from 'react-native';
 import {WebView} from 'react-native-webview';
@@ -42,9 +42,11 @@ const VIDEO_PAGE = `<!doctype html><html><head><title>Video in a page</title>
 <div class="row">
   <div><video id="mp4" controls src="https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4"></video>
     <p>MP4 with controls: OK plays and pauses it. <span id="s1"></span></p></div>
-  <div><video id="hls" src="https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"></video>
+  <div><video id="hls" src="https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"
+    poster="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='90'%3E%3Crect width='160' height='90' fill='%23264653'/%3E%3Ctext x='80' y='52' font-size='16' text-anchor='middle' fill='%23e9c46a'%3EHLS poster%3C/text%3E%3C/svg%3E"></video>
     <button id="go">Play HLS</button> <span id="s2"></span></div>
 </div>
+<p><audio controls src="https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4"></audio></p>
 <script>
   const hls = document.getElementById('hls');
   document.getElementById('go').onclick = () => { if (hls.paused) hls.play(); else hls.pause(); };

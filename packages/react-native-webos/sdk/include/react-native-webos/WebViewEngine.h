@@ -52,6 +52,7 @@ enum {
   RNW_WEBVIEW_MEDIA_SEEK = 3,    // to `seconds`
   RNW_WEBVIEW_MEDIA_VOLUME = 4,  // volume (0-1), muted
   RNW_WEBVIEW_MEDIA_UNLOAD = 5,  // its element or document went away
+  RNW_WEBVIEW_MEDIA_RATE = 6,    // playbackRate: rate
 };
 
 typedef struct {
@@ -64,6 +65,7 @@ typedef struct {
   double seconds;
   double volume;
   int muted;
+  double rate;
 } rnw_webview_media;
 
 // What a player reports (media_state), as the page's element events come from it.
