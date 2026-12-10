@@ -13,7 +13,7 @@
 //          selectedTextTrack={{type: 'system' | 'disabled' | 'index' | 'language' | 'title', value}}
 //          onTextTracks={({textTracks}) => ...} onTextTrackDataChanged={({subtitleTracks}) => ...}
 //          subtitleStyle={{fontSize, fontFamily, paddingTop, paddingBottom, paddingLeft, paddingRight, opacity,
-//                          subtitlesFollowVideo, color, backgroundColor,
+//                          subtitlesFollowVideo, color, backgroundColor, fontWeight, edge: {type, color},
 //                          textShadowColor, textShadowOffset, textShadowRadius}} />
 //   (the TV's own caption style, when the user set one, applies under subtitleStyle)
 //   ref.current.seek(seconds)
@@ -135,7 +135,7 @@ function CueText({lines, style, fontSize, textAlign = 'center', lineHeight = Mat
     <Text key={i}>
       {i > 0 ? '\n' : ''}
       {runs.map((r, j) => (
-        <Text key={j} style={{fontStyle: r.italic ? 'italic' : 'normal', fontWeight: r.bold ? 'bold' : 'normal',
+        <Text key={j} style={{fontStyle: r.italic ? 'italic' : 'normal', fontWeight: r.bold ? 'bold' : style.fontWeight ?? 'normal',
           textDecorationLine: r.underline ? 'underline' : 'none'}}>{r.text}</Text>
       ))}
     </Text>
@@ -543,7 +543,7 @@ const Video = forwardRef(function Video(props, ref) {
     const tick = () => {
       if (timer) clearTimeout(timer);
       timer = null;
-      const t = position();
+      const t = position() - (latest.current.subtitleDelay ?? 0) / 1000;
       player.current.cueLoader?.want(t);
       const {active, next} = activeCues(cues, t);
       setShown(prev => (prev.length === active.length && prev.every((c, i) => c === active[i]) ? prev : active));
@@ -555,7 +555,7 @@ const Video = forwardRef(function Video(props, ref) {
     subtitleTick.current = tick;
     tick();
     return () => { if (timer) clearTimeout(timer); subtitleTick.current = null; };
-  }, [cues]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cues, props.subtitleDelay]); // eslint-disable-line react-hooks/exhaustive-deps
   const shownText = shown.map(c => c.lines.map(l => l.map(r => r.text).join('')).join('\n')).join('\n');
   const lastShown = useRef('');
   useEffect(() => {

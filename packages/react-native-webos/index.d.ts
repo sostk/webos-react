@@ -159,6 +159,8 @@ export interface VideoProps extends ViewProps {
   /** the text of the cues now shown ('' when none) */
   onTextTrackDataChanged?: (e: {subtitleTracks: string}) => void;
   subtitleStyle?: VideoSubtitleStyle;
+  /** Milliseconds subtitle files' cues are shown later (earlier if negative). Default 0 */
+  subtitleDelay?: number;
   /** ms to wait for the media to load before onError with errorCode 'timeout' (default 30000, 0 = none) */
   loadTimeout?: number;
   onLoad?: (e: {duration: number; naturalSize: {width: number; height: number}; audioTracks: VideoAudioTrack[]}) => void;

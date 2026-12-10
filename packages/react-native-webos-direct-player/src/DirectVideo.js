@@ -79,7 +79,7 @@ function Pictures({screen, canvas}) {
 }
 
 const DirectVideo = forwardRef(function DirectVideo(
-  {source, paused = false, resizeMode = 'contain', selectedAudioTrack, selectedTextTrack, textTracks, maxHeight, maxBitrate, rate = 1, losslessStereo = false, audioDelay,
+  {source, paused = false, resizeMode = 'contain', selectedAudioTrack, selectedTextTrack, textTracks, maxHeight, maxBitrate, rate = 1, losslessStereo = false, audioDelay, subtitleDelay = 0,
     subtitleStyle, onLoad, onProgress, onEnd, onError, onBuffer, onSeek, progressUpdateInterval = 250, children, ...rest}, ref) {
   const [windowId, setWindowId] = useState(null);
   const [tv, setTv] = useState(null);
@@ -155,7 +155,7 @@ const DirectVideo = forwardRef(function DirectVideo(
       }
       setPlaying(s.state === 'Playing');
       position.current = s.position ?? 0;
-      setText(current.current.cues ? activeCues(current.current.cues, position.current).active.map(c => c.lines.map(l => l.map(r => r.text).join('')).join('\n')).join('\n') : s.text);
+      setText(current.current.cues ? activeCues(current.current.cues, position.current - current.current.delay).active.map(c => c.lines.map(l => l.map(r => r.text).join('')).join('\n')).join('\n') : s.text);
       setPictures(JSON.stringify(s.pictures));
       const wait = current.current.subtitles ? POLL_SUBTITLES : POLL;
       if (wait !== every) { clearInterval(timer); timer = setInterval(poll, every = wait); }
@@ -206,7 +206,8 @@ const DirectVideo = forwardRef(function DirectVideo(
     const loader = createCueLoader({uri: file, type: fileType}, setCues, () => console.warn('[direct] a subtitle file could not be loaded'));
     return () => loader.cancel();
   }, [file, fileType]);
-  current.current = {subtitles: !!textTrack, cues: file ? cues : null};
+  current.current = {subtitles: !!textTrack, cues: file ? cues : null, delay: subtitleDelay / 1000};
+  useEffect(() => { if (loaded) Native.setSubtitleDelay?.(player, subtitleDelay / 1000); }, [loaded, player, subtitleDelay]);
   useEffect(() => { if (loaded) Native.setSubtitleTrack(player, subtitle); }, [loaded, player, subtitle]);
   useEffect(() => {
     if (!playing) return undefined;

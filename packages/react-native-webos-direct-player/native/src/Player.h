@@ -38,6 +38,7 @@ class Player {
   void setAudio(int stream);
   void setText(int stream);
   void setSpeed(double);
+  void setTextDelay(int64_t t); // subtitles shown this much later (earlier if negative)
   void setArea(int x, int y, int w, int h);
 
   struct Status {
@@ -53,6 +54,7 @@ class Player {
   std::vector<Track> tracks() const;
 
  private:
+  int64_t textDelay_ = 0;
   struct Wanted { // by the app
     bool playing = false, released = false;
     std::optional<int64_t> seek;

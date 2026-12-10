@@ -69,7 +69,8 @@ ref.current.seek(30);
 | `selectedAudioTrack` | `{type: 'index' \| 'language' \| 'title', value}` (progressive media, HLS, on-demand DASH; a stream is reloaded at the same position, with a short gap) |
 | `textTracks` | Sidecar WebVTT or SRT files; an HLS stream's WebVTT renditions are added after them (a live stream's are refreshed as it grows). WebVTT cue settings (`line`, `position`, `size`, `align`) and SRT `{\anN}` place cues |
 | `selectedTextTrack` | `{type: 'system'}` (default: the TV's caption setting), `'disabled'`, `'index'`, `'language'`, `'title'` |
-| `subtitleStyle` | Font size, colours, position of the subtitles; over the TV's own caption style (size, text and background colour, edges), when the user set one; `textShadowColor`/`Offset`/`Radius` replace its edge |
+| `subtitleStyle` | Font size and weight, colours, position of the subtitles; over the TV's own caption style (size, text and background colour, edges), when the user set one; `textShadowColor`/`Offset`/`Radius` replace its edge, as does `edge: {type: 'uniform' \| 'drop_shadow' \| 'raised' \| 'depressed', color}` (`uniform`: an outline) |
+| `subtitleDelay` | ms the subtitles are shown later (earlier if negative), for a subtitle file out of step with the video |
 | `loadTimeout` | ms before `onError` with `'timeout'` (default 30000) |
 | `onProgress` | `{currentTime, duration, playableDuration, seekableDuration}` in seconds; `playableDuration`: how far the TV's player has loaded |
 | `onLoad`, `onSeek`, `onEnd`, `onError`, `onBuffer`, `onTextTracks`, `onTextTrackDataChanged` | Events |

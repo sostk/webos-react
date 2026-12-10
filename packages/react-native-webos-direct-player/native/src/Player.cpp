@@ -63,13 +63,15 @@ void Player::setArea(int x, int y, int w, int h) {
   changed_.notify_all();
 }
 
+void Player::setTextDelay(int64_t t) { std::lock_guard lock(mutex_); textDelay_ = t; }
+
 Player::Status Player::status() const {
   std::lock_guard lock(mutex_);
   Status s = status_;
   s.loaded = s.position + std::max<int64_t>(0, ahead());
   if (text_ >= 0) {
-    s.text = source_->textAt(text_, s.position);
-    s.pictures = source_->picturesAt(s.position);
+    s.text = source_->textAt(text_, s.position - textDelay_);
+    s.pictures = source_->picturesAt(s.position - textDelay_);
   }
   return s;
 }

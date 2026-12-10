@@ -4,7 +4,7 @@
 //   available() -> '' or why not
 //   needsWindow() -> whether a picture needs a video window (webOS 5+), or else setArea
 //   create(json {uri, headers, windowId, dolbyVision, atmos}) -> id, destroy(id)
-//   play(id) pause(id) release(id) seek(id, seconds) setSpeed(id, rate) setAudioTrack(id, stream) setSubtitleTrack(id, stream)
+//   play(id) pause(id) release(id) seek(id, seconds) setSpeed(id, rate) setAudioTrack(id, stream) setSubtitleTrack(id, stream) setSubtitleDelay(id, seconds)
 //   setArea(id, 'x,y,w,h')
 //   status(id) -> json, tracks(id) -> json
 // JS polls status(): nothing here calls JS.
@@ -99,6 +99,7 @@ class DirectPlayer : public TurboModule {
     action<[](Player& p, double s) { p.setAudio(int(s)); }>("setAudioTrack");
     action<[](Player& p, double s) { p.setText(int(s)); }>("setSubtitleTrack");
     action<[](Player& p, double s) { p.setSpeed(s); }>("setSpeed");
+    action<[](Player& p, double s) { p.setTextDelay(int64_t(s * 1e6)); }>("setSubtitleDelay");
     reader<statusOf>("status");
     reader<tracksOf>("tracks");
   }

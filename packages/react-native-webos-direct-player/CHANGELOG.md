@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `onProgress` also gives `playableDuration`: how far the player has read ahead.
+- `subtitleDelay`: ms the subtitles are shown later (earlier if negative), text and picture ones alike.
 
 ## 0.1.1
 

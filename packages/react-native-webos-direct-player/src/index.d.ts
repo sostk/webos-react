@@ -21,6 +21,8 @@ export interface DirectVideoProps extends ViewProps {
   losslessStereo?: boolean;
   /** Milliseconds the sound is held back. Default: 0, or 400 for PCM on webOS 4 and later */
   audioDelay?: number;
+  /** Milliseconds subtitles are shown later (earlier if negative), to match a file that is out of step. Default 0 */
+  subtitleDelay?: number;
   /** HLS and DASH: the largest picture height and bitrate (bits a second) to play */
   maxHeight?: number;
   maxBitrate?: number;
