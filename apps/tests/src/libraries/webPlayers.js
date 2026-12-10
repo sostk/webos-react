@@ -16,14 +16,22 @@ export const PLAYERS = {
   hlsjs: {title: 'hls.js (HLS by MediaSource)', html: page('hls.js', `<script src="${CDN}/hls.js@1/dist/hls.min.js"></script>`,
     `<video id="v" class="box" controls></video><script>
 var v = document.getElementById('v');
-if (Hls.isSupported()) { var h = new Hls(); h.on(Hls.Events.ERROR, function (e, d) { console.log('hls error ' + d.type + ' ' + d.details + (d.fatal ? ' fatal' : '')); });
+if (Hls.isSupported()) { var h = new Hls(); h.on(Hls.Events.ERROR, function (e, d) { console.log('hls error ' + d.type + ' ' + d.details + (d.fatal ? ' fatal' : '') + (d.error ? ' | ' + d.error.message + ' @ ' + String(d.error.stack || '').split('\\n').slice(0, 3).join(' < ') : '')); });
   h.loadSource('${HLS}'); h.attachMedia(v); h.on(Hls.Events.MANIFEST_PARSED, function () { v.play(); }); }
 else { console.log('hls.js: not supported here'); v.src = '${HLS}'; v.play(); }</script>`)},
   hlsjsFmp4: {title: 'hls.js, fMP4 renditions', html: page('hls.js fMP4', `<script src="${CDN}/hls.js@1/dist/hls.min.js"></script>`,
     `<video id="v" class="box" controls></video><script>
 var v = document.getElementById('v'), h = new Hls();
-h.on(Hls.Events.ERROR, function (e, d) { console.log('hls error ' + d.type + ' ' + d.details + (d.fatal ? ' fatal' : '')); });
+h.on(Hls.Events.ERROR, function (e, d) { console.log('hls error ' + d.type + ' ' + d.details + (d.fatal ? ' fatal' : '') + (d.error ? ' | ' + d.error.message + ' @ ' + String(d.error.stack || '').split('\\n').slice(0, 3).join(' < ') : '')); });
 h.loadSource('${HLS_FMP4}'); h.attachMedia(v); h.on(Hls.Events.MANIFEST_PARSED, function () { v.play(); });</script>`)},
+  // the same, held at one quality: no init segment changes mid-stream
+  hlsjsFmp4Fixed: {title: 'hls.js, fMP4, one quality', html: page('hls.js fMP4, one quality', `<script src="${CDN}/hls.js@1/dist/hls.min.js"></script>`,
+    `<video id="v" class="box" controls></video><script>
+var v = document.getElementById('v'), h = new Hls({startLevel: 0, capLevelToPlayerSize: false, abrEwmaDefaultEstimate: 1});
+h.on(Hls.Events.ERROR, function (e, d) { console.log('hls error ' + d.type + ' ' + d.details + (d.fatal ? ' fatal' : '') + (d.error ? ' | ' + d.error.message + ' @ ' + String(d.error.stack || '').split('\\n').slice(0, 3).join(' < ') : '')); });
+h.on(Hls.Events.MANIFEST_PARSED, function () { h.currentLevel = 0; h.loadLevel = 0; h.autoLevelCapping = 0; v.play(); });
+h.on(Hls.Events.LEVEL_SWITCHED, function (e, d) { console.log('level ' + d.level + ' ' + h.levels[d.level].height + 'p'); });
+h.loadSource('${HLS_FMP4}'); h.attachMedia(v);</script>`)},
   videojs: {title: 'Video.js (its own HLS, VHS)', html: page('Video.js', `<link href="${CDN}/video.js@8/dist/video-js.min.css" rel="stylesheet"><script src="${CDN}/video.js@8/dist/video.min.js"></script>`,
     `<video id="v" class="video-js box" controls></video><script>
 var p = videojs('v', {autoplay: true, muted: false, width: 960, height: 540});
@@ -45,9 +53,14 @@ p.initialize(document.getElementById('v'), '${DASH}', true);</script>`)},
   shaka: {title: 'Shaka Player (DASH)', html: page('Shaka', `<script src="${CDN}/shaka-player@4/dist/shaka-player.compiled.js"></script>`,
     `<video id="v" class="box" controls autoplay></video><script>
 shaka.polyfill.installAll();
+var probe = shaka.Player.probeSupport ? shaka.Player.probeSupport() : Promise.resolve(null);
+probe.then(function (s) { console.log('shaka support ' + JSON.stringify(s && s.manifest) + ' media ' + Object.keys((s && s.media) || {}).filter(function (k) { return s.media[k]; }).length); },
+  function (e) { console.log('shaka probe failed ' + e); });
 if (!shaka.Player.isBrowserSupported()) console.log('shaka: browser not supported');
-else { var p = new shaka.Player(); p.attach(document.getElementById('v')).then(function () { return p.load('${DASH}'); })
-  .then(function () { console.log('shaka loaded'); }, function (e) { console.log('shaka error ' + e.code + ' ' + e.message); }); }</script>`)},
+else { var p = new shaka.Player(); console.log('shaka attaching');
+  p.addEventListener('error', function (ev) { var e = ev.detail || {}; console.log('shaka error event ' + e.code + ' ' + JSON.stringify(e.data || []).slice(0, 200)); });
+  p.attach(document.getElementById('v')).then(function () { console.log('shaka attached, loading'); return p.load('${DASH}'); })
+  .then(function () { console.log('shaka loaded'); }, function (e) { console.log('shaka error ' + e.code + ' ' + (e.message || '') + ' ' + JSON.stringify(e.data || []).slice(0, 200)); }); }</script>`)},
   // a player two iframes down, as embed sites nest theirs
   iframes: {title: 'Nested iframes (hls.js inside two frames)', html: page('Nested iframes', '',
     `<iframe class="box" style="border:0" srcdoc="${`<body style='margin:0;background:#222'><iframe style='border:0;width:100%;height:100%' allow='autoplay; fullscreen' srcdoc='<body style=&quot;margin:0&quot;><video id=v style=&quot;width:100%;height:100%&quot; controls></video><script src=&quot;${CDN}/hls.js@1/dist/hls.min.js&quot;></script><script>var v=document.getElementById(&quot;v&quot;),h=new Hls();h.loadSource(&quot;${HLS}&quot;);h.attachMedia(v);h.on(Hls.Events.MANIFEST_PARSED,function(){v.play()});</script>'></iframe></body>`}" allow="autoplay; fullscreen"></iframe>`)},
@@ -67,6 +80,20 @@ try { log('WebAssembly: ' + typeof WebAssembly); } catch (e) { log(e); }
 try { log('Worker: ' + typeof Worker + ', localStorage: ' + typeof localStorage + ', IntersectionObserver: ' + typeof IntersectionObserver); } catch (e) { log(e); }
 try { log('fetch blob: ' + typeof Blob + ' ' + typeof URL.createObjectURL); } catch (e) { log(e); }
 </script>`)},
+  // what ArtPlayer does to hide its controls, reduced: after 4 s the class that shows them goes
+  cssToggle: {title: 'CSS: hide by class (opacity, gradient, svg)', html: page('CSS toggle', `<style>
+.p{position:relative;display:inline-block;width:420px;height:240px;margin:10px;background:#246;vertical-align:top}
+.b{position:absolute;inset:0;display:flex;align-items:flex-end;opacity:0;transition:all .2s ease;
+  background-image:linear-gradient(to top,#000,rgba(0,0,0,.4),transparent);background-size:100% 120px;background-repeat:repeat-x;background-position:center bottom}
+.p.show .b{opacity:1}
+.s{position:absolute;left:150px;top:60px;width:100px;height:100px;opacity:0;transform:scale(2)}
+.p.mask .s{opacity:1;transform:scale(1)}
+.t{color:#fff;font-size:26px;padding:10px}
+</style>`, `<div id="a" class="p show mask"><div class="s"><svg viewBox="0 0 10 10" width="100" height="100"><circle cx="5" cy="5" r="5" fill="#fff"/></svg></div><div class="b"><span class="t">no video</span></div></div>
+<div id="b" class="p show mask"><video style="position:absolute;inset:0;width:100%;height:100%"></video><div class="s"><svg viewBox="0 0 10 10" width="100" height="100"><circle cx="5" cy="5" r="5" fill="#fff"/></svg></div><div class="b"><span class="t">with video</span></div></div>
+<div id="c" class="p"><div class="b" id="cb" style="opacity:1"><span class="t">inline style</span></div></div>
+<script>setTimeout(function () { ['a', 'b'].forEach(function (id) { var e = document.getElementById(id); e.classList.remove('show'); e.classList.remove('mask'); });
+  document.getElementById('cb').style.opacity = '0'; console.log('toggled ' + document.getElementById('a').className); }, 4000);</script>`)},
   youtube: {title: 'YouTube embed, opened directly (no referrer: Error 153 in browsers too)', url: 'https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ?autoplay=1'},
   // as sites embed them: in an <iframe> on a page, which gives the embed its referrer
   youtubeFrame: {title: 'YouTube in an iframe', html: page('YouTube in an iframe', '',
@@ -97,8 +124,16 @@ export const PROBE = `(function () {
     MediaSource.isTypeSupported = function (t) { var r = its.call(MediaSource, t); post('isTypeSupported ' + t + ' -> ' + r); return r; };
     var add = MediaSource.prototype.addSourceBuffer;
     MediaSource.prototype.addSourceBuffer = function (t) { post('addSourceBuffer ' + t); try { return add.call(this, t); } catch (e) { post('addSourceBuffer threw ' + e); throw e; } };
+    var sbp = window.SourceBuffer && SourceBuffer.prototype, off = sbp && Object.getOwnPropertyDescriptor(sbp, 'timestampOffset');
+    if (off && off.set) Object.defineProperty(sbp, 'timestampOffset', {configurable: true, get: off.get,
+      set: function (v) { post('timestampOffset ' + v); off.set.call(this, v); }});
+    var app = sbp && sbp.appendBuffer;
+    if (app) sbp.appendBuffer = function (d) { var r = app.apply(this, arguments), sb = this;
+      sb.addEventListener('updateend', function once() { sb.removeEventListener('updateend', once);
+        try { var b = sb.buffered, s = []; for (var i = 0; i < b.length; i++) s.push(b.start(i).toFixed(2) + '-' + b.end(i).toFixed(2)); post('buffered ' + (d.byteLength || 0) + 'B ' + s.join(',')); } catch (e) {} });
+      return r; };
   } else post('no MediaSource');
-  ['loadstart', 'loadedmetadata', 'canplay', 'playing', 'pause', 'waiting', 'seeking', 'seeked', 'ended', 'error', 'stalled'].forEach(function (type) {
+  ['loadstart', 'loadedmetadata', 'canplay', 'play', 'playing', 'pause', 'waiting', 'seeking', 'seeked', 'ended', 'error', 'stalled'].forEach(function (type) {
     document.addEventListener(type, function (e) {
       var v = e.target; post('video ' + type + ' t=' + (v.currentTime || 0).toFixed(1) + ' d=' + (v.duration || 0).toFixed(1) +
         (type === 'error' && v.error ? ' code=' + v.error.code + ' ' + (v.error.message || '') : ''));
@@ -106,6 +141,6 @@ export const PROBE = `(function () {
   });
   setInterval(function () {
     var vs = document.getElementsByTagName('video');
-    for (var i = 0; i < vs.length; i++) if (!vs[i].paused) post('state t=' + vs[i].currentTime.toFixed(1) + ' ' + (vs[i].videoWidth || 0) + 'x' + (vs[i].videoHeight || 0));
+    for (var i = 0; i < vs.length; i++) post('state t=' + vs[i].currentTime.toFixed(1) + ' ' + (vs[i].videoWidth || 0) + 'x' + (vs[i].videoHeight || 0) + ' paused=' + vs[i].paused + ' ready=' + vs[i].readyState + (window.art ? ' art.playing=' + window.art.playing + ' controls=' + (document.querySelector('.art-video-player') || {}).className : ''));
   }, 5000);
 })(); true;`;
