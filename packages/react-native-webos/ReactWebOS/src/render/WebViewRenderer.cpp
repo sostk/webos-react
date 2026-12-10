@@ -1176,7 +1176,8 @@ void WebViewRenderer::paint(Tag tag, GLPainter& painter, const Mat4& model, floa
         }
         t.seen = paint;
         const float dest[4] = {0, 0, bw, bh};
-        painter.drawImage(mat4Mul(model, mat4Translate(x, y)), bw, bh, radii, t.id, dest, opacity, op.image_id);
+        // the op's alpha is the element's CSS opacity (an icon under opacity: 0 is not seen)
+        painter.drawImage(mat4Mul(model, mat4Translate(x, y)), bw, bh, radii, t.id, dest, opacity * op.a / 255.f, op.image_id);
         break;
       }
       case RNW_WEBVIEW_VIDEO: {
