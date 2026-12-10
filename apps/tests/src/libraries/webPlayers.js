@@ -67,7 +67,15 @@ try { log('WebAssembly: ' + typeof WebAssembly); } catch (e) { log(e); }
 try { log('Worker: ' + typeof Worker + ', localStorage: ' + typeof localStorage + ', IntersectionObserver: ' + typeof IntersectionObserver); } catch (e) { log(e); }
 try { log('fetch blob: ' + typeof Blob + ' ' + typeof URL.createObjectURL); } catch (e) { log(e); }
 </script>`)},
-  youtube: {title: 'YouTube embed (Big Buck Bunny)', url: 'https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ?autoplay=1'},
+  youtube: {title: 'YouTube embed, opened directly (no referrer: Error 153 in browsers too)', url: 'https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ?autoplay=1'},
+  // as sites embed them: in an <iframe> on a page, which gives the embed its referrer
+  youtubeFrame: {title: 'YouTube in an iframe', html: page('YouTube in an iframe', '',
+    '<iframe class="box" style="border:0" src="https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ?autoplay=1&mute=1" allow="autoplay; encrypted-media; fullscreen" referrerpolicy="strict-origin-when-cross-origin"></iframe>')},
+  // and one more level down, in a srcdoc frame, as embed sites nest them
+  youtubeSrcdoc: {title: 'YouTube in an iframe in a srcdoc frame', html: page('YouTube, nested', '',
+    `<iframe class="box" style="border:0" srcdoc="<body style='margin:0'><iframe style='border:0;width:100%;height:100%' src='https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ?autoplay=1&amp;mute=1' allow='autoplay; fullscreen'></iframe></body>"></iframe>`)},
+  vimeoFrame: {title: 'Vimeo in an iframe', html: page('Vimeo in an iframe', '',
+    '<iframe class="box" style="border:0" src="https://player.vimeo.com/video/76979871?autoplay=1&muted=1" allow="autoplay; fullscreen"></iframe>')},
   vimeo: {title: 'Vimeo embed', url: 'https://player.vimeo.com/video/76979871?autoplay=1'},
   hlsjsDemo: {title: "hls.js's own demo page", url: `https://hlsjs.video-dev.org/demo/?src=${encodeURIComponent(HLS)}`},
 };
