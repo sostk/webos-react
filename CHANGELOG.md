@@ -6,6 +6,8 @@ before 1.0, a minor version may change APIs.
 
 ## Unreleased
 
+- Focus: a list focused in the frame it first appears (a `<Modal>`'s list, with `hasTVPreferredFocus`)
+  no longer opens scrolled one row down, hiding its first item.
 - `<Video>`: `onProgress` also gives `playableDuration` (how far the TV's player has loaded) and
   `seekableDuration`.
 - react-native-svg: `Image` also draws WebP, GIF (the first frame) and SVG images.

@@ -185,7 +185,10 @@ void FocusEngine::update(const std::map<SurfaceId, std::unique_ptr<ViewTree>>& t
       return;
     }
   }
-  if (focused_ >= 0 && find(focused_)) return;
+  if (const Candidate* c = focused_ >= 0 ? find(focused_) : nullptr) {
+    if (revealLater_ == focused_ && reveal_) reveal(*c); // laid out now?
+    return;
+  }
   // the focused view went: back to the latest one focused before that is still there
   for (auto it = history_.rbegin(); it != history_.rend(); ++it)
     if (*it != focused_ && find(*it)) {
@@ -217,8 +220,22 @@ void FocusEngine::setFocus(Tag tag) {
     focusedEmitter_ = now->view.eventEmitter;
     for (int g : now->guides) guideLast_[guides_[size_t(g)].tag] = tag;
     std::static_pointer_cast<const BaseViewEventEmitter>(now->view.eventEmitter)->onFocus();
-    if (reveal_ && !now->scrollers.empty()) reveal_(now->scrollers, now->frame);
+    revealLater_ = -1;
+    if (reveal_ && !now->scrollers.empty()) reveal(*now);
   }
+}
+
+// Scrolls the focused view into sight. A scroller not laid out yet (a list focused in the frame it
+// first appears) has no viewport: revealing in it then scrolled by the item's own size and hid
+// the item, so it waits for the next update.
+void FocusEngine::reveal(const Candidate& c) {
+  for (const auto& s : c.scrollers)
+    if (s.viewport.size.width <= 0 || s.viewport.size.height <= 0) {
+      revealLater_ = c.view.tag;
+      return;
+    }
+  revealLater_ = -1;
+  reveal_(c.scrollers, c.frame);
 }
 
 bool FocusEngine::move(FocusDirection dir) {

@@ -99,6 +99,7 @@ class FocusEngine {
   const Candidate* firstIn(facebook::react::Tag tag) const;
   bool inside(const Candidate& c, int guide) const;
   void setFocus(facebook::react::Tag tag);
+  void reveal(const Candidate& c);
   const Candidate* find(facebook::react::Tag tag) const;
 
   std::vector<Candidate> candidates_;
@@ -114,6 +115,7 @@ class FocusEngine {
   bool inModal_ = false;
   facebook::react::Tag focusBeforeModal_{-1}; // given back when the modal closes
   RevealRequest reveal_;
+  facebook::react::Tag revealLater_{-1}; // focused while a scroller around it had no size yet: revealed once laid out
   SvgBounds svgBounds_;
   SvgHit svgHit_;
 };
