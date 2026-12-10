@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - Plays web pages' MediaSource for `@react-native-webos/webview` (`rnw_media_source_player()`, in
   react-native-webos's SDK as `MediaSourcePlayer.h`): with this package in an app, its WebView pages
-  get MediaSource.
+  get MediaSource (with react-native-webos-core 0.2.0 or later).
 - `onProgress` also gives `playableDuration`: how far the player has read ahead.
 - `subtitleDelay`: ms the subtitles are shown later (earlier if negative), text and picture ones alike.
 
