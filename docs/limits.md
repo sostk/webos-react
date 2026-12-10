@@ -98,7 +98,7 @@ what *is* done live in [the maintainer notes](development/handoff.md) (§6); kee
 ## Libraries
 
 - react-native-webview needs `@react-native-webos/webview`; its pages are drawn by a small engine, not
-  a browser: no CSS `mask-image` (icons drawn with it show as squares), no video inside pages yet,
+  a browser: CSS masks only for icons (a solid colour cut out by one mask image), no video inside pages yet,
   no POST `source` and no `goForward` ([its README](../packages/react-native-webos-webview/README.md)).
 - Nitro views are not supported (they need Fabric's C++); Nitro modules are.
 - Expo: only the packages listed in [libraries](libraries.md#expo) have a webOS side (there is no

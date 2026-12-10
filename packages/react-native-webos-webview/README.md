@@ -40,7 +40,8 @@ Cookies and localStorage are kept between launches (not with `incognito`), apart
 ## Not yet
 
 - Video and audio inside pages (a black box shows instead).
-- CSS `mask-image`: icons drawn with it show as squares. Lightwebview's
+- CSS masks other than icons (a solid colour cut out by one mask image draws; masked text, images
+  and gradients draw unmasked). Lightwebview's
   [limitations](https://github.com/sostk/Lightwebview#limitations) apply too.
 - A POST `source` (loaded with GET), `goForward`, `javaScriptEnabled={false}`, file uploads.
 
