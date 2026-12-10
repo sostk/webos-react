@@ -14,10 +14,10 @@
   "author": "the react-native-webos contributors",
   "main": "src/index.js",
   "types": "src/index.d.ts",
-  "files": ["src", "webos/modules", "native/src", "native/test", "native/CMakeLists.txt", "patches", "scripts", "engine.lock"],
+  "files": ["src", "webos/modules", "licenses", "CHANGELOG.md", "native/src", "native/test", "native/CMakeLists.txt", "patches", "scripts", "engine.lock"],
   "peerDependencies": {
     "react": "*",
     "react-native": "*",
-    "react-native-webos-core": ">=0.1.2"
+    "react-native-webos-core": ">=0.2.0"
   }
 }

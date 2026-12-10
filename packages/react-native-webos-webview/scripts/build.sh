@@ -48,6 +48,15 @@ sdk=${WEBOS_SDK:-$HOME/webos-ndk/arm-webos-linux-gnueabi_sdk-buildroot}
 cmake -S "$root/native" -B "$root/build/webos" -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel -DLIGHTWEBVIEW_DIR="$src" \
       -DCMAKE_TOOLCHAIN_FILE="$root/../../cmake/webos.toolchain.cmake" >/dev/null
 cmake --build "$root/build/webos"
+# the licences of what the library holds: Lightwebview's MIT engine and the libraries built into it
+lic=$root/licenses
+rm -rf "$lic" && mkdir -p "$lic"
+cp "$src/LICENSE" "$lic/Lightwebview.txt"
+cp "$src/third_party/quickjs/LICENSE" "$lic/QuickJS-ng.txt"
+cp "$src/third_party/lexbor/LICENSE" "$lic/lexbor-LICENSE.txt"
+cp "$src/third_party/lexbor/NOTICE" "$lic/lexbor-NOTICE.txt"
+cp "$src/third_party/litehtml/LICENSE" "$lic/litehtml.txt"
+cp "$src/third_party/nanosvg/LICENSE.txt" "$lic/nanosvg.txt"
 mkdir -p "$root/webos/modules"
 "$sdk/bin/arm-webos-linux-gnueabi-strip" -o "$root/webos/modules/liblightwebview.so" "$root/build/webos/modules/liblightwebview.so"
 ls -l "$root/webos/modules/liblightwebview.so"

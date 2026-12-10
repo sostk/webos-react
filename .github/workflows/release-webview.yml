@@ -1,0 +1,109 @@
+# Builds @react-native-webos/webview from source and publishes it. It has its own version and tags.
+#
+#   push a tag webview-v<version> (packages/react-native-webos-webview/scripts/release.sh does)
+#     -> build: the PC tests, then the toolchain, Lightwebview at engine.lock, the engine library, the pack
+#     -> publish: npm, and a GitHub release with the pack
+#   Actions -> Release WebView -> Run workflow: the build only (a dry run)
+#   a pull request or push to main that changes the package: the build only
+#
+# Publishes with the secret NPM_TOKEN in the "npm" environment, as release.yml does. The token must be
+# allowed to create and publish @react-native-webos/webview.
+name: Release WebView
+on:
+  push:
+    tags: ['webview-v*']
+    branches: [main]
+    paths: ['packages/react-native-webos-webview/**', 'packages/react-native-webos/sdk/include/react-native-webos/WebViewEngine.h',
+            '.github/workflows/release-webview.yml']
+  pull_request:
+    paths: ['packages/react-native-webos-webview/**', 'packages/react-native-webos/sdk/include/react-native-webos/WebViewEngine.h',
+            '.github/workflows/release-webview.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-webview-${{ github.ref }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+      - name: The tag is the package's version, and the changelog has it
+        if: github.ref_type == 'tag'
+        working-directory: packages/react-native-webos-webview
+        run: |
+          V=$(node -p "require('./package.json').version")
+          [ "webview-v$V" = "$GITHUB_REF_NAME" ] || { echo "::error::tag $GITHUB_REF_NAME, package $V"; exit 1; }
+          grep -qx "## $V" CHANGELOG.md || { echo "::error::CHANGELOG.md has no '## $V' section"; exit 1; }
+      - name: Host tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build rsync
+      - name: Cache the toolchain
+        uses: actions/cache@v6
+        with:
+          path: ~/webos-ndk
+          key: webos-toolchain-2026.08-webos
+      - name: The engine's tests, on this PC
+        run: PC=1 ./packages/react-native-webos-webview/scripts/build.sh
+      - run: ./scripts/fetch-toolchain.sh
+      - name: The engine library, for the TV
+        run: ./packages/react-native-webos-webview/scripts/build.sh
+      - name: Pack
+        working-directory: packages/react-native-webos-webview
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/packs"
+          npm pack --pack-destination "$GITHUB_WORKSPACE/packs"
+          files=$(tar -tzf "$GITHUB_WORKSPACE"/packs/*.tgz)
+          for f in LICENSE CHANGELOG.md webos/modules/liblightwebview.so licenses/Lightwebview.txt licenses/QuickJS-ng.txt \
+                   licenses/lexbor-LICENSE.txt licenses/lexbor-NOTICE.txt licenses/litehtml.txt licenses/nanosvg.txt; do
+            grep -qx "package/$f" <<<"$files" || { echo "::error::no $f in the pack"; exit 1; }
+          done
+          ls -la "$GITHUB_WORKSPACE/packs"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: webview
+          path: packs/*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    environment: npm
+    permissions:
+      contents: write   # the GitHub release
+      id-token: write   # npm provenance
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v8
+        with:
+          name: webview
+          path: packs
+      - name: Publish to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_CONFIG_PROVENANCE: ${{ github.event.repository.private == false }}
+        run: |
+          name=@react-native-webos/webview V=${GITHUB_REF_NAME#webview-v}
+          if [ "$(npm view "$name@$V" version 2>/dev/null)" = "$V" ]; then
+            echo "$name@$V is on npm already"
+          else
+            npm publish "./packs/react-native-webos-webview-$V.tgz" --access public
+          fi
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=${GITHUB_REF_NAME#webview-v}
+          awk -v v="## $V" '$0 == v {on = 1; next} on && /^## / {exit} on' packages/react-native-webos-webview/CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" packs/* --verify-tag --latest=false --title "@react-native-webos/webview $V" --notes-file notes.md

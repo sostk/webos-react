@@ -72,4 +72,6 @@ tests, `native/test`). `LIGHTWEBVIEW_SRC=<checkout>` builds from a local Lightwe
 
 ## Licence
 
-MIT, as are Lightwebview's engine and its dependencies.
+MIT. The engine library holds Lightwebview's engine (MIT) and the libraries built into it, whose
+licences are in the package's `licenses/`: QuickJS-ng (MIT), lexbor (Apache-2.0), litehtml
+(BSD-3-Clause) and nanosvg (zlib).
