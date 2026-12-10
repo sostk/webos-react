@@ -48,6 +48,7 @@
     "sdk",
     "README.md",
     "luna.js",
+    "dgram.js",
     "mediaAudio.js",
     "mediaSlots.js",
     "intl.js",

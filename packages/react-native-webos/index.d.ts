@@ -24,6 +24,35 @@ export declare const Luna: {
   call<T = Record<string, unknown>>(uri: string, params?: object): Promise<T & {returnValue: boolean}>;
   subscribe<T = Record<string, unknown>>(uri: string, params: object | undefined, onReply: (payload: T) => void): () => void;
 };
+/** A received datagram: its bytes, readable as a Node Buffer is. */
+export interface DgramMessage extends Uint8Array {
+  toString(encoding?: 'utf8' | 'hex' | 'base64' | 'latin1' | 'ascii'): string;
+}
+export interface DgramRemoteInfo { address: string; port: number; family: 'IPv4' | 'IPv6'; size: number }
+export interface DgramSocket {
+  bind(port?: number, address?: string, callback?: () => void): this;
+  bind(port?: number, callback?: () => void): this;
+  bind(callback?: () => void): this;
+  bind(options: {port?: number; address?: string; exclusive?: boolean; reuseAddr?: boolean}, callback?: () => void): this;
+  send(msg: string | Uint8Array | number[] | ReadonlyArray<string | Uint8Array>, port: number, address?: string, callback?: (error: Error | null, bytes?: number) => void): void;
+  send(msg: string | Uint8Array | number[], offset: number, length: number, port: number, address?: string, callback?: (error: Error | null, bytes?: number) => void): void;
+  address(): {address: string; port: number; family: 'IPv4' | 'IPv6'};
+  setBroadcast(on: boolean): void;
+  setTTL(ttl: number): number;
+  setMulticastTTL(ttl: number): number;
+  addMembership(group: string, iface?: string): void;
+  dropMembership(group: string, iface?: string): void;
+  close(callback?: () => void): this;
+  on(event: 'message', listener: (msg: DgramMessage, rinfo: DgramRemoteInfo) => void): this;
+  on(event: 'error', listener: (error: Error & {code?: string}) => void): this;
+  on(event: 'listening' | 'close', listener: () => void): this;
+  once: DgramSocket['on'];
+  off(event: string, listener: (...args: any[]) => void): this;
+}
+/** UDP sockets, as Node's dgram module (LAN discovery, Wake-on-LAN). Also what 'react-native-udp' gives on webOS. */
+export declare const dgram: {
+  createSocket(type: 'udp4' | 'udp6' | {type: 'udp4' | 'udp6'}, onMessage?: (msg: DgramMessage, rinfo: DgramRemoteInfo) => void): DgramSocket;
+};
 /** Hold off the TV's screensaver while active (a playing <Video> does so itself). Same API as expo-keep-awake. */
 export declare function activateKeepAwake(tag?: string): void;
 export declare function deactivateKeepAwake(tag?: string): void;

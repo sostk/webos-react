@@ -47,6 +47,7 @@ const COMPAT = {
   '@react-native-picker/picker': 'picker.js',
   '@react-native-community/slider': 'slider.js',
   'react-native-svg': 'react-native-svg.js',
+  'react-native-udp': 'react-native-udp.js',
   'react-native-gesture-handler': 'react-native-gesture-handler.js',
   'react-native-gesture-handler/ReanimatedSwipeable': 'ReanimatedSwipeable.js',
   'react-native-gesture-handler/ReanimatedDrawerLayout': 'ReanimatedDrawerLayout.js',

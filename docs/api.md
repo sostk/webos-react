@@ -125,6 +125,29 @@ stop();
 const status = useLunaSubscription('luna://com.webos.service.connectionmanager/getStatus');
 ```
 
+### UDP sockets
+
+Node's [dgram](https://nodejs.org/api/dgram.html) API, for finding devices on the LAN (a broadcast
+and the answers to it), Wake-on-LAN, SSDP. Also what `react-native-udp` gives (see
+[libraries](libraries.md)).
+
+```js
+import {dgram} from 'react-native-webos-core';
+
+const socket = dgram.createSocket('udp4');
+socket.on('message', (msg, rinfo) => console.log(msg.toString(), rinfo.address, rinfo.port));
+socket.bind(() => {
+  socket.setBroadcast(true);
+  socket.send('who is JellyfinServer?', 7359, '255.255.255.255');
+});
+socket.close();
+```
+
+`bind`, `send` (a string, bytes or a list of them; binds to a free port first when not bound),
+`address`, `setBroadcast`, `setTTL`, `setMulticastTTL`, `addMembership`, `dropMembership`,
+`close`; events `message`, `listening`, `error`, `close`. A message is a `Uint8Array` whose
+`toString('utf8' | 'hex' | 'base64')` reads it as a Buffer's does. No `connect()`.
+
 ### App and lifecycle
 
 | | |

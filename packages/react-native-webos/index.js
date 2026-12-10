@@ -21,6 +21,7 @@ export const Keys = Object.freeze({
 export {TVEventHandler, LegacyTVEventHandler, useTVEventHandler} from './tvEvents';
 
 export {Luna} from './luna';
+export {default as dgram} from './dgram';
 import {Luna} from './luna';
 export {default as Video} from './Video';
 export {activateKeepAwake, deactivateKeepAwake, useKeepAwake} from './keepAwake';

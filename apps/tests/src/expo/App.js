@@ -31,7 +31,7 @@ import {useVideoPlayer, VideoView} from 'expo-video';
 import * as WebBrowser from 'expo-web-browser';
 import React, {useEffect, useState} from 'react';
 import {DeviceEventEmitter, ScrollView, StyleSheet, Text, TurboModuleRegistry, View} from 'react-native';
-import {Luna, Video} from 'react-native-webos-core';
+import {dgram, Luna, Video} from 'react-native-webos-core';
 
 const eq = (a, b) => (a === b ? null : `expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`);
 
@@ -137,6 +137,29 @@ const CHECKS = [
     return eq(cleared, true) ?? eq(JSON.stringify(empty), '{}') ?? eq(viaFetch.rnw, '1') ?? eq(viaFetch.keep, '1') ??
       eq(viaExpo.rnw, '1') ?? eq(JSON.stringify(omitted), '{}') ??
       (atLaunch.rnw ? 'a session cookie was kept across launches' : null);
+  }],
+  ['udp', async () => { // a datagram to a socket of the app's own, and the error of a closed one
+    const a = dgram.createSocket('udp4'), b = dgram.createSocket({type: 'udp4'});
+    try {
+      const got = new Promise((resolve, reject) => {
+        a.on('message', (msg, from) => resolve([msg.toString(), msg.toString('hex'), from]));
+        setTimeout(() => reject(new Error('no datagram in 3 s')), 3000);
+      });
+      await new Promise(r => a.bind(0, '127.0.0.1', r));
+      const {port} = a.address();
+      const sent = await new Promise(r => b.send('héllo', port, '127.0.0.1', (e, n) => r(e ? e.message : n)));
+      const [text, hex, from] = await got;
+      const replied = new Promise(r => b.on('message', m => r(m.toString())));
+      a.send('back', from.port, from.address);
+      const back = await replied;
+      a.close();
+      const closed = await new Promise(r => { try { a.send('x', port, '127.0.0.1', e => r(e?.message)); } catch (e) { r(e.message); } });
+      return eq(sent, 6) ?? eq(text, 'héllo') ?? eq(hex, '68c3a96c6c6f') ?? eq(from.address, '127.0.0.1') ?? eq(back, 'back') ??
+        (/NOT_RUNNING/.test(closed) ? null : `a closed socket sent: ${closed}`);
+    } finally {
+      a.close();
+      b.close();
+    }
   }],
   ['upload', async () => { // a file as the body, and in a form
     const file = new File(Paths.cache, 'upload.txt');
