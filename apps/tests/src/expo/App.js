@@ -30,7 +30,7 @@ import * as SystemUI from 'expo-system-ui';
 import {useVideoPlayer, VideoView} from 'expo-video';
 import * as WebBrowser from 'expo-web-browser';
 import React, {useEffect, useState} from 'react';
-import {DeviceEventEmitter, ScrollView, StyleSheet, Text, TurboModuleRegistry, View} from 'react-native';
+import {DeviceEventEmitter, Image as RNImage, ScrollView, StyleSheet, Text, TurboModuleRegistry, View} from 'react-native';
 import {dgram, Luna, Video} from 'react-native-webos-core';
 
 const eq = (a, b) => (a === b ? null : `expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`);
@@ -160,6 +160,17 @@ const CHECKS = [
       a.close();
       b.close();
     }
+  }],
+  ['image-data-uri', async () => { // an <Image> from a data: URI (a 2 × 1 BMP)
+    const bmp = 'Qk0+AAAAAAAAADYAAAAoAAAAAgAAAAEAAAABABgAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAD/AP8AAAA=';
+    const loaded = await new Promise(resolve => {
+      const timer = setTimeout(() => resolve('no load in 5 s'), 5000);
+      setProbeImage({source: {uri: `data:image/bmp;base64,${bmp}`},
+        onLoad: e => { clearTimeout(timer); resolve(e.nativeEvent?.source ?? {}); },
+        onError: e => { clearTimeout(timer); resolve(`error ${JSON.stringify(e.nativeEvent)}`); }});
+    });
+    setProbeImage(null);
+    return typeof loaded === 'string' ? loaded : eq(loaded.width, 2) ?? eq(loaded.height, 1);
   }],
   ['upload', async () => { // a file as the body, and in a form
     const file = new File(Paths.cache, 'upload.txt');
@@ -591,6 +602,7 @@ const CHECKS = [
 const SONG = 'https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_4x3/gear0/prog_index.m3u8';
 const VIDEO = 'https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4';
 let setDropVideo = null; // shows the 'drop-video' check's <Video>
+let setProbeImage = null; // shows the 'image-data-uri' check's <Image>
 let videoPlayer = null; // the 'video' check's, made by useVideoPlayer below
 
 export const CHECK_NAMES = CHECKS.map(([name]) => name);
@@ -604,6 +616,8 @@ export default function App({launchParams, onDone}) {
   // its media loads once a VideoView shows it: after the audio check, as TVs before webOS 5 have one player
   const [dropVideo, setDrop] = useState(null);
   setDropVideo = setDrop;
+  const [probeImage, setProbe] = useState(null);
+  setProbeImage = setProbe;
   const [showVideo, setShowVideo] = useState(false);
   videoPlayer = useVideoPlayer(checks.some(([name]) => name === 'video') ? VIDEO : null, player => {
     player.muted = true;
@@ -653,6 +667,7 @@ export default function App({launchParams, onDone}) {
             <BlurView intensity={60} tint="dark" style={styles.blur}><Text style={styles.blurText}>BlurView</Text></BlurView>
           </View>
           {showVideo ? <VideoView player={videoPlayer} style={styles.video} contentFit="cover" /> : <View style={styles.video}>{dropVideo && <Video {...dropVideo} key={dropVideo.key} style={styles.video} />}</View>}
+          {probeImage ? <RNImage {...probeImage} style={{width: 20, height: 10}} /> : null}
         </View>
       </View>
       <ScrollView style={styles.list}>

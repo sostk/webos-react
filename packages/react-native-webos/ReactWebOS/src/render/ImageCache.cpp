@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <thread>
@@ -117,6 +118,40 @@ void ImageCache::decode(std::shared_ptr<std::mutex> m, std::shared_ptr<std::vect
   out->push_back(std::move(d));
 }
 
+namespace {
+// a data: URI's bytes ("data:image/png;base64,...", or percent-encoded without ";base64")
+std::string dataUriBytes(const std::string& uri) {
+  const size_t comma = uri.find(',');
+  if (comma == std::string::npos) return {};
+  const bool b64 = comma >= 12 && uri.compare(comma - 7, 7, ";base64") == 0;
+  std::string out;
+  if (b64) {
+    out.reserve((uri.size() - comma) * 3 / 4);
+    uint32_t acc = 0;
+    int bits = 0;
+    for (size_t i = comma + 1; i < uri.size(); ++i) {
+      const char c = uri[i];
+      int v = c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 : c >= '0' && c <= '9' ? c - '0' + 52
+            : c == '+' || c == '-' ? 62 : c == '/' || c == '_' ? 63 : -1;
+      if (v < 0) continue; // padding, line breaks
+      acc = (acc << 6) | uint32_t(v);
+      if ((bits += 6) >= 8) out.push_back(char((acc >> (bits -= 8)) & 0xff));
+    }
+  } else {
+    for (size_t i = comma + 1; i < uri.size(); ++i) {
+      if (uri[i] == '%' && i + 2 < uri.size()) {
+        const char hex[3] = {uri[i + 1], uri[i + 2], 0};
+        out.push_back(char(std::strtol(hex, nullptr, 16)));
+        i += 2;
+      } else {
+        out.push_back(uri[i]);
+      }
+    }
+  }
+  return out;
+}
+} // namespace
+
 void ImageCache::startLoad(const std::string& uri, ImageTexture& e) {
   auto m = readyMutex_;
   auto out = ready_;
@@ -144,6 +179,10 @@ void ImageCache::startLoad(const std::string& uri, ImageTexture& e) {
       decode(m, out, uri, id, bw, bh, std::move(*body));
     };
     client->sendRequest(std::move(cb), "GET", uri, {}, {}, 30000, std::nullopt); // the token isn't kept (dropping it doesn't cancel)
+    return;
+  }
+  if (uri.rfind("data:", 0) == 0) { // decoded off the render thread, as a file is
+    std::thread([m, out, uri, id, bw, bh] { decode(m, out, uri, id, bw, bh, dataUriBytes(uri)); }).detach();
     return;
   }
   std::string path = uri.rfind("file://", 0) == 0 ? uri.substr(7) : uri;
