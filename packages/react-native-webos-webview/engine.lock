@@ -1,3 +1,3 @@
 # The web engine: Lightwebview's MIT engine (src/, include/), built by scripts/build.sh with patches/.
 # name  url  commit
-lightwebview https://github.com/sostk/Lightwebview.git 8f524c6881196f84fb4b322cf4a9f75feb53d625
+lightwebview https://github.com/sostk/Lightwebview.git f033782d0ca43380c279be1c9d10c4be993ad497

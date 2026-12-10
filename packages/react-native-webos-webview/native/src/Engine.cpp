@@ -186,6 +186,51 @@ long external_http_perform(const HttpRequest &request, const std::string &user_a
 }
 }  // namespace lwv
 
+// The page's <video> and <audio>, played by the runtime (host->media); engine thread.
+class HostMedia : public lwv::MediaHost {
+ public:
+  explicit HostMedia(const rnw_webview_host &host) : host_(host) {}
+  void load(int id, bool video, const std::string &url, const std::vector<std::pair<std::string, std::string>> &headers,
+            bool autoplay) override {
+    std::string lines;
+    for (const auto &[name, value] : headers) lines += name + ": " + value + "\r\n";
+    rnw_webview_media m{};
+    m.command = RNW_WEBVIEW_MEDIA_LOAD;
+    m.id = id;
+    m.url = url.c_str();
+    m.headers = lines.c_str();
+    m.video = video ? 1 : 0;
+    m.autoplay = autoplay ? 1 : 0;
+    send(m);
+  }
+  void play(int id) override { send(command(RNW_WEBVIEW_MEDIA_PLAY, id)); }
+  void pause(int id) override { send(command(RNW_WEBVIEW_MEDIA_PAUSE, id)); }
+  void seek(int id, double seconds) override {
+    rnw_webview_media m = command(RNW_WEBVIEW_MEDIA_SEEK, id);
+    m.seconds = seconds;
+    send(m);
+  }
+  void set_volume(int id, double volume, bool muted) override {
+    rnw_webview_media m = command(RNW_WEBVIEW_MEDIA_VOLUME, id);
+    m.volume = volume;
+    m.muted = muted ? 1 : 0;
+    send(m);
+  }
+  void unload(int id) override { send(command(RNW_WEBVIEW_MEDIA_UNLOAD, id)); }
+
+ private:
+  static rnw_webview_media command(int c, int id) {
+    rnw_webview_media m{};
+    m.command = c;
+    m.id = id;
+    m.url = "";
+    m.headers = "";
+    return m;
+  }
+  void send(const rnw_webview_media &m) { host_.media(host_.user, &m); }
+  const rnw_webview_host &host_;
+};
+
 struct rnw_webview {
   rnw_webview_host host{};
   lwv::Options options;
@@ -386,6 +431,7 @@ rnw_webview *create(const rnw_webview_host *host, const rnw_webview_config *conf
   if (host->idna_to_ascii != nullptr) g_runtime.idna_to_ascii = host->idna_to_ascii;
   if (host->http != nullptr) g_runtime.http = host->http;
   lwv::Options &o = p->options;
+  if (host->media != nullptr) o.media = std::make_shared<HostMedia>(p->host);
   if (config != nullptr) {
     if (!str(config->user_agent).empty()) o.user_agent = config->user_agent;
     o.data_dir = str(config->data_dir);
@@ -445,10 +491,7 @@ void load_html(rnw_webview *p, const char *html, const char *base_url) {
 }
 
 void reload(rnw_webview *p) {
-  p->post([p] {
-    const std::string url = p->browser->url();
-    if (!url.empty() && url.rfind("about:", 0) != 0) p->browser->open(url);
-  });
+  p->post([p] { p->browser->reload(); });
 }
 
 void go_back(rnw_webview *p) {
@@ -615,6 +658,24 @@ const rnw_webview_frame *acquire(rnw_webview *p) {
   return &h->frame;
 }
 
+void media_state(rnw_webview *p, int id, const rnw_webview_media_state *s) {
+  if (p == nullptr || s == nullptr || !p->browser) return;
+  static const lwv::MediaState::Phase kPhase[] = {
+      lwv::MediaState::Phase::Idle,   lwv::MediaState::Phase::Opening, lwv::MediaState::Phase::Ready,
+      lwv::MediaState::Phase::Playing, lwv::MediaState::Phase::Paused, lwv::MediaState::Phase::Seeking,
+      lwv::MediaState::Phase::Ended,  lwv::MediaState::Phase::Error};
+  if (s->phase < 0 || s->phase > RNW_WEBVIEW_MEDIA_ERROR) return;
+  lwv::MediaState st;
+  st.phase = kPhase[s->phase];
+  st.position = s->position;
+  st.duration = s->duration;
+  st.video_width = s->video_width;
+  st.video_height = s->video_height;
+  st.buffering = s->buffering != 0;
+  st.error = str(s->error);
+  p->browser->media_state(id, st);
+}
+
 void release(rnw_webview *, const rnw_webview_frame *frame) {
   static_assert(offsetof(Held, frame) == 0);
   delete reinterpret_cast<const Held *>(frame);
@@ -623,7 +684,7 @@ void release(rnw_webview *, const rnw_webview_frame *frame) {
 const rnw_webview_api kApi = {
     RNW_WEBVIEW_ABI, create,   destroy,     load_url, load_html, reload, go_back, stop,  evaluate, set_injected,
     post_message,    set_viewport, arrow,   enter,    activate,  type_text, edit_key, click, scroll_by, hover,
-    acquire,         release,
+    acquire,         release,  media_state,
 };
 
 }  // namespace

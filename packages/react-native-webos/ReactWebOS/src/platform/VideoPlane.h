@@ -19,7 +19,9 @@ class VideoPlane {
   static Fit fitFromString(const std::string& mode);
   struct Placement { double sx, sy, sw, sh; int x, y, w, h; };
   static Placement fit(Fit mode, int srcW, int srcH, int x, int y, int w, int h);
-  static void setWindow(const std::string& id, int srcW, int srcH, int x, int y, int w, int h, Fit mode = Fit::Contain);
+  // clip (x0, y0, x1, y1, UI pixels), if given: only that part shows (a page's video in a WebView).
+  static void setWindow(const std::string& id, int srcW, int srcH, int x, int y, int w, int h, Fit mode = Fit::Contain,
+                        const int* clip = nullptr);
   static void releaseWindow(const std::string& id); // back to the pool
   // The window LG's NDL media library is to use for the player being set up. Before webOS 26,
   // NDL takes its window from SDL (SDL_webOSCreateExportedWindow): the interposers in

@@ -18,7 +18,7 @@
 extern "C" {
 #endif
 
-#define RNW_WEBVIEW_ABI 1
+#define RNW_WEBVIEW_ABI 2
 
 typedef struct rnw_webview rnw_webview;  // one page
 
@@ -42,6 +42,50 @@ typedef struct {
   void (*on_body)(void* context, const char* data, size_t length);
   int (*cancelled)(void* context);
 } rnw_webview_request;
+
+// What a page asks of its media players: the TV plays the <video> and <audio> elements' media (by URL:
+// files, HLS, DASH; pages are offered no MediaSource), and reports back with media_state.
+enum {
+  RNW_WEBVIEW_MEDIA_LOAD = 0,    // url, headers, video, autoplay: a source (or a new one) for player `id`
+  RNW_WEBVIEW_MEDIA_PLAY = 1,
+  RNW_WEBVIEW_MEDIA_PAUSE = 2,
+  RNW_WEBVIEW_MEDIA_SEEK = 3,    // to `seconds`
+  RNW_WEBVIEW_MEDIA_VOLUME = 4,  // volume (0-1), muted
+  RNW_WEBVIEW_MEDIA_UNLOAD = 5,  // its element or document went away
+};
+
+typedef struct {
+  int command;
+  int id;             // the element's player, unique within the page
+  const char* url;
+  const char* headers;  // "Name: value\r\n" lines as the page's own requests carry them (Referer, User-Agent, Cookie)
+  int video;          // 1 <video>, 0 <audio>
+  int autoplay;       // start once it can
+  double seconds;
+  double volume;
+  int muted;
+} rnw_webview_media;
+
+// What a player reports (media_state), as the page's element events come from it.
+enum {
+  RNW_WEBVIEW_MEDIA_IDLE = 0,
+  RNW_WEBVIEW_MEDIA_OPENING = 1,
+  RNW_WEBVIEW_MEDIA_READY = 2,
+  RNW_WEBVIEW_MEDIA_PLAYING = 3,
+  RNW_WEBVIEW_MEDIA_PAUSED = 4,
+  RNW_WEBVIEW_MEDIA_SEEKING = 5,
+  RNW_WEBVIEW_MEDIA_ENDED = 6,
+  RNW_WEBVIEW_MEDIA_ERROR = 7,
+};
+
+typedef struct {
+  int phase;
+  double position;  // seconds
+  double duration;  // seconds; NAN unknown, INFINITY live
+  int video_width, video_height;
+  int buffering;
+  const char* error;  // with RNW_WEBVIEW_MEDIA_ERROR (copied)
+} rnw_webview_media_state;
 
 // What the runtime provides to a page.
 typedef struct {
@@ -71,6 +115,8 @@ typedef struct {
   // page keeps its own). Returns the status (0: no response, error says why). Network threads, several
   // at once; user is NULL (not a page's).
   long (*http)(void* user, const rnw_webview_request* request, char* error, size_t error_size);
+  // A media command (the struct and its strings live for the call). Engine thread.
+  void (*media)(void* user, const rnw_webview_media* command);
 } rnw_webview_host;
 
 // One drawing operation, in document coordinates (CSS pixels).
@@ -79,7 +125,7 @@ enum {
   RNW_WEBVIEW_BORDER = 1,  // box outline: width, colour, radius
   RNW_WEBVIEW_TEXT = 2,    // text in font at box.x, baseline box.y; box.w is its advance
   RNW_WEBVIEW_IMAGE = 3,   // image scaled into box
-  RNW_WEBVIEW_VIDEO = 4,   // where media element `media` shows
+  RNW_WEBVIEW_VIDEO = 4,   // where media element `media` (its player id) shows
 };
 
 typedef struct {
@@ -171,6 +217,9 @@ typedef struct {
   // Now: the newest frame, or NULL before the first. Every acquire needs its release.
   const rnw_webview_frame* (*acquire)(rnw_webview* page);
   void (*release)(rnw_webview* page, const rnw_webview_frame* frame);
+
+  // What player `id` is doing (host->media's players). Any thread.
+  void (*media_state)(rnw_webview* page, int id, const rnw_webview_media_state* state);
 } rnw_webview_api;
 
 // Exported by the library.

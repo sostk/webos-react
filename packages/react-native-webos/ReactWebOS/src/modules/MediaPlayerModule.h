@@ -9,6 +9,7 @@
 #pragma once
 #include <ReactCommon/TurboModule.h>
 #include <functional>
+#include <string>
 
 namespace rnwebos {
 
@@ -20,6 +21,19 @@ void ndlPlaceVideo(int slot, int x, int y, int w, int h);
 
 // Unloads every player in use: when the app closes, before SDL goes (media first).
 void releaseAllMedia();
+
+// The same players from native code (WebView pages' <video> and <audio>), sharing the slots with JS's.
+namespace NativeMedia {
+// A player for windowId ("" for sound alone), whose events (NDL's JSON) go to onEvent, on NDL's
+// thread, instead of to JS; -1 if none is free. A load replaces what the slot had.
+int create(const std::string& windowId, std::function<void(const char* json)> onEvent);
+bool load(int slot, const std::string& uri, const std::string& payload);
+bool play(int slot);
+bool pause(int slot);
+bool seek(int slot, long long ms);
+bool unload(int slot);  // false while it is still loading (NDL refuses): release once it has loaded
+void release(int slot); // frees the slot; no event comes after it returns
+} // namespace NativeMedia
 
 class MediaPlayerModule : public facebook::react::TurboModule {
  public:

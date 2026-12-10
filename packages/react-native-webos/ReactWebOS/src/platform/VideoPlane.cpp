@@ -99,12 +99,18 @@ VideoPlane::Placement VideoPlane::fit(Fit mode, int srcW, int srcH, int x, int y
   return p;
 }
 
-void VideoPlane::setWindow(const std::string& id, int srcW, int srcH, int x, int y, int w, int h, Fit mode) {
+void VideoPlane::setWindow(const std::string& id, int srcW, int srcH, int x, int y, int w, int h, Fit mode, const int* clip) {
   if (id.empty() || !available() || srcW <= 0 || srcH <= 0 || w <= 0 || h <= 0) return;
   Placement p = fit(mode, srcW, srcH, x, y, w, h);
   // A view partly off screen (scrolled): clip the destination to the screen and show the matching
   // part of the picture (as webos-native-app-kit does). Fully off screen: leave it where it was.
   int cx0 = std::max(p.x, 0), cy0 = std::max(p.y, 0), cx1 = std::min(p.x + p.w, 1920), cy1 = std::min(p.y + p.h, 1080);
+  if (clip) {
+    cx0 = std::max(cx0, clip[0]);
+    cy0 = std::max(cy0, clip[1]);
+    cx1 = std::min(cx1, clip[2]);
+    cy1 = std::min(cy1, clip[3]);
+  }
   if (cx1 <= cx0 || cy1 <= cy0) return;
   double kx = p.sw / p.w, ky = p.sh / p.h;
   SDL_Rect src{int(p.sx + (cx0 - p.x) * kx + 0.5), int(p.sy + (cy0 - p.y) * ky + 0.5),

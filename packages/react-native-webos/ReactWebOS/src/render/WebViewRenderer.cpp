@@ -1,7 +1,12 @@
 #include "WebViewRenderer.h"
 #include "../CurlApi.h"
 #include "../components/webview/WebOSWebView.h"
+#include "../modules/LunaServiceModule.h"
+#include "../modules/MediaPlayerModule.h"
+#include "../modules/WebOSModules.h"
+#include "../platform/HttpsBridge.h"
 #include "../platform/Idna.h"
+#include "../platform/VideoPlane.h"
 #include "../text/FontManager.h"
 #include "JpegDecoder.h"
 #include <stb_image.h>
@@ -9,6 +14,7 @@
 #include <dlfcn.h>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
@@ -61,6 +67,13 @@ std::string firstFamily(const std::string& list) {
 } // namespace
 
 // One mounted WebView and its page.
+struct WebViewRenderer::MediaCommand {
+  int command, id;
+  std::string url, headers;
+  bool video, autoplay, muted;
+  double seconds, volume;
+};
+
 struct WebViewRenderer::View {
   WebViewRenderer* renderer = nullptr;
   Tag tag = -1;
@@ -95,6 +108,40 @@ struct WebViewRenderer::View {
   };
   std::unordered_map<uint64_t, Texture> textures;
   uint64_t paints = 0;
+
+  // The page's media players (host->media): its commands, from the engine thread, run in tick()
+  std::vector<WebViewRenderer::MediaCommand> mediaCommands; // under mutex
+  std::map<int, std::unique_ptr<WebViewRenderer::Player>> players; // by the page's player id
+};
+
+// One of a page's <video> or <audio>: an NDL player (the TV's, as <Video> uses), started when the page
+// plays it (a page may hold many it never plays; the TV has five players, one before webOS 5), in an
+// exported video window placed over the element. UI thread, except the inbox.
+struct WebViewRenderer::Player {
+  struct Inbox { // NDL's events, from its thread
+    std::mutex mutex;
+    std::vector<std::string> events;
+  };
+  int id = 0;
+  bool video = true;
+  std::string url, headers;
+  int slot = -1;
+  std::string windowId, mediaId;
+  std::shared_ptr<Inbox> inbox = std::make_shared<Inbox>();
+  bool started = false, loaded = false, settled = false;
+  bool wantPlay = false;
+  double startAt = -1; // a seek before it had loaded
+  double volume = 1;
+  bool muted = false, volumeSet = false;
+  // what the page is told
+  int phase = RNW_WEBVIEW_MEDIA_OPENING;
+  double position = 0, duration = NAN;
+  int width = 0, height = 0;
+  bool buffering = false, seeking = false;
+  std::string error;
+  // where its window was placed (UI pixels), and the re-placements webOS 6 needs
+  int placed[10] = {}; // box x, y, w, h; clip x0, y0, x1, y1; the picture's width, height
+  std::vector<double> replaceAt;
 };
 
 // ---- the engine's callbacks (engine and network threads)
@@ -177,6 +224,14 @@ static int hostImageDecode(void*, const uint8_t* bytes, size_t length, int* widt
 }
 
 static void hostInvalidate(void* user) { viewOf(user).dirty = true; }
+
+static void hostMedia(void* user, const rnw_webview_media* m) {
+  auto& v = viewOf(user);
+  std::lock_guard lock(v.mutex);
+  v.mediaCommands.push_back({m->command, m->id, m->url ? m->url : "", m->headers ? m->headers : "", m->video != 0,
+                             m->autoplay != 0, m->muted != 0, m->seconds, m->volume});
+  v.dirty = true;
+}
 
 static void hostEvent(void* user, const char* type, const char* json) {
   auto& v = viewOf(user);
@@ -356,6 +411,8 @@ void WebViewRenderer::close(View& v) {
     v.closing = true; // a page waiting for onShouldStartLoadWithRequest stops waiting
   }
   v.answered.notify_all();
+  for (auto& [id, pl] : v.players) stopPlayer(*pl);
+  v.players.clear();
   api_->destroy(v.page);
   v.page = nullptr;
   for (auto& [id, t] : v.textures) glDeleteTextures(1, &t.id);
@@ -391,7 +448,7 @@ void WebViewRenderer::apply(View& v, const WebOSWebViewProps& p, float width, fl
   if (!v.page) {
     if (cssW <= 0 || cssH <= 0 || !loadLibrary()) return;
     v.host = {&v, hostFontOpen, hostFontWidth, hostImageDecode, hostInvalidate, hostEvent, hostShouldNavigate,
-              hostIdnaToAscii, hostHttp};
+              hostIdnaToAscii, hostHttp, hostMedia};
     // cookies and localStorage kept in the app's data folder (none in incognito)
     std::string dataDir;
     if (!p.incognito)
@@ -526,16 +583,343 @@ void WebViewRenderer::deliver(View& v, const std::string& type, const std::strin
 
 bool WebViewRenderer::tick() {
   bool draw = false;
+  const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+  bool playing = false;
   for (auto& [tag, v] : views_) {
     std::vector<std::pair<std::string, std::string>> events;
+    std::vector<MediaCommand> commands;
     {
       std::lock_guard lock(v->mutex);
       events.swap(v->events);
+      commands.swap(v->mediaCommands);
     }
     for (const auto& [type, json] : events) deliver(*v, type, json);
+    for (const auto& c : commands) mediaCommand(*v, c);
+    for (auto& [id, pl] : v->players) {
+      if (mediaEvents(*v, *pl)) draw = true;
+      for (auto it = pl->replaceAt.begin(); it != pl->replaceAt.end();) {
+        if (now < *it) { ++it; continue; }
+        placeWindow(*pl);
+        it = pl->replaceAt.erase(it);
+      }
+      playing = playing || (pl->video && pl->phase == RNW_WEBVIEW_MEDIA_PLAYING);
+    }
     if (v->dirty.exchange(false)) draw = true;
   }
+  // players left while loading: freed once they have loaded or failed (NDL refuses to unload before)
+  for (auto it = dropped_.begin(); it != dropped_.end();) {
+    bool done = now > it->deadline;
+    {
+      auto* inbox = static_cast<Player::Inbox*>(it->inbox.get());
+      std::lock_guard lock(inbox->mutex);
+      for (const auto& e : inbox->events)
+        done = done || e.find("loadCompleted") != std::string::npos || e.find("\"error\"") != std::string::npos ||
+               e.find("unloadCompleted") != std::string::npos;
+      inbox->events.clear();
+    }
+    if (!done) { ++it; continue; }
+    NativeMedia::unload(it->slot);
+    NativeMedia::release(it->slot);
+    VideoPlane::releaseWindow(it->windowId);
+    it = dropped_.erase(it);
+  }
+  keepAwake(playing, now);
   return draw;
+}
+
+// ---- media in pages
+
+void WebViewRenderer::mediaCommand(View& v, const MediaCommand& c) {
+  auto it = v.players.find(c.id);
+  Player* pl = it != v.players.end() ? it->second.get() : nullptr;
+  switch (c.command) {
+    case RNW_WEBVIEW_MEDIA_LOAD: {
+      if (pl) stopPlayer(*pl);
+      auto fresh = std::make_unique<Player>();
+      fresh->id = c.id;
+      fresh->video = c.video;
+      fresh->url = c.url;
+      fresh->headers = c.headers;
+      if (pl) { // the page's volume stays
+        fresh->volume = pl->volume;
+        fresh->muted = pl->muted;
+      }
+      pl = fresh.get();
+      v.players[c.id] = std::move(fresh);
+      if (c.autoplay) {
+        pl->wantPlay = true;
+        startPlayer(v, *pl);
+      }
+      break;
+    }
+    case RNW_WEBVIEW_MEDIA_PLAY:
+      if (!pl) break;
+      pl->wantPlay = true;
+      if (!pl->started) startPlayer(v, *pl);
+      else if (pl->loaded && NativeMedia::play(pl->slot)) {
+        pl->phase = RNW_WEBVIEW_MEDIA_PLAYING;
+        report(v, *pl);
+      }
+      break;
+    case RNW_WEBVIEW_MEDIA_PAUSE:
+      if (!pl) break;
+      pl->wantPlay = false;
+      if (pl->loaded && NativeMedia::pause(pl->slot)) {
+        pl->phase = RNW_WEBVIEW_MEDIA_PAUSED;
+        report(v, *pl);
+      }
+      break;
+    case RNW_WEBVIEW_MEDIA_SEEK:
+      if (!pl) break;
+      if (!pl->loaded) {
+        pl->startAt = c.seconds;
+        break;
+      }
+      if (NativeMedia::seek(pl->slot, (long long)std::llround(c.seconds * 1000))) {
+        pl->seeking = true;
+        pl->position = c.seconds;
+        report(v, *pl);
+      }
+      break;
+    case RNW_WEBVIEW_MEDIA_VOLUME:
+      if (!pl) break;
+      pl->volume = c.volume;
+      pl->muted = c.muted;
+      pl->volumeSet = true;
+      applyVolume(*pl);
+      break;
+    case RNW_WEBVIEW_MEDIA_UNLOAD:
+      if (!pl) break;
+      stopPlayer(*pl);
+      v.players.erase(c.id);
+      break;
+  }
+}
+
+// As Video.js: a transport type for streams only
+static const char* transportType(const std::string& url) {
+  std::string lower(url);
+  for (char& ch : lower) ch = char(std::tolower((unsigned char)ch));
+  if (lower.rfind("udp://", 0) == 0) return "UDP";
+  if (lower.rfind("rtp://", 0) == 0) return "RTP";
+  if (lower.rfind("rtsp://", 0) == 0) return "RTSP";
+  const std::string path = lower.substr(0, lower.find_first_of("?#"));
+  if ((path.size() > 4 && path.compare(path.size() - 4, 4, ".mpd") == 0) || lower.find("format=mpd") != std::string::npos)
+    return "MPEG-DASH";
+  if (lower.find("m3u8") != std::string::npos) return "HLS";
+  if (lower.find(".ism/manifest") != std::string::npos || lower.find(".isml/manifest") != std::string::npos) return "MSIIS";
+  return nullptr;
+}
+
+void WebViewRenderer::startPlayer(View& v, Player& pl) {
+  pl.started = true;
+  auto fail = [&](const std::string& why) {
+    std::fprintf(stderr, "[webview] media %d: %s\n", pl.id, why.c_str());
+    pl.phase = RNW_WEBVIEW_MEDIA_ERROR;
+    pl.error = why;
+    report(v, pl);
+  };
+  if (pl.video) pl.windowId = VideoPlane::createWindow(); // "" without exported windows: NDL places it
+  std::weak_ptr<Player::Inbox> inbox = pl.inbox;
+  pl.slot = NativeMedia::create(pl.windowId, [inbox](const char* json) {
+    if (auto in = inbox.lock()) {
+      std::lock_guard lock(in->mutex);
+      in->events.emplace_back(json);
+    }
+  });
+  if (pl.slot < 0) {
+    VideoPlane::releaseWindow(pl.windowId);
+    pl.windowId.clear();
+    return fail("no media player free (the TV plays a few at a time)");
+  }
+  // The page's cookies (and Referer) reach the media through the runtime's proxy, which sends them
+  std::string uri = pl.url;
+  if (pl.headers.find("Cookie: ") != std::string::npos && (uri.rfind("http://", 0) == 0 || uri.rfind("https://", 0) == 0)) {
+    std::vector<std::string> lines;
+    for (size_t at = 0; at < pl.headers.size();) {
+      size_t end = pl.headers.find("\r\n", at);
+      if (end == std::string::npos) end = pl.headers.size();
+      if (end > at) lines.push_back(pl.headers.substr(at, end - at));
+      at = end + 2;
+    }
+    std::string proxied = HttpsBridge::proxyUrl(uri, lines);
+    if (!proxied.empty()) uri = proxied;
+  }
+  folly::dynamic option = folly::dynamic::object("appId", launchedAppId());
+  if (!pl.windowId.empty()) option["windowId"] = pl.windowId;
+  folly::dynamic payload = folly::dynamic::object("option", option);
+  if (const char* t = transportType(pl.url)) payload["mediaTransportType"] = t;
+  std::printf("[webview] media %d: %s %s\n", pl.id, pl.video ? "video" : "audio", pl.url.c_str());
+  if (!NativeMedia::load(pl.slot, uri, folly::toJson(payload))) {
+    pl.settled = true;
+    return fail("the TV's player could not load it");
+  }
+  pl.phase = RNW_WEBVIEW_MEDIA_OPENING;
+}
+
+void WebViewRenderer::stopPlayer(Player& pl) {
+  if (pl.slot < 0) return;
+  if (NativeMedia::unload(pl.slot) || pl.settled) {
+    NativeMedia::release(pl.slot);
+    VideoPlane::releaseWindow(pl.windowId);
+  } else { // still loading: NDL refuses to unload it yet
+    const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    dropped_.push_back({pl.slot, pl.windowId, pl.inbox, now + 180});
+  }
+  pl.slot = -1;
+  pl.windowId.clear();
+}
+
+void WebViewRenderer::report(View& v, const Player& pl) {
+  if (!v.page) return;
+  rnw_webview_media_state st{};
+  st.phase = pl.seeking ? RNW_WEBVIEW_MEDIA_SEEKING : pl.phase;
+  st.position = pl.position;
+  st.duration = pl.duration;
+  st.video_width = pl.width;
+  st.video_height = pl.height;
+  st.buffering = pl.buffering ? 1 : 0;
+  st.error = pl.error.c_str();
+  api_->media_state(v.page, pl.id, &st);
+}
+
+// The media server's level and mute, by its mediaId (as mediaAudio.js does)
+void WebViewRenderer::applyVolume(const Player& pl) {
+  if (pl.mediaId.empty() || !pl.volumeSet) return;
+  const auto id = folly::toJson(pl.mediaId);
+  lunaCall("luna://com.webos.media/setAudioMute", "{\"mediaId\":" + id + ",\"isMuteOn\":" + (pl.muted ? "true" : "false") + "}",
+           [](std::string) {});
+  const int level = pl.muted ? 0 : int(std::lround(std::clamp(pl.volume, 0.0, 1.0) * 100));
+  lunaCall("luna://com.webos.media/setVolume",
+           "{\"mediaId\":" + id + ",\"volume\":" + std::to_string(level) + ",\"ease\":{\"duration\":200,\"type\":\"Linear\"}}",
+           [](std::string) {});
+}
+
+// NDL's events since the last tick, as the page's media state; true if the picture's size changed
+bool WebViewRenderer::mediaEvents(View& v, Player& pl) {
+  std::vector<std::string> events;
+  {
+    std::lock_guard lock(pl.inbox->mutex);
+    events.swap(pl.inbox->events);
+  }
+  bool resized = false;
+  for (const auto& json : events) {
+    folly::dynamic e;
+    try {
+      e = folly::parseJson(json);
+    } catch (...) {
+      continue;
+    }
+    if (!e.isObject()) continue;
+    auto field = [&](const char* name) -> const folly::dynamic* { return e.get_ptr(name); };
+    auto num = [](const folly::dynamic* d, const char* name, double fallback) {
+      const folly::dynamic* x = d && d->isObject() ? d->get_ptr(name) : nullptr;
+      return x && x->isNumber() ? x->asDouble() : fallback;
+    };
+    if (auto* d = field("loadCompleted")) {
+      pl.loaded = pl.settled = true;
+      if (d->isObject())
+        if (auto* id = d->get_ptr("mediaId"); id && id->isString()) pl.mediaId = id->asString();
+      if (pl.mediaId.empty())
+        if (auto* id = e.get_ptr("mediaId"); id && id->isString()) pl.mediaId = id->asString();
+      applyVolume(pl);
+      pl.phase = RNW_WEBVIEW_MEDIA_READY;
+      report(v, pl);
+      if (pl.startAt > 0 && NativeMedia::seek(pl.slot, (long long)std::llround(pl.startAt * 1000))) {
+        pl.seeking = true;
+        pl.position = pl.startAt;
+      }
+      pl.startAt = -1;
+      if (pl.wantPlay && NativeMedia::play(pl.slot)) pl.phase = RNW_WEBVIEW_MEDIA_PLAYING;
+      else pl.phase = RNW_WEBVIEW_MEDIA_PAUSED;
+    } else if (auto* d = field("sourceInfo")) {
+      const folly::dynamic* program = nullptr;
+      if (auto* list = d->get_ptr("programInfo"); list && list->isArray() && !list->empty()) program = &(*list)[0];
+      const double ms = num(program, "duration", 0);
+      pl.duration = ms > 0 ? ms / 1000 : NAN;
+      if (program && program->isObject())
+        if (auto* tracks = program->get_ptr("videoTrackInfo"); tracks && tracks->isArray() && !tracks->empty()) {
+          const int w = int(num(&(*tracks)[0], "width", 0)), h = int(num(&(*tracks)[0], "height", 0));
+          if (w > 0 && h > 0 && (w != pl.width || h != pl.height)) {
+            pl.width = w;
+            pl.height = h;
+            resized = true;
+          }
+        }
+    } else if (auto* d = field("videoInfo")) {
+      const int w = int(num(d, "width", 0)), h = int(num(d, "height", 0));
+      if (w > 0 && h > 0 && (w != pl.width || h != pl.height)) {
+        pl.width = w;
+        pl.height = h;
+        resized = true;
+      }
+    } else if (auto* d = field("currentTime")) {
+      if (pl.seeking) continue; // not there yet
+      pl.position = num(d, "currentTime", pl.position * 1000) / 1000;
+    } else if (field("seekDone")) {
+      pl.seeking = false;
+    } else if (field("bufferingStart")) {
+      pl.buffering = true;
+    } else if (field("bufferingEnd")) {
+      pl.buffering = false;
+    } else if (field("endOfStream")) {
+      pl.phase = RNW_WEBVIEW_MEDIA_ENDED;
+      pl.wantPlay = false;
+      if (pl.duration > 0) pl.position = pl.duration;
+    } else if (auto* d = field("error")) {
+      pl.settled = true;
+      pl.phase = RNW_WEBVIEW_MEDIA_ERROR;
+      const folly::dynamic* text = d->isObject() ? d->get_ptr("errorText") : nullptr;
+      pl.error = text && text->isString() ? text->asString() : "the TV's player failed";
+      std::fprintf(stderr, "[webview] media %d: %s\n", pl.id, json.c_str());
+    } else {
+      continue;
+    }
+    report(v, pl);
+  }
+  return resized;
+}
+
+// The window over the element: the picture fitted in its box (as object-fit: contain), cut to what of
+// the WebView is on screen
+void WebViewRenderer::placeWindow(const Player& pl) {
+  const int* p = pl.placed;
+  if (pl.windowId.empty() && pl.slot >= 0) { // webOS 4: NDL places the picture itself
+    auto fit = VideoPlane::fit(VideoPlane::Fit::Contain, pl.width, pl.height, p[0], p[1], p[2], p[3]);
+    ndlPlaceVideo(pl.slot, fit.x, fit.y, fit.w, fit.h);
+    return;
+  }
+  VideoPlane::setWindow(pl.windowId, pl.width, pl.height, p[0], p[1], p[2], p[3], VideoPlane::Fit::Contain, p + 4);
+}
+
+// Keeps the screensaver away while a page's video plays (as keepAwake.js does for <Video>): its
+// no-input timer in com.webos.service.nop is reset every 30 s
+void WebViewRenderer::keepAwake(bool playing, double now) {
+  if (!playing || now < nextAwake_) return;
+  nextAwake_ = now + 30;
+  if (screenSaverTimer_.empty()) {
+    screenSaverTimer_ = "[TIMER]ScreenSaver:130";
+    lunaCall("luna://com.webos.service.config/getConfigs",
+             "{\"configNames\":[\"com.webos.service.nop.screenSaverTimeout\"]}", [this](std::string reply) {
+               try {
+                 auto r = folly::parseJson(reply);
+                 auto* c = r.get_ptr("configs");
+                 auto* s = c && c->isObject() ? c->get_ptr("com.webos.service.nop.screenSaverTimeout") : nullptr;
+                 if (s && s->isNumber()) {
+                   std::lock_guard lock(fontMutex_); // a small lock this thread shares with the UI thread
+                   screenSaverTimer_ = "[TIMER]ScreenSaver:" + std::to_string(s->asInt());
+                 }
+               } catch (...) {
+               }
+             });
+  }
+  std::string timer;
+  {
+    std::lock_guard lock(fontMutex_);
+    timer = screenSaverTimer_;
+  }
+  lunaCall("luna://com.webos.service.nop/removeNopTimer", "{\"timerId\":" + folly::toJson(timer) + ",\"option\":\"reset\"}",
+           [](std::string) {});
 }
 
 // ---- drawing
@@ -643,13 +1027,43 @@ void WebViewRenderer::paint(Tag tag, GLPainter& painter, const Mat4& model, floa
         painter.drawImage(mat4Mul(model, mat4Translate(x, y)), bw, bh, radii, t.id, dest, opacity, op.image_id);
         break;
       }
-      case RNW_WEBVIEW_VIDEO: { // video in pages comes later: a black box where it would show
-        BoxStyle b;
-        b.width = bw;
-        b.height = bh;
-        b.fill = {0, 0, 0, 1};
-        b.opacity = opacity;
-        painter.drawBox(mat4Mul(model, mat4Translate(x, y)), b);
+      case RNW_WEBVIEW_VIDEO: {
+        // the TV's video plane shows through where its player plays (once the picture's size is
+        // known); before that, and for players not started, a black box
+        auto pit = v.players.find(op.media);
+        Player* pl = pit != v.players.end() ? pit->second.get() : nullptr;
+        const Mat4 at = mat4Mul(model, mat4Translate(x, y));
+        if (pl && pl->video && pl->slot >= 0 && pl->width > 0 && pl->height > 0) {
+          painter.punchHole(at, bw, bh, radii);
+          // UI pixels (the app's 1920x1080), cut to the WebView and the element's clip
+          const float k = 1 / pointScale_;
+          float c0 = ox, c1 = oy, c2 = ox + w, c3 = oy + h;
+          if (op.clipped) {
+            c0 = std::max(c0, ox + (op.clip.x - sx) * s);
+            c1 = std::max(c1, oy + (op.clip.y - sy) * s);
+            c2 = std::min(c2, ox + (op.clip.x + op.clip.w - sx) * s);
+            c3 = std::min(c3, oy + (op.clip.y + op.clip.h - sy) * s);
+          }
+          const int place[10] = {int(std::lround((ox + x) * k)), int(std::lround((oy + y) * k)), int(std::lround(bw * k)),
+                                int(std::lround(bh * k)),         int(std::lround(c0 * k)),     int(std::lround(c1 * k)),
+                                int(std::lround(c2 * k)),         int(std::lround(c3 * k)),     pl->width,
+                                pl->height};
+          if (!std::equal(place, place + 10, pl->placed)) {
+            std::copy(place, place + 10, pl->placed);
+            placeWindow(*pl);
+            // webOS 6 keeps a window hidden that was placed before the frame clearing its hole was
+            // shown: placed again once it is (as GLMountingManager does for <Video>)
+            const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            pl->replaceAt = {now + 0.3, now + 1.0};
+          }
+        } else {
+          BoxStyle b;
+          b.width = bw;
+          b.height = bh;
+          b.fill = {0, 0, 0, 1};
+          b.opacity = opacity;
+          painter.drawBox(at, b);
+        }
         break;
       }
       default:

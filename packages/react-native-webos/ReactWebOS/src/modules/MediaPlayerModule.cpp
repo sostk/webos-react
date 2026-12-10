@@ -86,6 +86,8 @@ bool g_inUse[kSlots] = {};
 bool g_initialized[kSlots] = {};        // NDL init is per slot and kept for the process lifetime
 std::string g_initWindow[kSlots];       // the window each slot was initialised with
 MediaPlayerModule::EmitEvent g_emit;
+std::mutex g_listenMutex;                                 // native listeners, set and called under it
+std::function<void(const char*)> g_native[kSlots];
 
 // Media events in the runtime log: every state change, and the position every ~5 s
 void logEvent(int slot, const char* json) {
@@ -100,6 +102,13 @@ template <int S>
 void onEvent(char* json) {
   if (!json) return;
   logEvent(S, json);
+  {
+    std::lock_guard lock(g_listenMutex);
+    if (g_native[S]) {
+      g_native[S](json);
+      return;
+    }
+  }
   if (g_emit) g_emit(S, json);
 }
 void (*const kTrampolines[kSlots])(char*) = {onEvent<0>, onEvent<1>, onEvent<2>, onEvent<3>, onEvent<4>};
@@ -151,6 +160,35 @@ bool onSlot(int slot, const std::function<int()>& op, const char* what = "call")
   return r == 0;
 }
 
+bool loadSlot(int slot, std::string uri, const std::string& payload) {
+  // webOS 1's NDL (Stop, no Unload) fetches http: only: give it HTTPS through the loopback bridge
+  if (ndl().stop && !ndl().unload && uri.rfind("https://", 0) == 0) {
+    std::string local = HttpsBridge::localUrl(uri);
+    if (!local.empty()) {
+      std::printf("[media] %s via %s\n", uri.c_str(), local.c_str());
+      uri = local;
+    }
+  }
+  std::printf("[media] load slot %d %s %s\n", slot, uri.c_str(), payload.c_str());
+  // the window this player plays in (older NDL may ask SDL again when it loads)
+  auto w = payload.find("\"windowId\":\"");
+  if (w != std::string::npos) VideoPlane::setWindowForMediaLibrary(payload.substr(w + 12, payload.find('"', w + 12) - (w + 12)));
+  return onSlot(slot, [&] {
+    const Ndl& n = ndl();
+    return n.loadWithOption ? n.loadWithOption(uri.c_str(), payload.c_str()) : n.load(uri.c_str(), nullptr);
+  }, "load");
+}
+
+void releaseSlot(int slot) {
+  if (ndl().unsubscribeEvents) onSlot(slot, [] { return ndl().unsubscribeEvents(); });
+  {
+    std::lock_guard lock(g_listenMutex);
+    if (slot >= 0 && slot < kSlots) g_native[slot] = nullptr;
+  }
+  std::lock_guard lock(g_mutex);
+  if (slot >= 0 && slot < kSlots) g_inUse[slot] = false;
+}
+
 std::vector<std::string> listArg(jsi::Runtime& rt, const jsi::Value* a, size_t c, size_t i) {
   std::vector<std::string> out;
   if (i >= c || !a[i].isObject() || !a[i].getObject(rt).isArray(rt)) return out;
@@ -184,23 +222,7 @@ MediaPlayerModule::MediaPlayerModule(std::shared_ptr<react::CallInvoker> jsInvok
     return jsi::Value(createSlot(strArg(rt, a, c, 0)));
   }};
   methodMap_["load"] = MethodMetadata{3, [](jsi::Runtime& rt, TurboModule&, const jsi::Value* a, size_t c) -> jsi::Value {
-    std::string uri = strArg(rt, a, c, 1), payload = strArg(rt, a, c, 2);
-    // webOS 1's NDL (Stop, no Unload) fetches http: only: give it HTTPS through the loopback bridge
-    if (ndl().stop && !ndl().unload && uri.rfind("https://", 0) == 0) {
-      std::string local = HttpsBridge::localUrl(uri);
-      if (!local.empty()) {
-        std::printf("[media] %s via %s\n", uri.c_str(), local.c_str());
-        uri = local;
-      }
-    }
-    std::printf("[media] load slot %d %s %s\n", int(numArg(a, c, 0)), uri.c_str(), payload.c_str());
-    // the window this player plays in (older NDL may ask SDL again when it loads)
-    auto w = payload.find("\"windowId\":\"");
-    if (w != std::string::npos) VideoPlane::setWindowForMediaLibrary(payload.substr(w + 12, payload.find('"', w + 12) - (w + 12)));
-    return jsi::Value(onSlot(int(numArg(a, c, 0)), [&] { 
-      const Ndl& n = ndl();
-      return n.loadWithOption ? n.loadWithOption(uri.c_str(), payload.c_str()) : n.load(uri.c_str(), nullptr);
-    }, "load"));
+    return jsi::Value(loadSlot(int(numArg(a, c, 0)), strArg(rt, a, c, 1), strArg(rt, a, c, 2)));
   }};
   methodMap_["play"] = MethodMetadata{1, [](jsi::Runtime&, TurboModule&, const jsi::Value* a, size_t c) -> jsi::Value {
     return jsi::Value(onSlot(int(numArg(a, c, 0)), [] { return ndl().play(); }));
@@ -243,17 +265,37 @@ MediaPlayerModule::MediaPlayerModule(std::shared_ptr<react::CallInvoker> jsInvok
   }};
   // Frees the slot. Init is kept (LG's plugin found NDL_MediaQuit unsafe while callbacks run).
   methodMap_["release"] = MethodMetadata{1, [](jsi::Runtime&, TurboModule&, const jsi::Value* a, size_t c) -> jsi::Value {
-    int slot = int(numArg(a, c, 0));
-    if (ndl().unsubscribeEvents) onSlot(slot, [] { return ndl().unsubscribeEvents(); });
-    std::lock_guard lock(g_mutex);
-    if (slot >= 0 && slot < kSlots) g_inUse[slot] = false;
+    releaseSlot(int(numArg(a, c, 0)));
     return jsi::Value::undefined();
   }};
 }
 
+namespace NativeMedia {
+int create(const std::string& windowId, std::function<void(const char*)> onEvent) {
+  // the listener is in place before NDL can send anything for the slot
+  std::lock_guard lock(g_mutex);
+  int slot = createSlot(windowId);
+  if (slot >= 0) {
+    std::lock_guard listen(g_listenMutex);
+    g_native[slot] = std::move(onEvent);
+  }
+  return slot;
+}
+bool load(int slot, const std::string& uri, const std::string& payload) { return loadSlot(slot, uri, payload); }
+bool play(int slot) { return onSlot(slot, [] { return ndl().play(); }, "play"); }
+bool pause(int slot) { return onSlot(slot, [] { return ndl().pause(); }, "pause"); }
+bool seek(int slot, long long ms) { return onSlot(slot, [ms] { return ndl().seekTo(ms); }, "seek"); }
+bool unload(int slot) { return onSlot(slot, [] { return ndl().unload ? ndl().unload() : ndl().stop(); }, "unload"); }
+void release(int slot) { releaseSlot(slot); }
+} // namespace NativeMedia
+
 void releaseAllMedia() {
   const Ndl& n = ndl();
   if (!n.ok) return;
+  {
+    std::lock_guard listen(g_listenMutex);
+    for (auto& l : g_native) l = nullptr;
+  }
   std::lock_guard lock(g_mutex);
   g_emit = nullptr; // JS is going away
   for (int slot = 0; slot < kSlots; ++slot) {

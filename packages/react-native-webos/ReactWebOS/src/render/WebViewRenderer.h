@@ -72,6 +72,7 @@ class WebViewRenderer {
   void hover(facebook::react::Tag tag, float x, float y);
 
   struct View;   // (the .cpp's)
+  struct Player; // a page's <video> or <audio> on one of the TV's players
   struct Font {  // a font handle's face, at a size in CSS pixels
     int face;
     float size;
@@ -89,6 +90,26 @@ class WebViewRenderer {
   void deliver(View& v, const std::string& type, const std::string& json);
   folly::dynamic navState(const View& v) const;
   void close(View& v);
+
+  // media in pages (UI thread)
+  struct MediaCommand; // what a page asks of a player
+  struct Dropped {     // a player left while loading, freed once it has loaded or failed
+    int slot;
+    std::string windowId;
+    std::shared_ptr<void> inbox; // its Player::Inbox
+    double deadline;
+  };
+  void mediaCommand(View& v, const MediaCommand& c);
+  void startPlayer(View& v, Player& pl);
+  void stopPlayer(Player& pl);
+  void report(View& v, const Player& pl);
+  void applyVolume(const Player& pl);
+  bool mediaEvents(View& v, Player& pl);
+  void placeWindow(const Player& pl);
+  void keepAwake(bool playing, double now);
+  std::vector<Dropped> dropped_;
+  double nextAwake_ = 0;
+  std::string screenSaverTimer_; // under fontMutex_
 
   std::string appDir_;
   float pointScale_ = 1;

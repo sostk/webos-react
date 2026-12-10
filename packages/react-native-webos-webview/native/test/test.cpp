@@ -101,6 +101,31 @@ void event(void *, const char *type, const char *json) {
   changed.notify_all();
 }
 
+// media commands the page sent: "load <id> <url> autoplay=<n>", "play <id>", ...
+std::vector<std::string> media_log;
+void media(void *, const rnw_webview_media *m) {
+  static const char *const kNames[] = {"load", "play", "pause", "seek", "volume", "unload"};
+  std::string line = std::string(m->command >= 0 && m->command <= 5 ? kNames[m->command] : "?") + " " + std::to_string(m->id);
+  if (m->command == RNW_WEBVIEW_MEDIA_LOAD)
+    line += std::string(" ") + m->url + " autoplay=" + std::to_string(m->autoplay) + " video=" + std::to_string(m->video) +
+            (std::strstr(m->headers, "Referer: ") ? " referer" : "");
+  std::lock_guard<std::mutex> lock(mutex);
+  media_log.push_back(line);
+  changed.notify_all();
+}
+// waits for a media command starting with `prefix`; its player id in *id
+bool wait_media(const std::string &prefix, int *id = nullptr) {
+  std::unique_lock<std::mutex> lock(mutex);
+  return changed.wait_for(lock, std::chrono::seconds(10), [&] {
+    for (auto &l : media_log)
+      if (l.rfind(prefix, 0) == 0) {
+        if (id) *id = std::atoi(l.c_str() + l.find(' ') + 1);
+        return true;
+      }
+    return false;
+  });
+}
+
 // waits for an event of this type whose JSON contains `has`
 bool wait_event(const char *type, const std::string &has, std::string *json = nullptr) {
   std::unique_lock<std::mutex> lock(mutex);
@@ -137,7 +162,7 @@ int main(int argc, char **argv) {
   const std::string server = argc > 1 ? argv[1] : "";
   const rnw_webview_api *api = rnw_webview_engine();
   check(api != nullptr && api->abi == RNW_WEBVIEW_ABI, "the library's ABI");
-  rnw_webview_host host{nullptr, font_open, font_width, image_decode, invalidate, event, nullptr, idna_to_ascii, http};
+  rnw_webview_host host{nullptr, font_open, font_width, image_decode, invalidate, event, nullptr, idna_to_ascii, http, media};
   rnw_webview_config config{nullptr, "", 640, 360, 1, 1, nullptr};
   rnw_webview *page = api->create(&host, &config);
   check(page != nullptr, "create");
@@ -220,6 +245,60 @@ int main(int argc, char **argv) {
   api->evaluate(page, "document.title", 12);
   check(wait_event("evaluated", "\"result\":\"Test page\""), "back: its own markup, not a fetch of its URL");
 
+  // reload, by the app and by the page: the app's markup again (not a fetch of its base URL), no history
+  { std::lock_guard<std::mutex> lock(mutex); events.clear(); }
+  api->reload(page);
+  check(wait_event("loadEnd", "example.test/page"), "reload: loaded again");
+  api->evaluate(page, "document.title + ' ' + history.length", 13);
+  check(wait_event("evaluated", "\"result\":\"Test page"), "reload: the app's markup again");
+  { std::lock_guard<std::mutex> lock(mutex); events.clear(); }
+  api->evaluate(page, "location.reload()", 0);
+  check(wait_event("loadEnd", "example.test/page"), "location.reload(): loaded again");
+  api->evaluate(page, "document.title", 14);
+  check(wait_event("evaluated", "\"result\":\"Test page\""), "location.reload(): the app's markup again");
+
+  // <video controls>: focused by the remote, OK plays it (the runtime's player loads it), the player's
+  // state reaches the page as its events, OK again pauses; its picture's place is in the display list
+  {
+    { std::lock_guard<std::mutex> lock(mutex); events.clear(); media_log.clear(); }
+    api->load_html(page, R"HTML(<body style="margin:0"><video id="v" controls src="clip.m3u8" style="width:320px;height:180px"></video>
+<script>const v = document.getElementById('v'); for (const t of ['playing', 'pause', 'timeupdate']) v.addEventListener(t, () => ReactNativeWebView.postMessage('video ' + t + ' ' + v.currentTime));</script>)HTML",
+                   "https://media.test/watch");
+    check(wait_event("loadEnd", "media.test"), "media page loaded");
+    bool shown = false;
+    for (int i = 0; i < 50 && !shown; ++i) {
+      if (const rnw_webview_frame *f = api->acquire(page)) {
+        for (size_t k = 0; k < f->count; ++k)
+          if (f->ops[k].kind == RNW_WEBVIEW_VIDEO && f->ops[k].box.w == 320) shown = true;
+        api->release(page, f);
+      }
+      if (!shown) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    check(shown, "the video's place in the display list (op VIDEO, with an id)");
+    int entered = 0;  // the focus list follows layout a moment later
+    for (int i = 0; i < 30 && !entered; ++i) {
+      entered = api->enter(page, 1);
+      if (!entered) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    check(entered == 1, "the video with controls takes the remote's focus");
+    int id = 0;
+    check(wait_media("load ", &id) && wait_media("load " + std::to_string(id) + " https://media.test/clip.m3u8 autoplay=0 video=1 referer"),
+          "the video's source, to the runtime's player, with the page's Referer");
+    api->activate(page);
+    check(wait_media("play " + std::to_string(id)), "OK on the video: play");
+    rnw_webview_media_state st{RNW_WEBVIEW_MEDIA_PLAYING, 1.5, 60, 1280, 720, 0, nullptr};
+    api->media_state(page, id, &st);
+    check(wait_event("message", "video playing"), "the player's state: playing, to the page");
+    check(wait_event("message", "video timeupdate 1.5"), "the player's position, to the page");
+    api->activate(page);
+    check(wait_media("pause " + std::to_string(id)), "OK again: pause");
+    st.phase = RNW_WEBVIEW_MEDIA_PAUSED;
+    api->media_state(page, id, &st);
+    check(wait_event("message", "video pause"), "paused, to the page");
+    api->load_html(page, "<p>gone</p>", "https://media.test/next");
+    check(wait_media("unload " + std::to_string(id)), "a new document unloads the page's player");
+  }
+
   // over HTTP (server.py): a cookie set by a redirect, sent back, readable by the page; a form POST
   // with the cookie, and the GET after its 303
   if (!server.empty()) {
@@ -232,6 +311,8 @@ int main(int argc, char **argv) {
 
   if (failures)
     for (auto &[t, j] : events) std::printf("  event %s %s\n", t.c_str(), j.substr(0, 160).c_str());
+  if (failures)
+    for (auto &l : media_log) std::printf("  media %s\n", l.c_str());
   api->destroy(page);
   std::printf("%s\n", failures ? "FAILED" : "all passed");
   return failures ? 1 : 0;
