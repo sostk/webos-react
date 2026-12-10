@@ -138,7 +138,19 @@ void setDuration(rnw_msp* p, double seconds) { p->source->setDuration(seconds); 
 void endOfStream(rnw_msp* p, int ended) { p->source->setEnded(ended != 0); }
 void play(rnw_msp* p) { p->player->play(); }
 void pause(rnw_msp* p) { p->player->pause(); }
-void seek(rnw_msp* p, double seconds) { p->player->seek(int64_t(seconds * 1e6)); }
+// A step forward of under half a second from where it is (hls.js steps over a small gap at the start
+// this way) is played through, as browsers do: moving the TV's decoder there, from the key picture it
+// has just shown, leaves it showing nothing.
+void seek(rnw_msp* p, double seconds) {
+  const int64_t to = int64_t(seconds * 1e6);
+  const Player::Status s = p->player->status();
+  const bool settled = s.state == direct::State::Ready || s.state == direct::State::Playing || s.state == direct::State::Paused;
+  if (settled && s.position != direct::kNone && to >= s.position && to - s.position < 500000) {
+    std::printf("[direct] MediaSource: %.3f s is played through to, from %.3f s\n", seconds, s.position / 1e6);
+    return;
+  }
+  p->player->seek(to);
+}
 void setSpeed(rnw_msp* p, double rate) { p->player->setSpeed(rate); }
 void setArea(rnw_msp* p, int x, int y, int w, int h) { p->player->setArea(x, y, w, h); }
 
