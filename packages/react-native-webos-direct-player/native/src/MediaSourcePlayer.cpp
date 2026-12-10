@@ -7,9 +7,11 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 #include "Mse.h"
 #include "Player.h"
@@ -24,35 +26,82 @@ struct rnw_msp {
 
 namespace {
 
-// "video/mp4; codecs=\"avc1.640028, mp4a.40.2\"": a container the demuxer reads, and codecs the TV
-// decodes (or, for sound, that are converted for it)
+// "video/mp4; codecs=\"avc1.640028, mp4a.40.2\"; width=3840; height=2160; framerate=60": a container the
+// demuxer reads, codecs the TV decodes (or, for sound, that are converted for it), and a picture no
+// larger than the TV decodes. Pages probe with impossible values (width=99999, eotf=catavision,
+// experimental=invalid; YouTube does) to learn whether the answer means anything: those are no.
+std::string trimmed(std::string v) {
+  v.erase(std::remove(v.begin(), v.end(), '"'), v.end());
+  v.erase(0, v.find_first_not_of(" \t"));
+  v.erase(v.find_last_not_of(" \t") + 1);
+  return v;
+}
+bool number(const std::string& v, double& out) {
+  char* end = nullptr;
+  out = std::strtod(v.c_str(), &end);
+  return !v.empty() && end && !*end && out >= 0;
+}
+
 int supported(const char* mime) {
   if (!mime) return 0;
   std::string m(mime);
   for (char& c : m) c = char(std::tolower(static_cast<unsigned char>(c)));
-  const std::string type = m.substr(0, m.find(';'));
+  // the type, then "key=value" parameters; codecs= holds a quoted list with commas
+  std::vector<std::pair<std::string, std::string>> params;
+  const std::string type = trimmed(m.substr(0, m.find(';')));
+  for (size_t at = m.find(';'); at != std::string::npos;) {
+    size_t eq = m.find('=', at + 1);
+    if (eq == std::string::npos) break;
+    std::string key = trimmed(m.substr(at + 1, eq - at - 1));
+    size_t end = eq + 1;
+    while (end < m.size() && m[end] == ' ') end++;
+    if (end < m.size() && m[end] == '"') end = m.find('"', end + 1);
+    end = m.find(';', end == std::string::npos ? m.size() : end);
+    params.emplace_back(key, trimmed(m.substr(eq + 1, end == std::string::npos ? std::string::npos : end - eq - 1)));
+    at = end;
+  }
   const bool mp4 = type == "video/mp4" || type == "audio/mp4";
   const bool webm = type == "video/webm" || type == "audio/webm";
   if (!mp4 && !webm) return 0;
-  const size_t at = m.find("codecs=");
-  if (at == std::string::npos) return 1;
-  std::string list = m.substr(at + 7);
-  list.erase(std::remove(list.begin(), list.end(), '"'), list.end());
-  size_t from = 0;
-  while (from < list.size()) {
-    size_t end = list.find(',', from);
-    if (end == std::string::npos) end = list.size();
-    std::string c = list.substr(from, end - from);
-    c.erase(0, c.find_first_not_of(' '));
-    c = c.substr(0, c.find_first_of(" ;"));
-    from = end + 1;
-    auto is = [&](const char* p) { return c.rfind(p, 0) == 0; };
-    if (is("avc1") || is("avc3")) { if (!direct::Decoder::decodes("H264")) return 0; }
-    else if (is("hvc1") || is("hev1")) { if (!direct::Decoder::decodes("H265")) return 0; }
-    else if (is("vp09") || c == "vp9" || is("vp9.")) { if (!direct::Decoder::decodes("VP9")) return 0; }
-    else if (is("av01")) { if (!direct::Decoder::decodes("AV1")) return 0; }
-    else if (is("mp4a") || c == "opus" || c == "vorbis" || is("ac-3") || is("ec-3") || c == "flac") {}
-    else return 0;
+
+  std::string video; // LG's name for the picture's codec, if any
+  for (auto& [key, list] : params) {
+    if (key != "codecs") continue;
+    size_t from = 0;
+    while (from < list.size()) {
+      size_t end = list.find(',', from);
+      if (end == std::string::npos) end = list.size();
+      std::string c = trimmed(list.substr(from, end - from));
+      from = end + 1;
+      auto is = [&](const char* p) { return c.rfind(p, 0) == 0; };
+      const char* v = is("avc1") || is("avc3") ? "H264" : is("hvc1") || is("hev1") ? "H265"
+                    : is("vp09") || c == "vp9" || is("vp9.") || c == "vp8" ? "VP9" : is("av01") ? "AV1" : nullptr;
+      if (v) {
+        if (c == "vp8" || !direct::Decoder::decodes(v)) return 0;
+        video = v;
+      } else if (!(is("mp4a") || c == "opus" || c == "vorbis" || is("ac-3") || is("ec-3") || c == "flac")) {
+        return 0;
+      }
+    }
+  }
+  int maxW = 0, maxH = 0, maxRate = 0;
+  if (type.rfind("video/", 0) == 0) direct::Decoder::largest(video.empty() ? "H264" : video.c_str(), maxW, maxH, maxRate);
+  for (auto& [key, value] : params) {
+    double n = 0;
+    if (key == "codecs") continue;
+    if (key == "width" || key == "height" || key == "framerate" || key == "bitrate") {
+      if (!number(value, n)) return 0;
+      if (maxW && key == "width" && n > maxW) return 0;
+      if (maxH && key == "height" && n > maxH) return 0;
+      if (maxRate && key == "framerate" && n > maxRate) return 0;
+      if (key == "bitrate" && n > 200e6) return 0;
+    } else if (key == "eotf") {
+      if (value != "bt709" && value != "smpte2084" && value != "arib-std-b67") return 0;
+    } else if (key == "experimental") {
+      if (value != "allowed") return 0;
+    } else if (key == "channels") {
+      if (!number(value, n) || n > 8) return 0;
+    } // others (tunnelmode, decode-to-texture, ...) are left alone, as browsers do
   }
   return 1;
 }

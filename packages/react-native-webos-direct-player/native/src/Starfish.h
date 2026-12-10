@@ -27,6 +27,8 @@ class Decoder {
   static bool needsWindow();        // webOS 5+
   static bool dolbyVision();        // webOS 4+, if the TV has it
   static bool decodes(const char* codec); // LG's name
+  // the largest picture and frame rate the TV decodes in that codec (rate 0: not said)
+  static void largest(const char* codec, int& width, int& height, int& rate);
 
   bool load(const Format&, std::string& error);
   void unload();

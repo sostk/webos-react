@@ -270,6 +270,16 @@ bool Decoder::decodes(const char* codec) {
   return lib().largest && (!std::strcmp(codec, "VP9") || !std::strcmp(codec, "AV1")) && lib().largest(codec, &w, &h, &rate) && w >= 1920;
 }
 
+void Decoder::largest(const char* codec, int& width, int& height, int& rate) {
+  // asked of the TV where it says (later ones); else UHD at 60, or full HD before webOS 3
+  width = lib().load4 ? 3840 : 1920, height = lib().load4 ? 2160 : 1080, rate = 60;
+  int w = 0, h = 0, r = 0;
+  if (lib().largest && lib().largest(codec, &w, &h, &r) && w >= 1280 && h >= 720) {
+    width = w, height = h;
+    rate = r >= 24 && r <= 240 ? r : 60;
+  }
+}
+
 bool Decoder::load(const Format& format, std::string& error) {
   unload();
   if (!(error = lib().problem).empty()) return false;
