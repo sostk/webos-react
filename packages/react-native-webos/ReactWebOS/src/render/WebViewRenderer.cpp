@@ -350,6 +350,11 @@ static long hostHttp(void*, const rnw_webview_request* r, char* error, size_t er
   const CURLcode rc = api.easy_perform(e);
   if (rc == CURLE_OK) api.easy_getinfo(e, CURLINFO_RESPONSE_CODE, &status);
   else std::snprintf(error, errorSize, "%s", api.easy_strerror(rc));
+  if (status >= 400 || rc != CURLE_OK) { // what a page failed to load, in the log (not its query: tokens)
+    const std::string url = r->url;
+    std::fprintf(stderr, "[webview] %s %s: %s\n", r->method, url.substr(0, url.find('?')).c_str(),
+                 rc == CURLE_OK ? std::to_string(status).c_str() : error);
+  }
   api.easy_setopt(e, CURLOPT_HTTPHEADER, static_cast<curl_slist*>(nullptr));
   api.slist_free_all(headers);
   if (api.easy_reset) reused = e;
