@@ -747,7 +747,8 @@ export default function App({launchParams = {}}) {
               : /^index:/.test(launchParams.textTrack ?? '') ? {type: 'index', value: Number(launchParams.textTrack.slice(6))}
               : launchParams.textTrack ? {type: 'language', value: launchParams.textTrack} : undefined}
             onTextTracks={e => console.log('video textTracks', JSON.stringify(e.textTracks))}
-            onTextTrackDataChanged={e => console.log('video subtitle', JSON.stringify(e.subtitleTracks))}
+            subtitleDelay={launchParams.subtitleDelay} // {"subtitleDelay": ms}: the subtitles later (earlier if negative)
+            onTextTrackDataChanged={e => console.log('video subtitle', videoTime.current?.toFixed(2), JSON.stringify(e.subtitleTracks))}
             onLoad={e => {
               console.log('video load', JSON.stringify(e));
               setVideoStatus(`loaded ${e.duration.toFixed(1)}s`);
