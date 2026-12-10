@@ -3,9 +3,11 @@
 // top edge focus goes up to the bar. {"url": "..."} loads that page instead of the built-in one;
 // {"page": "video"} a page with media: an MP4 with controls (OK plays and pauses it), an HLS stream with
 // a poster that its own button plays, and an <audio controls>; their events shown in the bar.
+// {"page": "players"}: web players (webPlayers.js), a menu of them; {"player": key} opens one.
 import React, {useRef, useState} from 'react';
 import {Pressable, Text, View} from 'react-native';
 import {WebView} from 'react-native-webview';
+import {PLAYERS, PLAYERS_MENU, PROBE} from './webPlayers';
 
 const PAGE = `<!doctype html><html><head><title>WebView test</title>
 <style>
@@ -124,19 +126,36 @@ export default function WebViewScreen({launchParams: params}) {
   const web = useRef(null);
   const [nav, setNav] = useState({url: '', title: '', loading: true, canGoBack: false});
   const [message, setMessage] = useState('');
-  const source = params?.url ? {uri: params.url}
+  // {"player": key} or the players menu (webPlayers.js): a page with the probe in it
+  const [player, setPlayer] = useState(params?.player ?? null);
+  const players = player !== null || params?.page === 'players';
+  const entry = player !== null ? PLAYERS[player] : null;
+  const source = entry ? (entry.url ? {uri: entry.url} : {html: entry.html, baseUrl: 'https://players.test/'})
+    : params?.page === 'players' ? {html: PLAYERS_MENU, baseUrl: 'https://players.test/'}
+    : params?.url ? {uri: params.url}
     : {html: params?.page === 'video' ? VIDEO_PAGE : params?.page === 'mse' ? MSE_PAGE : PAGE, baseUrl: 'https://example.com/'};
+  const onMessage = e => {
+    const data = e.nativeEvent.data;
+    if (players && data.startsWith('open ')) return setPlayer(data.slice(5));
+    if (players && data.startsWith('probe ')) {
+      console.log('[player-probe]', player ?? 'menu', data.slice(6));
+      if (/^(error|rejection|video (playing|error)|addSourceBuffer threw)/.test(data.slice(6))) setMessage(data.slice(6));
+      return;
+    }
+    setMessage(data);
+  };
   return (
     <View style={{flex: 1, backgroundColor: '#111'}}>
       <View style={{flexDirection: 'row', alignItems: 'center', padding: 16}}>
-        <Button title="Back" onPress={() => web.current?.goBack()} />
+        <Button title="Back" onPress={() => (player !== null && params?.page === 'players' ? setPlayer(null) : web.current?.goBack())} />
         <Button title="Reload" onPress={() => web.current?.reload()} />
         <Text style={{color: '#ccc', fontSize: 22, flex: 1}} numberOfLines={1}>
           {nav.loading ? 'Loading… ' : ''}{nav.title || nav.url}{message ? `   ·   ${message}` : ''}
         </Text>
       </View>
-      <WebView ref={web} source={source} containerStyle={{marginHorizontal: 16, marginBottom: 16}}
-               onNavigationStateChange={setNav} onMessage={e => setMessage(e.nativeEvent.data)}
+      <WebView ref={web} key={player ?? 'page'} source={source} containerStyle={{marginHorizontal: 16, marginBottom: 16}}
+               injectedJavaScriptBeforeContentLoaded={players ? PROBE : undefined}
+               onNavigationStateChange={setNav} onMessage={onMessage}
                onError={e => setMessage(`error: ${e.nativeEvent.description}`)} />
     </View>
   );
