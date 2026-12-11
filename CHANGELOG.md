@@ -4,6 +4,15 @@ All notable changes to the published packages (`react-native-webos-core`, `@reac
 `@react-native-webos/template`). The project follows [semantic versioning](https://semver.org);
 before 1.0, a minor version may change APIs.
 
+## 0.2.1
+
+- AsyncStorage works on webOS 1 and 2: their DB8 is `com.palm.db` (`com.webos.service.db` came with
+  webOS 3), so apps there lost what they saved on every launch.
+- `<Image>`: what is on screen is no longer freed to keep under the texture budget (it loaded again,
+  in a loop); the budget is right on TVs with 4 GB of RAM or more (they got the 32 MB minimum).
+- WebView: images under an element's opacity are drawn with it; failed requests are in the log
+  (status, and the URL without its query).
+
 ## 0.2.0
 
 - react-native-webview: web pages with `@react-native-webos/webview`, which the CLI adds in its place.

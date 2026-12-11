@@ -1,6 +1,6 @@
 {
   "name": "@react-native-webos/cli",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "React Native CLI commands for LG webOS (run-webos, dev-webos, log-webos, ...)",
   "keywords": [
     "react-native",
@@ -30,7 +30,7 @@
     "react-native-webos": "bin.js"
   },
   "dependencies": {
-    "@react-native-webos/template": "0.2.0"
+    "@react-native-webos/template": "0.2.1"
   },
   "publishConfig": {
     "access": "public"
