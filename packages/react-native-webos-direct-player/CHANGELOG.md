@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1
+
+- Resuming and seeking work on servers that send the whole file for `bytes=0-` but take other ranges,
+  saying `Accept-Ranges: bytes` (Cloudflare does, for URLs ending in `.mkv`): it read from the start.
+- `isTypeSupported` checks size, frame rate, bitrate and the probe's values against the TV's limits.
+- MediaSource: steps forward of under half a second are played through, not sought.
+
 ## 0.2.0
 
 - Plays web pages' MediaSource for `@react-native-webos/webview` (`rnw_media_source_player()`, in
