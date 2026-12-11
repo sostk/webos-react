@@ -237,6 +237,10 @@ void HttpFile::download(int64_t at) {
         t.file->size_ = std::strtoll(s.c_str() + slash + 1, nullptr, 10);
         t.file->ranges_ = true;
       }
+    } else if (strncasecmp(s.c_str(), "accept-ranges:", 14) == 0 && s.find("bytes", 14) != std::string::npos) {
+      // a whole file can come back for "bytes=0-" (Cloudflare does) and still take ranges
+      std::lock_guard lock(t.file->mutex_);
+      t.file->ranges_ = true;
     }
     return a * b;
   }));
