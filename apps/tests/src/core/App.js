@@ -646,6 +646,7 @@ export default function App({launchParams = {}}) {
   useLifecycleLog(); // {"storage": true}: AsyncStorage checks in the log
   useKeepAwake('launch-param', {isEnabled: !!launchParams.keepAwake}); // {"keepAwake": true}: hold off the screensaver
   if (launchParams.crash === 'render') return <ThrowOnRender />;
+  if (launchParams.screen === 'imageclip') { const ImageClipScreen = require('./ImageClipScreen').default; return <ImageClipScreen />; }
   if (launchParams.screen === 'bidi') return <BidiScreen />;
   if (launchParams.screen === 'focus') return <FocusScreen />;
   if (launchParams.screen === 'fonts') return <FontsScreen />;

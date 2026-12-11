@@ -25,6 +25,7 @@ export const SECTIONS = [
     screen('components', 'Components', 'Modal, spinner, switch, shadows, gradients'),
     screen('effects', 'Effects', 'Filters, elevation, background patterns'),
     screen('blur', 'Blur', 'Blur filter, shadows by height'),
+    screen('imageclip', 'Images in rounded clips', 'HTTPS and data: images, plain and clipped'),
     screen('textshadow', 'Text shadow', 'Text shadows and drop shadows'),
     screen('fonts', 'Fonts', "The app's own fonts"),
     screen('bidi', 'Right-to-left text', 'Arabic, Hebrew, mixed'),
