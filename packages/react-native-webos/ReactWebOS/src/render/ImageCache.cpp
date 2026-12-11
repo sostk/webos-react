@@ -29,7 +29,7 @@ static bool covers(int aw, int ah, int bw, int bh) {
   return bw <= aw && bh <= ah;
 }
 
-const ImageTexture& ImageCache::get(const std::string& uri, int boxW, int boxH) {
+const ImageTexture& ImageCache::get(const std::string& uri, int boxW, int boxH, bool shown) {
   if (boxW > 0) { // headroom (a focused card zooms ~10%), rounded so small changes reuse the load
     boxW = (boxW * 5 / 4 + 63) / 64 * 64;
     boxH = (boxH * 5 / 4 + 63) / 64 * 64;
@@ -48,6 +48,7 @@ const ImageTexture& ImageCache::get(const std::string& uri, int boxW, int boxH) 
     e.reloading = true;
     startLoad(uri, e);
   }
+  if (shown) it->second.usedPass = pass_;
   if (auto p = lruPos_.find(uri); p != lruPos_.end()) lru_.erase(p->second);
   lru_.push_front(uri);
   lruPos_[uri] = lru_.begin();
@@ -237,11 +238,14 @@ bool ImageCache::uploadReady() {
   return !batch.empty();
 }
 
+// Images on screen (drawn in the last pass) and loads in flight stay, even over budget: dropping
+// one that is shown only loads it again on the next paint (from the network), over and over, while
+// its box stays empty. That happened under memory pressure, where the budget is a quarter or less.
 void ImageCache::trim(size_t budget) {
-  while (bytes_ > budget && lru_.size() > 1) {
-    const std::string uri = lru_.back();
-    auto it = entries_.find(uri);
-    if (it != entries_.end() && it->second.state == ImageTexture::State::Loading) break; // keep in-flight
+  for (auto pos = lru_.end(); bytes_ > budget && pos != lru_.begin();) {
+    --pos;
+    auto it = entries_.find(*pos);
+    if (it != entries_.end() && (it->second.usedPass == pass_ || it->second.state == ImageTexture::State::Loading)) continue;
     if (it != entries_.end()) {
       if (it->second.texture) {
         glDeleteTextures(1, &it->second.texture);
@@ -249,8 +253,13 @@ void ImageCache::trim(size_t budget) {
       }
       entries_.erase(it);
     }
-    lruPos_.erase(uri);
-    lru_.pop_back();
+    lruPos_.erase(*pos);
+    pos = lru_.erase(pos);
+  }
+  if ((bytes_ > budget) != overLogged_) { // once each way: what the screen holds beyond the budget
+    overLogged_ = bytes_ > budget;
+    std::printf("[images] %s: %zu MB of textures, budget %zu MB\n", overLogged_ ? "on screen past the budget" : "back within the budget",
+                bytes_ >> 20, budget >> 20);
   }
 }
 

@@ -419,6 +419,7 @@ bool GLMountingManager::render(int fbWidth, int fbHeight, float scale) {
   fbWidth_ = fbWidth;
   fbHeight_ = fbHeight;
   cullCount_ = 0;
+  images_.beginPass();
   if (++frameNo_ % 600 == 0) // drop layouts of Text views not painted for ~600 frames
     for (auto it = layouts_.begin(); it != layouts_.end();)
       it = frameNo_ - it->second.usedFrame > 600 ? layouts_.erase(it) : std::next(it);
@@ -649,7 +650,7 @@ void GLMountingManager::paint(const ViewTree& tree, const HostView& node, const 
       if (std::strcmp(sv.componentName, "Image") == 0 && !outsideClip(model, box.width, box.height, float(fbWidth_))) {
         const auto& ip = static_cast<const ImageProps&>(*sv.props);
         if (!ip.sources.empty() && !ip.sources.front().uri.empty())
-          images_.get(ip.sources.front().uri, imageBoxW(sv, model, ip, scale), imageBoxH(sv, model, ip, scale));
+          images_.get(ip.sources.front().uri, imageBoxW(sv, model, ip, scale), imageBoxH(sv, model, ip, scale), false);
       }
       if (clips || node.children.empty()) return;
     }
