@@ -366,7 +366,7 @@ size_t GLMountingManager::imageBudget() {
       if (std::fscanf(f, "MemTotal: %zu kB", &kb) != 1) kb = 0;
       std::fclose(f);
     }
-    size_t b = kb ? (kb << 10) / 32 : size_t(64) << 20;
+    size_t b = kb ? kb * (1024 / 32) : size_t(64) << 20; // RAM / 32 (not in bytes first: 4 GB overflows 32 bits)
     b = std::clamp(b, size_t(32) << 20, size_t(96) << 20);
     std::printf("[images] texture budget %zu MB (RAM %zu MB)\n", b >> 20, kb >> 10);
     return b;
