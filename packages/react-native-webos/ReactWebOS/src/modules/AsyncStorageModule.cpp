@@ -8,6 +8,7 @@
 #include <folly/json.h>
 #include <jsi/jsi.h>
 
+#include <atomic>
 #include <cstdio>
 #include <deque>
 #include <functional>
@@ -22,7 +23,10 @@ using namespace facebook;
 namespace rnwebos {
 namespace {
 
+// DB8's name since webOS 3; webOS 1 and 2 have only the old one
 const std::string kDbUri = "luna://com.webos.service.db/";
+const std::string kPalmDbUri = "luna://com.palm.db/";
+std::atomic<bool> palmDb{false}; // com.webos.service.db was found missing
 const std::string kLegacyDb = "\x01legacy"; // the v2 store (v3: legacy_*)
 constexpr char kSeparator = '\x1f';          // k = db + separator + key (one indexed lookup)
 constexpr size_t kChunk = 100;
@@ -179,22 +183,30 @@ class Store {
   // One DB8 call; `done` runs on the JS thread with the reply, or an error.
   void call(const std::string& method, const folly::dynamic& params,
             std::function<void(const folly::dynamic&, const std::string&)> done) {
-    auto invoker = invoker_;
-    auto shared = std::make_shared<decltype(done)>(std::move(done));
-    bool sent = lunaCall(kDbUri + method, folly::toJson(params), [invoker, shared](std::string reply) {
-      invoker->invokeAsync([shared, reply = std::move(reply)](jsi::Runtime&) {
+    send(invoker_, method, folly::toJson(params), std::make_shared<std::function<void(const folly::dynamic&, const std::string&)>>(std::move(done)));
+  }
+
+  static void send(std::shared_ptr<react::CallInvoker> invoker, const std::string& method, const std::string& params,
+                   std::shared_ptr<std::function<void(const folly::dynamic&, const std::string&)>> done) {
+    const bool palm = palmDb;
+    bool sent = lunaCall((palm ? kPalmDbUri : kDbUri) + method, params, [invoker, method, params, done, palm](std::string reply) {
+      invoker->invokeAsync([invoker, method, params, done, palm, reply = std::move(reply)](jsi::Runtime&) {
         folly::dynamic r;
         try {
           r = folly::parseJson(reply);
         } catch (...) {
-          return (*shared)(nullptr, "DB8: unreadable reply");
+          return (*done)(nullptr, "DB8: unreadable reply");
         }
         bool ok = r.isObject() && r.getDefault("returnValue", false) == true;
-        (*shared)(r, ok ? std::string() : db8Error(r));
+        if (!ok && !palm && db8Error(r).find("Service does not exist") != std::string::npos) {
+          if (!palmDb.exchange(true)) std::printf("[storage] no com.webos.service.db: com.palm.db is used\n");
+          return send(invoker, method, params, done);
+        }
+        (*done)(r, ok ? std::string() : db8Error(r));
       });
     });
     if (!sent)
-      invoker->invokeAsync([shared](jsi::Runtime&) { (*shared)(nullptr, "DB8: the service bus is unavailable"); });
+      invoker->invokeAsync([done](jsi::Runtime&) { (*done)(nullptr, "DB8: the service bus is unavailable"); });
   }
 
   void ensureKind(Done done) {
