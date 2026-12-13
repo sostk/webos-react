@@ -7,7 +7,7 @@ litehtml), built small for this package: its fonts, images, network and internat
 come from the react-native-webos runtime ([patches](patches/README.md)). It is not a full browser.
 
 ```sh
-npm install @react-native-webos/webview react-native-webview
+npm install @react-native-webos/webview @react-native-webos/direct-player react-native-webview
 ```
 
 Keep importing `react-native-webview`: react-native-webos's Metro config gives webOS builds this
@@ -49,7 +49,7 @@ the page plays the element, so a page may hold more videos than the TV has playe
 before webOS 5).
 
 MediaSource, for players that fetch and append their own segments (YouTube's, dash.js, hls.js,
-Shaka): offered when the app also has `@react-native-webos/direct-player`, which plays them on the
+Shaka): offered by `@react-native-webos/direct-player` (a peer dependency of this package), which plays them on the
 TV's decoders in the element's place. Without it `MediaSource` is not defined, and such players fall
 back to giving the element their stream's URL where they can. `isTypeSupported` says yes to MP4 and
 WebM with the codecs the direct player plays on that TV; so far it is tested with MP4 (H.264 and AAC)

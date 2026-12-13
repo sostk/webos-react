@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- `@react-native-webos/direct-player` (0.2.1 or later) is a peer dependency, so npm installs it with
+  this package: pages' MediaSource players (YouTube, hls.js, dash.js, Shaka) need it.
+
 ## 0.2.0
 
 For react-native-webos-core 0.2.1 and later (images drawn under their element's opacity, failed
