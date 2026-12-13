@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.0
+
+For react-native-webos-core 0.2.1 and later (images drawn under their element's opacity, failed
+requests in the log). Lightwebview 7ad1f04 → 37c3a9c.
+
+- Pages: Web Workers, `structuredClone`, `Intl` (English), XML `DOMParser`, an in-memory IndexedDB,
+  `NodeList` and window `error` events; gradients drawn under the element's opacity; a frame's page
+  draws nothing outside the frame's box.
+- MediaSource: `timestampOffset` on fMP4, more than 64 cues, the EME interfaces (no DRM yet), and
+  MediaSource attached by a `<source>` element and `load()` (Shaka Player, dash.js).
+- srcdoc and `about:blank` frames send their parent's URL as Referer (YouTube embeds nested in one).
+- 37c3a9c's network changes (libcurl.so.5, OpenSSL 1.0 locks) are the engine's own HTTP, which this
+  package's build leaves out: pages here go through react-native-webos's HTTP, which already has both.
+
 ## 0.1.0
 
 The first release: react-native-webview for react-native-webos 0.2.0 and later, on Lightwebview.

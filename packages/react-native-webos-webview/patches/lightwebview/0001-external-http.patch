@@ -1,16 +1,16 @@
 diff --git a/src/net.cpp b/src/net.cpp
-index e285ea8..c6d009e 100644
+index 6896d0b..fe7b1bb 100644
 --- a/src/net.cpp
 +++ b/src/net.cpp
-@@ -13,6 +13,7 @@ namespace lwv {
+@@ -17,6 +17,7 @@ namespace lwv {
  
  namespace {
  
 +#ifndef LWV_EXTERNAL_HTTP
- struct CurlApi {
-     CURLcode (*global_init)(long);
-     CURL *(*easy_init)();
-@@ -62,6 +63,12 @@ int on_progress(void *ud, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
+ // OpenSSL before 1.1 is thread-safe only once the application installs locking callbacks, and
+ // libcurl does not install them. webOS 1 to 5 ship OpenSSL 1.0, so requests on several threads at
+ // once could corrupt its state there. Finds the libcrypto the TV's libcurl loaded and, if it has the
+@@ -108,6 +109,12 @@ int on_progress(void *ud, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
      return cancel->load() ? 1 : 0;
  }
  
@@ -23,7 +23,7 @@ index e285ea8..c6d009e 100644
  std::string lower(std::string s) {
      std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
      return s;
-@@ -72,11 +79,6 @@ std::string trim(const std::string &s) {
+@@ -118,11 +125,6 @@ std::string trim(const std::string &s) {
      return b == std::string::npos ? std::string() : s.substr(b, e - b + 1);
  }
  
@@ -35,7 +35,7 @@ index e285ea8..c6d009e 100644
  struct HeaderSink {
      HttpResponse *response;
      CookieJar *jar;
-@@ -312,11 +314,15 @@ std::string CookieJar::header_for(const std::string &url, bool for_script) const
+@@ -358,11 +360,15 @@ std::string CookieJar::header_for(const std::string &url, bool for_script) const
      return out;
  }
  
@@ -51,7 +51,7 @@ index e285ea8..c6d009e 100644
  
  namespace {
  
-@@ -339,6 +345,16 @@ std::string resolve_location(const std::string &location, const std::string &bas
+@@ -385,6 +391,16 @@ std::string resolve_location(const std::string &location, const std::string &bas
  HttpResponse transfer(const HttpRequest &request, CookieJar *jar, const std::string &user_agent) {
      HttpResponse r;
      r.url = request.url;
@@ -68,7 +68,7 @@ index e285ea8..c6d009e 100644
      const CurlApi &api = curl_api();
      if (!api.ok) {
          r.error = api.error;
-@@ -381,6 +397,7 @@ HttpResponse transfer(const HttpRequest &request, CookieJar *jar, const std::str
+@@ -427,6 +443,7 @@ HttpResponse transfer(const HttpRequest &request, CookieJar *jar, const std::str
      api.easy_cleanup(c);
      api.slist_free_all(headers);
      return r;
