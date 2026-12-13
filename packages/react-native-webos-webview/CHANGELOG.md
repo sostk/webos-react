@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.3
+
+Lightwebview 777bb68 → 463def5: what Next.js and React sites need, each of which threw and stopped the
+page's script before.
+
+- `<style>` elements have real style sheets: `insertRule` and `deleteRule` write into them, so
+  CSS-in-JS libraries (Stitches, Emotion, styled-components) style the page; `@media` rules have their
+  own `cssRules`; `document.styleSheets`.
+- `ResizeObserver` entries have `contentBoxSize`, `borderBoxSize` and `devicePixelContentBoxSize`;
+  `DOMRect` and `DOMRectReadOnly`.
+- `removeAttributeNode` and `setAttributeNode` (React's hydration).
+- `Intl.DisplayNames` (English names) and `Intl.Segmenter`.
+- Selectors: `:focus`, `:focus-within` and `:focus-visible` match the focused element, `:scope` the
+  element asked, `:lang()` and `:dir()` by attribute; `:visited`, `:fullscreen` and other states the
+  engine never has match nothing instead of throwing.
+
 ## 0.2.2
 
 Lightwebview 37c3a9c → 777bb68.
