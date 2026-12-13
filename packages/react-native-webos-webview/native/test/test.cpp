@@ -332,6 +332,34 @@ int main(int argc, char **argv) {
     check(wait_media("unload " + std::to_string(id)), "a new document unloads the page's player");
   }
 
+  // the remote in frames: a button inside an <iframe> (as an embedded player's play button) takes the
+  // focus, at the frame's place in the page, and OK clicks it in its own frame
+  {
+    { std::lock_guard<std::mutex> lock(mutex); events.clear(); }
+    api->load_html(page, R"HTML(<body style="margin:0"><iframe style="border:0;margin:100px 0 0 200px;width:400px;height:200px"
+srcdoc="<body style='margin:0'><button id=b style='margin:50px 0 0 80px;width:120px;height:40px;box-sizing:border-box;padding:0;border:0' onclick='parent.postMessage(&quot;frame button&quot;, &quot;*&quot;)'>Play</button></body>"></iframe>
+<script>addEventListener('message', (e) => ReactNativeWebView.postMessage('got ' + e.data));</script>)HTML",
+                   "https://embed.test/page");
+    check(wait_event("loadEnd", "embed.test"), "frame page loaded");
+    int entered = 0;
+    for (int i = 0; i < 30 && !entered; ++i) {
+      entered = api->enter(page, 1);
+      if (!entered) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    check(entered == 1, "the button inside the frame takes the remote's focus");
+    const rnw_webview_frame *f = api->acquire(page);
+    // the button, 120x40, at 280,150 in the page: give or take the few pixels by which litehtml still
+    // counts the iframe's default border (the frame's page is drawn there too)
+    const bool placed = f && f->has_focus && f->focus.x >= 280 && f->focus.x <= 286 && f->focus.y >= 150 &&
+                        f->focus.y <= 156 && f->focus.w == 120 && f->focus.h == 40;
+    check(placed, "its box: in the button, at the frame's place in the page");
+    if (f && !placed)
+      std::printf("     focus %d at %.0f,%.0f %.0fx%.0f\n", f->has_focus, f->focus.x, f->focus.y, f->focus.w, f->focus.h);
+    if (f) api->release(page, f);
+    check(api->activate(page) == 0, "OK on the frame's button");
+    check(wait_event("message", "got frame button"), "the click ran in the frame");
+  }
+
   // <audio controls>: its bar with the time, and no video
   // MediaSource: offered for the types the host says it plays, and what the page does with it passed on
   {

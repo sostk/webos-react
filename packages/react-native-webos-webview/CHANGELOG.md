@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.2
+
+Lightwebview 37c3a9c → 777bb68.
+
+- Streams: `ReadableStream` (with BYOB readers, `tee`, `pipeTo`, `pipeThrough`, async iteration),
+  `WritableStream`, `TransformStream`, `TextEncoderStream` and `TextDecoderStream`; `response.body` and
+  `Blob.stream()` are streams, and a `Response` can be made from one. Next.js pages stopped at
+  "ReadableStream is not defined" before.
+- `TextDecoder` decodes a stream (`{stream: true}`) and takes `fatal` and `ignoreBOM`.
+- The remote's focus goes into iframes: an embedded player's play button (YouTube's) takes the focus
+  and OK clicks it.
+
 ## 0.2.1
 
 - `@react-native-webos/direct-player` (0.2.1 or later) is a peer dependency, so npm installs it with

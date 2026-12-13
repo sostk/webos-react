@@ -1,6 +1,6 @@
 {
   "name": "@react-native-webos/webview",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "react-native-webview for react-native-webos: web pages drawn in the app by a small web engine (Lightwebview)",
   "keywords": ["react-native", "webos", "lg", "smart-tv", "tv", "webview", "react-native-webview"],
   "homepage": "https://github.com/sostk/webos-react/tree/main/packages/react-native-webos-webview#readme",
