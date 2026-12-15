@@ -492,6 +492,8 @@ rnw_webview *create(const rnw_webview_host *host, const rnw_webview_config *conf
   o.viewport_width = p->width;
   o.viewport_height = p->height;
   o.timeout_ms = 30000;
+  o.memory_limit = size_t(512) << 20;  // pages hold downloaded video segments (the JS heap counts them)
+  o.script_timeout_ms = 120000;  // one script may run this long: some embed pages compute for a minute on a TV
   o.on_load_started = [p](const std::string &url) { p->event("loadStart", "{\"url\":" + json_string(url) + "}"); };
   o.on_load_finished = [p](const std::string &url, const std::string &error) {
     p->history_changed();
