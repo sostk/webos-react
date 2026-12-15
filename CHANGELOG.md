@@ -7,6 +7,8 @@ before 1.0, a minor version may change APIs.
 ## Unreleased
 
 - `WebView` takes `blockedUrls` (from `@react-native-webos/webview`): requests whose URL matches are not made.
+- `package-webos` writes the `.ipk`'s tar entries with bare names (`control`, `usr/palm/...`), not `./control`. The
+  webOS Homebrew repository's checker looks for `control` and rejected packages with the `./` prefix.
 
 ## 0.2.1
 

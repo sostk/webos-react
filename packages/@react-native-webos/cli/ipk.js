@@ -42,7 +42,9 @@ function tarHeader(name, size, mode, isDir) {
 function tarGz(entries) { // [{name, data|null, mode}]
   const parts = [];
   for (const e of [...entries].sort((a, b) => (a.name < b.name ? -1 : 1))) {
-    const name = './' + e.name + (e.data == null ? '/' : '');
+    // Bare names (control, usr/palm/...), as the apps-repo checker and webosbrew's tools read them; a './' prefix
+    // made its Python tarfile look for `./control` and fail.
+    const name = e.name + (e.data == null ? '/' : '');
     parts.push(tarHeader(name, e.data ? e.data.length : 0, e.mode, e.data == null));
     if (e.data) {
       parts.push(e.data);
