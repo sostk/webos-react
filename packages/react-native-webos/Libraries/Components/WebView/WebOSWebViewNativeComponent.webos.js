@@ -28,7 +28,7 @@ export default NativeComponentRegistry.get('WebOSWebView', () =>
       sourceUri: true, sourceHeaders: true, sourceHtml: true, baseUrl: true, sourceKey: true,
       injectedJavaScript: true, injectedJavaScriptBeforeContentLoaded: true, userAgent: true,
       domStorageEnabled: true, cookiesEnabled: true, incognito: true, scrollEnabled: true,
-      interceptNavigation: true,
+      interceptNavigation: true, blockedUrls: true,
     },
   }),
 );

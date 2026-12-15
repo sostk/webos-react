@@ -4,6 +4,10 @@ All notable changes to the published packages (`react-native-webos-core`, `@reac
 `@react-native-webos/template`). The project follows [semantic versioning](https://semver.org);
 before 1.0, a minor version may change APIs.
 
+## Unreleased
+
+- `WebView` takes `blockedUrls` (from `@react-native-webos/webview`): requests whose URL matches are not made.
+
 ## 0.2.1
 
 - AsyncStorage works on webOS 1 and 2: their DB8 is `com.palm.db` (`com.webos.service.db` came with

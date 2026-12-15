@@ -478,7 +478,7 @@ void WebViewRenderer::apply(View& v, const WebOSWebViewProps& p, float width, fl
     if (!p.incognito)
       if (const char* d = std::getenv("RNW_DATA_DIR"); d && *d) dataDir = std::string(d) + "/webview";
     rnw_webview_config config{p.userAgent.c_str(), dataDir.c_str(), cssW, cssH, p.cookiesEnabled ? 1 : 0,
-                              p.domStorageEnabled ? 1 : 0, nullptr};
+                              p.domStorageEnabled ? 1 : 0, p.blockedUrls.empty() ? nullptr : p.blockedUrls.c_str()};
     v.page = api_->create(&v.host, &config);
     if (!v.page) {
       std::fprintf(stderr, "[webview] %d: the engine could not start a page\n", v.tag);

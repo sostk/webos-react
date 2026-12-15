@@ -32,12 +32,20 @@ function warnOnce(what) {
   console.warn(`WebView on webOS: ${what}`);
 }
 
+// blockedUrls: one regular expression's source for the engine (a RegExp's source, a string as it is, a list
+// as alternatives)
+function blockedPattern(v) {
+  if (v == null || v === '') return '';
+  const one = x => (x instanceof RegExp ? x.source : String(x));
+  return Array.isArray(v) ? v.filter(x => x !== '').map(x => `(?:${one(x)})`).join('|') : one(v);
+}
+
 const WebView = forwardRef(function WebView(props, ref) {
   const {
     source = {}, style, containerStyle, originWhitelist = DEFAULT_ORIGINS,
     injectedJavaScript, injectedJavaScriptBeforeContentLoaded, userAgent, applicationNameForUserAgent,
     domStorageEnabled = true, incognito = false, scrollEnabled = true, focusable = true,
-    javaScriptEnabled = true,
+    javaScriptEnabled = true, blockedUrls,
     startInLoadingState = false, renderLoading, renderError,
     onLoadStart, onLoad, onLoadEnd, onLoadProgress, onError, onMessage, onNavigationStateChange,
     onShouldStartLoadWithRequest, ...rest
@@ -96,6 +104,7 @@ const WebView = forwardRef(function WebView(props, ref) {
       incognito={incognito}
       scrollEnabled={scrollEnabled}
       interceptNavigation={intercept}
+      blockedUrls={blockedPattern(blockedUrls)}
       onLoadingStart={e => { onLoadStart?.(e); }}
       onLoadingFinish={e => {
         setState('idle');

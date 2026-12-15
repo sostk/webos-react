@@ -18,7 +18,8 @@ WebOSWebViewProps::WebOSWebViewProps(const PropsParserContext& c, const WebOSWeb
       cookiesEnabled(convertRawProp(c, r, "cookiesEnabled", s.cookiesEnabled, true)),
       incognito(convertRawProp(c, r, "incognito", s.incognito, false)),
       scrollEnabled(convertRawProp(c, r, "scrollEnabled", s.scrollEnabled, true)),
-      interceptNavigation(convertRawProp(c, r, "interceptNavigation", s.interceptNavigation, false)) {}
+      interceptNavigation(convertRawProp(c, r, "interceptNavigation", s.interceptNavigation, false)),
+      blockedUrls(convertRawProp(c, r, "blockedUrls", s.blockedUrls, {})) {}
 
 void WebOSWebViewProps::setProp(const PropsParserContext& context, RawPropsPropNameHash hash, const char* name,
                                 const RawValue& value) {
@@ -38,6 +39,7 @@ void WebOSWebViewProps::setProp(const PropsParserContext& context, RawPropsPropN
     RAW_SET_PROP_SWITCH_CASE_BASIC(incognito);
     RAW_SET_PROP_SWITCH_CASE_BASIC(scrollEnabled);
     RAW_SET_PROP_SWITCH_CASE_BASIC(interceptNavigation);
+    RAW_SET_PROP_SWITCH_CASE_BASIC(blockedUrls);
   }
 }
 } // namespace facebook::react

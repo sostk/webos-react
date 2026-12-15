@@ -33,6 +33,7 @@ class WebOSWebViewProps final : public ViewProps {
   bool incognito{false};          // nothing kept between launches
   bool scrollEnabled{true};
   bool interceptNavigation{false};  // onShouldStartLoadWithRequest: JS answers each navigation
+  std::string blockedUrls;          // a regular expression: requests whose URL matches are not made
 };
 
 class WebOSWebViewEventEmitter : public ViewEventEmitter {

@@ -37,6 +37,11 @@ with its wheel and hovers.
 ref methods `goBack`, `reload`, `stopLoading`, `injectJavaScript`, `postMessage` and `requestFocus`.
 Cookies and localStorage are kept between launches (not with `incognito`), apart from the app's own.
 
+`blockedUrls` (this package's own prop) keeps requests from being made: a regular expression, or a list of
+them, tested against each URL, for ads and trackers (`blockedUrls={[/\.cfd\//, 'doubleclick[.]net']}`).
+Some embed players swallow every click until their ad window opens, so blocking their ad host is what
+makes their buttons work with the remote. It is read when the page is created.
+
 ## Video and audio in pages
 
 A page's `<video>` and `<audio>` play on the TV's own players, as `<Video>` does: files, HLS and DASH

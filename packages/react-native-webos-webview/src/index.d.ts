@@ -25,6 +25,11 @@ export interface WebViewProps extends ViewProps {
   /** Nothing kept between launches: cookies and localStorage */
   incognito?: boolean;
   scrollEnabled?: boolean;
+  /**
+   * Requests whose URL matches are not made (ads, trackers): a regular expression, or a list of them.
+   * Read when the page is created; changing it later has no effect.
+   */
+  blockedUrls?: string | RegExp | Array<string | RegExp>;
   startInLoadingState?: boolean;
   renderLoading?: () => React.ReactElement;
   renderError?: (domain: string | undefined, code: number, description: string) => React.ReactElement;
