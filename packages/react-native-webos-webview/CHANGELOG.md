@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+Lightwebview 463def5 → the working tree (needs `react-native-webos-core` with the `blockedUrls` prop).
+
+- `blockedUrls`: requests whose URL matches are not made (ad networks, trackers).
+- The remote's and keyboard's input reaches pages as trusted events (`isTrusted`), as in a browser;
+  events a page makes stay untrusted.
+- `window.open` returns a window-like object (nothing is shown) instead of `null`: ad scripts that read
+  `null` as "popups blocked" swallowed every click on some embed players.
+- `MediaError` (`MEDIA_ERR_*`): players' error handlers threw a ReferenceError without it.
+- `env(safe-area-inset-*)` in CSS (0px; the whole declaration was dropped before, so `calc(2em + env(...))`
+  padding was lost), and a flex container stretched by `top` and `bottom` lays its items out in that
+  height (`align-items: center` did nothing there).
+- A script may run for two minutes (was ten seconds): some players compute for a minute on a TV. The
+  script's JS memory limit is 512 MB (was 256 MB), since pages hold downloaded video segments.
+- `Blob` keeps its chunks and joins them when read, and `slice` makes views: a page that builds big
+  Blobs from many pieces no longer holds every byte twice.
+- Elements' `onclick`, `oninput` and the like read their content attributes (React feature-tests
+  `oninput` that way and fell back to a code path that needs `attachEvent`).
+
 ## 0.2.3
 
 Lightwebview 777bb68 → 463def5: what Next.js and React sites need, each of which threw and stopped the
